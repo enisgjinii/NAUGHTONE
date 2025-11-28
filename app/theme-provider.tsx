@@ -1,7 +1,9 @@
 "use client"
 
+import { CacheProvider } from "@emotion/react"
 import { ThemeProvider, createTheme } from "@mui/material/styles"
 import CssBaseline from "@mui/material/CssBaseline"
+import createEmotionCache from "@/lib/createEmotionCache"
 import type { ReactNode } from "react"
 
 const theme = createTheme({
@@ -23,11 +25,15 @@ const theme = createTheme({
   },
 })
 
+const clientSideEmotionCache = createEmotionCache()
+
 export function MuiThemeProvider({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      {children}
-    </ThemeProvider>
+    <CacheProvider value={clientSideEmotionCache}>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        {children}
+      </ThemeProvider>
+    </CacheProvider>
   )
 }
