@@ -1,0 +1,95 @@
+# Node / JavaScript
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build output
+/.next
+/out
+/dist
+/build
+
+# Local environment files
+# Keep .env.example in repo and ignore real secrets
+.env
+.env.local
+.env.*.local
+
+# Editor directories and files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# System files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+eslint-debug.log*
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Coverage
+coverage/
+
+# Temporary files
+.tmp/
+.cache/
+temp/
+tmp/
+
+# OS generated files
+ehthumbs.db
+Icon?
+
+# Dependency manager directories
+.pnp/
+.pnp.js
+
+# Test output
+/test-results/
+
+# Next.js static export
+/out
+
+# Vercel/Netlify / deployment
+.vercel/
+.netlify/
+
+# Storybook
+storybook-static
+
+# Local debug files and artifacts
+*.local
+*.pid
+*.seed
+
+# Optional: Uncomment to ignore package lockfiles for alternative package managers
+# Note: Keep only the lockfile you want to track (pnpm uses pnpm-lock.yaml)
+# package-lock.json
+# yarn.lock
+
+# Misc
+.DS_Store
+*.pem
+.env.*
+
+# Keep a sample env file in repo if you want (uncomment to protect the example):
+# !.env.example
+node_modules/
+dist/
+.env
+.DS_Store
+.vscode/
+coverage/
+npm-debug.log*
