@@ -7,15 +7,10 @@ pnpm-debug.log*
 
 # Build output
 /.next
-/out
 /dist
 /build
 
-# Local environment files
-# Keep .env.example in repo and ignore real secrets
-.env
-.env.local
-.env.*.local
+# Local environment files - keep only one set of rules below (see `Misc common files`)
 
 # Editor directories and files
 .vscode/
@@ -31,9 +26,6 @@ desktop.ini
 # Logs
 *.log
 logs/
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
 eslint-debug.log*
 
 # TypeScript build cache
@@ -60,7 +52,8 @@ Icon?
 /test-results/
 
 # Next.js static export
-/out
+# (already covered in `build output`, but kept here for visibility if you use `next export`)
+
 
 # Vercel/Netlify / deployment
 .vercel/
@@ -79,17 +72,11 @@ storybook-static
 # package-lock.json
 # yarn.lock
 
-# Misc
-.DS_Store
+# Misc common files
 *.pem
-.env.*
 
-# Keep a sample env file in repo if you want (uncomment to protect the example):
-# !.env.example
-node_modules/
-dist/
+# Keep env example in repo, but ignore real envs
 .env
-.DS_Store
-.vscode/
-coverage/
-npm-debug.log*
+.env.local
+.env.*.local
+!.env.example
