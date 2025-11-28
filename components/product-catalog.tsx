@@ -1,190 +1,164 @@
 "use client"
 
-import {
-  Box,
-  Paper,
-  TextField,
-  MenuItem,
-  Select,
-  FormControl,
-  FormLabel,
-  Grid,
-  Card,
-  CardContent,
-  CardMedia,
-  Typography,
-} from "@mui/material"
+import { Box, MenuItem, Select, FormControl, Grid, Card, CardContent, Typography } from "@mui/material"
 import { useState } from "react"
 
 interface Product {
-  id: string
+  id: number
   name: string
-  image: string
   dimensions: string
   category: string
 }
 
 const PRODUCTS: Product[] = [
-  {
-    id: 1,
-    name: "Rhyme Single",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h1350 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 2,
-    name: "Rhyme End A",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h1350 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 3,
-    name: "Rhyme End B",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h1350 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 4,
-    name: "Rhyme Middle",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h1350 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 5,
-    name: "Rhyme Low Single",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h850 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 6,
-    name: "Rhyme Low End A",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h850 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 7,
-    name: "Rhyme Low End B",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h850 (mm)",
-    category: "Seating",
-  },
-  {
-    id: 8,
-    name: "Rhyme Low Middle",
-    image: "/modern-chair.png",
-    dimensions: "w1400 d1400 h850 (mm)",
-    category: "Seating",
-  },
+  { id: 1, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
+  { id: 2, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
+  { id: 3, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
+  { id: 4, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
+  { id: 5, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
+  { id: 6, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
+  { id: 7, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
+  { id: 8, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
 ]
+
+function ProductSketch({ variant }: { variant: string }) {
+  const isLow = variant.includes("Low")
+  const isEnd = variant.includes("End")
+  const isMiddle = variant.includes("Middle")
+
+  return (
+    <Box
+      sx={{
+        width: "100%",
+        height: 100,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#fafafa",
+        border: "1px solid #e8e8e8",
+      }}
+    >
+      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="#999" strokeWidth="1">
+        {/* Base cushion */}
+        <path
+          d={
+            isMiddle
+              ? "M10 45 L10 35 Q10 30 15 30 L65 30 Q70 30 70 35 L70 45 Q70 50 65 50 L15 50 Q10 50 10 45"
+              : isEnd
+                ? "M15 45 L15 35 Q15 30 20 30 L65 25 Q70 25 70 30 L70 45 Q70 50 65 50 L20 50 Q15 50 15 45"
+                : "M10 45 L10 35 Q10 30 15 30 L65 30 Q70 30 70 35 L70 45 Q70 50 65 50 L15 50 Q10 50 10 45"
+          }
+        />
+        {/* Back rest */}
+        <path
+          d={
+            isLow
+              ? "M15 30 L15 20 Q15 15 20 15 L55 15 Q60 15 60 20 L60 30"
+              : "M15 30 L15 12 Q15 8 20 8 L55 8 Q60 8 60 12 L60 30"
+          }
+        />
+        {/* Side detail for End variants */}
+        {isEnd && <path d="M65 25 Q72 20 70 15" />}
+      </svg>
+    </Box>
+  )
+}
 
 export default function ProductCatalog() {
   const [category, setCategory] = useState("All")
-  const [width, setWidth] = useState("")
-  const [height, setHeight] = useState("")
-  const [depth, setDepth] = useState("")
+
+  const filteredProducts = category === "All" ? PRODUCTS : PRODUCTS.filter((p) => p.category === category)
 
   return (
-    <Paper
+    <Box
       sx={{
-        width: 340,
+        flex: 1,
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
         backgroundColor: "#fff",
-        borderLeft: "1px solid #e0e0e0",
       }}
     >
       {/* Filter Section */}
-      <Box sx={{ p: 3, borderBottom: "1px solid #e0e0e0" }}>
+      <Box sx={{ p: 3 }}>
         <Typography
           sx={{
-            fontSize: "18px",
-            fontWeight: 600,
-            mb: 2,
+            fontSize: "24px",
+            fontWeight: 400,
+            mb: 3,
             color: "#000",
           }}
         >
           Filter
         </Typography>
 
-        <FormControl fullWidth size="small">
-          <FormLabel
+        <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <Typography
             sx={{
-              fontSize: "12px",
-              color: "#666",
-              mb: 1,
-              fontWeight: 500,
-              textTransform: "uppercase",
+              fontSize: "14px",
+              color: "#333",
+              minWidth: 70,
             }}
           >
             Category
-          </FormLabel>
-          <Select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            sx={{
-              backgroundColor: "#f9f9f9",
-              fontSize: "13px",
-              "& .MuiOutlinedInput-notchedOutline": {
-                borderColor: "#ddd",
-              },
-            }}
-          >
-            <MenuItem value="All">All</MenuItem>
-            <MenuItem value="Seating">Seating</MenuItem>
-            <MenuItem value="Tables">Tables</MenuItem>
-            <MenuItem value="Storage">Storage</MenuItem>
-          </Select>
-        </FormControl>
+          </Typography>
+          <FormControl fullWidth size="small">
+            <Select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              sx={{
+                backgroundColor: "#fff",
+                fontSize: "14px",
+                "& .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#ddd",
+                },
+                "&:hover .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#999",
+                },
+              }}
+            >
+              <MenuItem value="All">All</MenuItem>
+              <MenuItem value="Seating">Seating</MenuItem>
+              <MenuItem value="Tables">Tables</MenuItem>
+              <MenuItem value="Storage">Storage</MenuItem>
+            </Select>
+          </FormControl>
+        </Box>
       </Box>
 
       {/* Products Grid */}
-      <Box sx={{ flex: 1, overflowY: "auto", p: 2 }}>
+      <Box sx={{ flex: 1, overflowY: "auto", px: 2, pb: 2 }}>
         <Grid container spacing={2}>
-          {PRODUCTS.map((product) => (
+          {filteredProducts.map((product) => (
             <Grid item xs={6} key={product.id}>
               <Card
                 sx={{
                   cursor: "pointer",
                   transition: "all 0.2s",
+                  boxShadow: "none",
                   "&:hover": {
-                    boxShadow: 2,
-                    transform: "translateY(-4px)",
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                   },
                   border: "1px solid #e0e0e0",
+                  borderRadius: 0,
                 }}
               >
-                <CardMedia
-                  component="img"
-                  height="140"
-                  image={product.image}
-                  alt={product.name}
-                  sx={{
-                    backgroundColor: "#f5f5f5",
-                    p: 2,
-                  }}
-                />
-                <CardContent sx={{ p: 1.5 }}>
+                <ProductSketch variant={product.name} />
+                <CardContent sx={{ p: 1.5, pt: 1 }}>
                   <Typography
                     sx={{
-                      fontSize: "13px",
+                      fontSize: "14px",
                       fontWeight: 600,
                       color: "#000",
-                      mb: 0.5,
+                      mb: 0.25,
                     }}
                   >
                     {product.name}
                   </Typography>
                   <Typography
                     sx={{
-                      fontSize: "11px",
-                      color: "#999",
+                      fontSize: "12px",
+                      color: "#888",
                       lineHeight: 1.4,
                     }}
                   >
@@ -196,70 +170,6 @@ export default function ProductCatalog() {
           ))}
         </Grid>
       </Box>
-
-      {/* Footer - Dimensions */}
-      <Box
-        sx={{
-          p: 2,
-          borderTop: "1px solid #e0e0e0",
-          backgroundColor: "#f9f9f9",
-        }}
-      >
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            mb: 1,
-            fontSize: "12px",
-            color: "#666",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <Box sx={{ fontSize: "14px" }}>📐</Box>
-            <Typography sx={{ fontSize: "12px" }}>Total size of design</Typography>
-          </Box>
-        </Box>
-
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <TextField
-            size="small"
-            placeholder="Width"
-            value={width}
-            onChange={(e) => setWidth(e.target.value)}
-            sx={{
-              flex: 1,
-              "& .MuiOutlinedInput-root": {
-                fontSize: "12px",
-              },
-            }}
-          />
-          <TextField
-            size="small"
-            placeholder="Height"
-            value={height}
-            onChange={(e) => setHeight(e.target.value)}
-            sx={{
-              flex: 1,
-              "& .MuiOutlinedInput-root": {
-                fontSize: "12px",
-              },
-            }}
-          />
-          <TextField
-            size="small"
-            placeholder="Depth"
-            value={depth}
-            onChange={(e) => setDepth(e.target.value)}
-            sx={{
-              flex: 1,
-              "& .MuiOutlinedInput-root": {
-                fontSize: "12px",
-              },
-            }}
-          />
-        </Box>
-      </Box>
-    </Paper>
+    </Box>
   )
 }
