@@ -87,3 +87,4 @@ storybook-static
 .env.local
 .env.*.local
 !.env.example
+EnisGjini/P4-Models.glb
