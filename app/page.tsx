@@ -166,6 +166,7 @@ export default function Page() {
                 onMeshes={setSceneMeshes} 
                 onCameraReady={handleCameraReady}
                 onSceneReady={handleSceneReady}
+                showGrid={settings.showGrid}
               />
             </Box>
           </Box>

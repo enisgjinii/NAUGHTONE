@@ -21,9 +21,10 @@ interface BabylonViewerProps {
   onMeshes?: (meshes: MeshInfo[]) => void
   onCameraReady?: (camera: ArcRotateCamera) => void
   onSceneReady?: (scene: Scene) => void
+  showGrid?: boolean
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -235,6 +236,52 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
     }
   }, [modelPath])
+
+  // Create or toggle a simple grid of lines on the XZ plane
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    const gridRoot = scene.getTransformNodeByName('__gridRoot') as TransformNode | null
+
+    if (showGrid) {
+      if (!gridRoot) {
+        const root = new TransformNode('__gridRoot', scene)
+
+        const size = 4000
+        const divisions = 40
+        const half = size / 2
+        const step = size / divisions
+        const lines: Vector3[][] = []
+
+        for (let i = 0; i <= divisions; i++) {
+          const x = -half + i * step
+          lines.push([new Vector3(x, 0, -half), new Vector3(x, 0, half)])
+          const z = -half + i * step
+          lines.push([new Vector3(-half, 0, z), new Vector3(half, 0, z)])
+        }
+
+        try {
+          const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
+          // color and interaction
+          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
+          grid.isPickable = false
+          grid.parent = root
+          root.position = new Vector3(0, 0, 0)
+        } catch (err) {
+          console.warn('Failed to create grid lines', err)
+        }
+      } else {
+        gridRoot.setEnabled(true)
+      }
+    } else {
+      if (gridRoot) {
+        gridRoot.setEnabled(false)
+      }
+    }
+
+    // no explicit cleanup here: scene dispose will clean up created nodes
+  }, [showGrid])
 
   // Determine CSS width/height values
   const styleWidth = typeof width === 'number' ? `${width}px` : width ?? '100%'
