@@ -12,6 +12,7 @@
     "@babylonjs/core": "^8.39.0",
     "@babylonjs/loaders": "^8.39.0",
     "@emotion/react": "latest",
+    "@emotion/cache": "latest",
     "@emotion/styled": "latest",
     "@hookform/resolvers": "^3.10.0",
     "@mui/icons-material": "latest",

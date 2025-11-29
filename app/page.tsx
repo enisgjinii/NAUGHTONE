@@ -1,7 +1,7 @@
 "use client"
 
 import { Box, Typography, IconButton } from "@mui/material"
-import { CameraAlt, Image, Download, Settings, Share, GridView, Menu, Undo } from "@mui/icons-material"
+import { CameraAlt, Image, Download, Share, GridView, Menu, Undo } from "@mui/icons-material"
 import ProductCatalog from "@/components/product-catalog"
 import BabylonViewer from "@/components/babylon-viewer"
 import { useState } from "react"
@@ -354,20 +354,7 @@ export default function Page() {
             </Box>
           </Box>
 
-          <IconButton
-            aria-label="settings"
-            sx={{
-              position: 'absolute',
-              right: 8,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#666',
-              '&:hover': { color: '#000' },
-            }}
-            onClick={() => console.log('Open settings')}
-          >
-            <Settings sx={{ fontSize: 20 }} />
-          </IconButton>
+          {/* settings icon removed per request */}
         </Box>
 
         {/* Product Catalog */}
