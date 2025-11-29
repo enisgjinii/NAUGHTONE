@@ -30,22 +30,12 @@ export default function Page() {
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
   ])
-  const [appLoaded, setAppLoaded] = useState(false)
   
   // Refs for camera and scene
   const cameraRef = useRef<ArcRotateCamera | null>(null)
   const sceneRef = useRef<Scene | null>(null)
   const meshesRef = useRef<AbstractMesh[]>([])
   const originalMaterialsRef = useRef<Map<string, StandardMaterial>>(new Map())
-
-  // Set app as loaded after a short delay to ensure everything is rendered
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setAppLoaded(true)
-    }, 500)
-    
-    return () => clearTimeout(timer)
-  }, [])
 
   // Calculated dimensions based on selected products
   const dimensions = {
@@ -78,60 +68,6 @@ export default function Page() {
 
   return (
     <Box style={{ display: "flex", height: "100vh", overflow: "hidden", position: 'relative' }}>
-      {!appLoaded && (
-        <Box
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(255, 255, 255, 0.9)',
-            zIndex: 9999,
-            backdropFilter: 'blur(2px)',
-          }}
-        >
-          <Box 
-            style={{ 
-              width: 48, 
-              height: 48, 
-              position: 'relative',
-            }}
-            className="rt-rotate-animation"
-          >
-            <svg 
-              viewBox="0 0 24 24" 
-              style={{ width: '100%', height: '100%' }}
-            >
-              <circle
-                cx="12"
-                cy="12"
-                r="10"
-                fill="none"
-                stroke="var(--accent-9)"
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeDasharray="60"
-                strokeDashoffset="15"
-              />
-            </svg>
-          </Box>
-          <Text 
-            style={{ 
-              marginTop: '16px', 
-              fontSize: '16px', 
-              color: 'var(--gray-12)',
-              fontWeight: 500
-            }}
-          >
-            Loading application...
-          </Text>
-        </Box>
-      )}
       
       {/* Left Sidebar - Action Buttons */}
       <Box
