@@ -12,11 +12,13 @@ import {
   IconButton, 
   Button,
   Flex,
-  Tabs
+  Tabs,
+  Switch
 } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
+import { FileText, Image, Box as BoxIcon, Mail, QrCode } from 'lucide-react';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
-import { RotateCcw, Grid, Camera, Image, Download } from 'lucide-react';
+import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react';
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
@@ -31,6 +33,16 @@ export default function Page() {
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
   ])
+  
+  // Settings state
+  const [settings, setSettings] = useState({
+    snapItems: false,
+    cameraAutoFraming: true,
+    showMeasurements: true,
+    showGrid: false,
+    useImperialUnits: false,
+    lockForEdit: false,
+  })
   
   // Refs for camera and scene
   const cameraRef = useRef<ArcRotateCamera | null>(null)
@@ -106,7 +118,7 @@ export default function Page() {
             {item.label === 'Undo' && <RotateCcw size={16} />}
             {item.label === 'Grid' && <Grid size={16} />}
             {item.label === 'Camera' && <Camera size={16} />}
-            {item.label === 'Image' && <Image size={16} />}
+            {item.label === 'Image' && <ImageIcon size={16} />}
             {item.label === 'Download' && <Download size={16} />}
           </IconButton>
         ))}
@@ -180,14 +192,17 @@ export default function Page() {
         {/* Tabs Header */}
         <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
           <Tabs.List style={{ width: '100%', display: 'flex' }}>
-            <Tabs.Trigger value="0" style={{ flex: 1 }}>
+            <Tabs.Trigger value="0" style={{ flex: 1, height: '44px' }}>
               DESIGN
             </Tabs.Trigger>
-            <Tabs.Trigger value="1" style={{ flex: 1 }}>
+            <Tabs.Trigger value="1" style={{ flex: 1, height: '44px' }}>
               SUMMARY
             </Tabs.Trigger>
-            <Tabs.Trigger value="2" style={{ flex: 1 }}>
+            <Tabs.Trigger value="2" style={{ flex: 1, height: '44px' }}>
               NEXT STEP
+            </Tabs.Trigger>
+            <Tabs.Trigger value="3" style={{ flex: 1, height: '44px', justifyContent: 'center' }}>
+              <Settings size={16} />
             </Tabs.Trigger>
           </Tabs.List>
 
@@ -208,15 +223,24 @@ export default function Page() {
                     Secure a digital version of your design in the form that suits your decision flow the best:
                   </Text>
                   
-                  <Flex gap="3">
-                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
-                      Generate PDF
+                  <Flex direction="column" gap="3">
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <FileText size={16} />
+                        <Text>Generate PDF</Text>
+                      </Flex>
                     </Button>
-                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
-                      High-res Image
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <Image size={16} />
+                        <Text>High-res Image</Text>
+                      </Flex>
                     </Button>
-                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
-                      GLB 3D Model
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <BoxIcon size={16} />
+                        <Text>GLB 3D Model</Text>
+                      </Flex>
                     </Button>
                   </Flex>
                 </Box>
@@ -228,11 +252,17 @@ export default function Page() {
                   </Text>
                   
                   <Flex direction="column" gap="3">
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
-                      Share by Email
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <Mail size={16} />
+                        <Text>Share by Email</Text>
+                      </Flex>
                     </Button>
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
-                      Generate QR Code
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <QrCode size={16} />
+                        <Text>Generate QR Code</Text>
+                      </Flex>
                     </Button>
                   </Flex>
                 </Box>
@@ -240,14 +270,157 @@ export default function Page() {
             </Tabs.Content>
             
             <Tabs.Content value="1">
-              <Box p="5">
+              <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <Text size="5" weight="bold" mb="4" as="div">
                   Summary
                 </Text>
-                <Text size="2" as="div" style={{ color: 'var(--gray-11)' }}>
-                  This section displays a summary of your design choices and configurations. 
-                  You can review all selected products and their specifications here.
+                
+                {/* Design Specifications */}
+                <Box mb="6">
+                  <Text size="3" weight="medium" mb="3" as="div">
+                    Design Specifications
+                  </Text>
+                  
+                  <Flex direction="column" gap="3">
+                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
+                      <Text size="2" weight="medium" mb="1" as="div">Total Size of Design</Text>
+                      <Text size="3" style={{ color: 'var(--gray-12)' }} as="div">2.8 m³</Text>
+                    </Box>
+                    
+                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
+                      <Text size="2" weight="medium" mb="1" as="div">Dimensions</Text>
+                      <Flex gap="4">
+                        <Box>
+                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Width</Text>
+                          <Text size="2" weight="medium" as="div">2,664 mm</Text>
+                        </Box>
+                        <Box>
+                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Height</Text>
+                          <Text size="2" weight="medium" as="div">1,350 mm</Text>
+                        </Box>
+                        <Box>
+                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Depth</Text>
+                          <Text size="2" weight="medium" as="div">1,926 mm</Text>
+                        </Box>
+                      </Flex>
+                    </Box>
+                    
+                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
+                      <Text size="2" weight="medium" mb="2" as="div">Modules Used</Text>
+                      <Flex direction="column" gap="2">
+                        <Text size="2" as="div">• Rhyme End A (x1)</Text>
+                        <Text size="2" as="div">• Rhyme End B (x1)</Text>
+                        <Text size="2" as="div">• Rhyme Middle (x2)</Text>
+                      </Flex>
+                    </Box>
+                  </Flex>
+                </Box>
+                
+                {/* Footer Actions */}
+                <Box style={{ marginTop: 'auto', borderTop: '1px solid var(--gray-6)', paddingTop: '4' }}>
+                  <Flex gap="3">
+                    <Button size="3" variant="outline" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <RotateCcw size={16} />
+                        <Text>Reset</Text>
+                      </Flex>
+                    </Button>
+                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }}>
+                      <Flex align="center" gap="2">
+                        <Settings size={16} />
+                        <Text>Open Configuration</Text>
+                      </Flex>
+                    </Button>
+                  </Flex>
+                </Box>
+              </Box>
+            </Tabs.Content>
+            
+            <Tabs.Content value="3">
+              <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <Text size="5" weight="bold" mb="4" as="div">
+                  Settings
                 </Text>
+                
+                <Flex direction="column" gap="4">
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Snap Items</Text>
+                      <Switch 
+                        checked={settings.snapItems}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Automatically snap items to grid when placing
+                    </Text>
+                  </Box>
+                  
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Camera Auto Framing</Text>
+                      <Switch 
+                        checked={settings.cameraAutoFraming}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Automatically adjust camera to frame the design
+                    </Text>
+                  </Box>
+                  
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Show Measurements</Text>
+                      <Switch 
+                        checked={settings.showMeasurements}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Display dimensions and measurements on screen
+                    </Text>
+                  </Box>
+                  
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Show Grid</Text>
+                      <Switch 
+                        checked={settings.showGrid}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Display reference grid in the 3D view
+                    </Text>
+                  </Box>
+                  
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Use Imperial Units</Text>
+                      <Switch 
+                        checked={settings.useImperialUnits}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Display measurements in feet and inches
+                    </Text>
+                  </Box>
+                  
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium" as="div">Lock for Edit - View Only Mode</Text>
+                      <Switch 
+                        checked={settings.lockForEdit}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                      Prevent modifications and enable view-only mode
+                    </Text>
+                  </Box>
+                </Flex>
               </Box>
             </Tabs.Content>
           </Box>
