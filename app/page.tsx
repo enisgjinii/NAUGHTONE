@@ -3,6 +3,7 @@
 import { Box, Typography, IconButton } from "@mui/material"
 import { CameraAlt, Image, Download, Settings, Share, GridView, Menu, Undo } from "@mui/icons-material"
 import ProductCatalog from "@/components/product-catalog"
+import BabylonViewer from "@/components/babylon-viewer"
 import { useState } from "react"
 
 export default function Page() {
@@ -148,55 +149,9 @@ export default function Page() {
               </Typography>
             </Box>
 
-            {/* Furniture Image */}
-            <Box
-              sx={{
-                display: "flex",
-                gap: 0,
-              }}
-            >
-              {/* Two green sofas */}
-              <Box
-                sx={{
-                  width: 200,
-                  height: 220,
-                  background: "linear-gradient(135deg, #5a6b4a 0%, #4a5a3a 50%, #3d4d30 100%)",
-                  borderRadius: "60px 60px 8px 8px",
-                  position: "relative",
-                  boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
-                  "&::after": {
-                    content: '""',
-                    position: "absolute",
-                    bottom: 0,
-                    left: "10%",
-                    right: "10%",
-                    height: 20,
-                    backgroundColor: "#1a1a1a",
-                    borderRadius: "4px",
-                  },
-                }}
-              />
-              <Box
-                sx={{
-                  width: 200,
-                  height: 180,
-                  background: "linear-gradient(135deg, #6a7b5a 0%, #5a6b4a 50%, #4a5a3a 100%)",
-                  borderRadius: "40px 40px 8px 8px",
-                  position: "relative",
-                  ml: -1,
-                  boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
-                  "&::after": {
-                    content: '""',
-                    position: "absolute",
-                    bottom: 0,
-                    left: "10%",
-                    right: "10%",
-                    height: 20,
-                    backgroundColor: "#1a1a1a",
-                    borderRadius: "4px",
-                  },
-                }}
-              />
+            {/* 3D Model Viewer (default) */}
+            <Box sx={{ width: 800, height: 420, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" width={800} height={420} />
             </Box>
 
             {/* Depth dimension line (right) */}

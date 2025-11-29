@@ -2,6 +2,7 @@
 
 import { Box, MenuItem, Select, FormControl, Grid, Card, CardContent, Typography } from "@mui/material"
 import { useState } from "react"
+import BabylonViewer from "./babylon-viewer"
 
 interface Product {
   id: number
@@ -19,9 +20,20 @@ const PRODUCTS: Product[] = [
   { id: 6, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
   { id: 7, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
   { id: 8, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
+  { id: 9, name: "P4-Models", dimensions: "3D Model", category: "3D Models" },
 ]
 
 function ProductSketch({ variant }: { variant: string }) {
+  if (variant === "P4-Models") {
+    return (
+      <BabylonViewer
+        modelPath="/EnisGjini/P4-Models.glb"
+        width={200}
+        height={100}
+      />
+    )
+  }
+
   const isLow = variant.includes("Low")
   const isEnd = variant.includes("End")
   const isMiddle = variant.includes("Middle")
@@ -121,6 +133,7 @@ export default function ProductCatalog() {
               <MenuItem value="Seating">Seating</MenuItem>
               <MenuItem value="Tables">Tables</MenuItem>
               <MenuItem value="Storage">Storage</MenuItem>
+              <MenuItem value="3D Models">3D Models</MenuItem>
             </Select>
           </FormControl>
         </Box>

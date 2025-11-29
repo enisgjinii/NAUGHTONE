@@ -1,4 +1,11 @@
-# Node / JavaScript
+# Ignore large 3D model files placed in public
+public/EnisGjini/*.glb
+
+# Common ignores
+node_modules/
+.next/
+dist/
+.env# Node / JavaScript
 node_modules/
 npm-debug.log*
 yarn-debug.log*
