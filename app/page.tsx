@@ -59,6 +59,8 @@ export default function Page() {
 
   // Which model is active in the main canvas (null = empty)
   const [activeModel, setActiveModel] = useState<number | null>(null)
+  // Signal to request adding an instance of the active model
+  const [addSignal, setAddSignal] = useState(0)
 
   // Handle camera ready event
   const handleCameraReady = (camera: ArcRotateCamera) => {
@@ -171,6 +173,9 @@ export default function Page() {
                 onSceneReady={handleSceneReady}
                 showGrid={settings.showGrid}
                 activeModel={activeModel}
+                addSignal={addSignal}
+                addModelId={activeModel}
+                snapStep={100}
               />
             </Box>
           </Box>
@@ -215,8 +220,9 @@ export default function Page() {
           <Box style={{ flex: 1, overflowY: 'auto' }}>
             <Tabs.Content value="0">
               <ProductCatalog onSelect={(id) => {
-                // Toggle the active model when clicking the product
-                setActiveModel(prev => (prev === id ? null : (id === 1 ? 1 : null)))
+                // Set the active model and emit an add signal so repeated clicks append
+                setActiveModel(id)
+                setAddSignal(s => s + 1)
               }} />
             </Tabs.Content>
             

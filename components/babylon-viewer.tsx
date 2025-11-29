@@ -33,14 +33,19 @@ interface BabylonViewerProps {
   onSceneReady?: (scene: Scene) => void
   showGrid?: boolean
   activeModel?: number | null
+  addSignal?: number
+  addModelId?: number | null
+  snapStep?: number
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100 }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
+  // track placed instance counts per group
+  const placedCountRef = useRef<Record<number, number>>({})
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -114,6 +119,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           }
         })
 
+        // store initial placed counts (start at 0)
+        // (we rely on placedCountRef when adding clones later)
+
         // Set initial visibility based on activeModel prop
         meshes.forEach(mesh => {
           // @ts-ignore
@@ -178,6 +186,44 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     }
   }, [modelPath])
 
+  // respond to add-signal: clone all meshes belonging to addModelId and place them
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    if (typeof addSignal === 'undefined' || addSignal === null) return
+    if (!addModelId) return
+
+    try {
+      const groupId = addModelId
+      const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId)
+      if (originals.length === 0) return
+
+      placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
+      const count = placedCountRef.current[groupId]
+
+      const root = new TransformNode(`model${groupId}_inst_${count}`, scene)
+      const offsetX = count * (snapStep ?? 200)
+      root.position = new Vector3(offsetX, 0, 0)
+
+      originals.forEach(orig => {
+        try {
+          const clone = orig.clone(`${orig.name}_inst_${count}`)
+          if (clone) {
+            // ensure metadata so visibility logic keeps clones visible when activeModel matches
+            ;(clone as any).metadata = (clone as any).metadata || {}
+            ;(clone as any).metadata.modelGroup = groupId
+            clone.parent = root
+            clone.isVisible = true
+          }
+        } catch (e) {
+          console.warn('Failed to clone mesh for addSignal', e)
+        }
+      })
+    } catch (e) {
+      console.warn('Failed to handle addSignal', e)
+    }
+  }, [addSignal, addModelId, snapStep])
+
   // react to activeModel changes
   useEffect(() => {
     const scene = sceneRef.current
@@ -224,6 +270,49 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           console.warn('Failed to reframe camera for visible meshes', err)
         }
       }
+
+      // Handle bounding box for Model 1
+      const bboxRoot = scene.getTransformNodeByName('__bboxRoot') as TransformNode | null
+      if (bboxRoot) {
+        bboxRoot.dispose()
+      }
+      if (activeModel === 1 && visibleMeshes.length > 0) {
+        try {
+          let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+          let max = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+          for (let i = 1; i < visibleMeshes.length; i++) {
+            const bi = visibleMeshes[i].getBoundingInfo().boundingBox
+            min.x = Math.min(min.x, bi.minimumWorld.x)
+            min.y = Math.min(min.y, bi.minimumWorld.y)
+            min.z = Math.min(min.z, bi.minimumWorld.z)
+            max.x = Math.max(max.x, bi.maximumWorld.x)
+            max.y = Math.max(max.y, bi.maximumWorld.y)
+            max.z = Math.max(max.z, bi.maximumWorld.z)
+          }
+          const r = new TransformNode('__bboxRoot', scene)
+          const lines: Vector3[][] = [
+            [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
+            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
+            [new Vector3(max.x, max.y, min.z), new Vector3(min.x, max.y, min.z)],
+            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, min.y, min.z)],
+            [new Vector3(min.x, min.y, max.z), new Vector3(max.x, min.y, max.z)],
+            [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
+            [new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)],
+            [new Vector3(min.x, max.y, max.z), new Vector3(min.x, min.y, max.z)],
+            [new Vector3(min.x, min.y, min.z), new Vector3(min.x, min.y, max.z)],
+            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
+            [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
+            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)]
+          ]
+          const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
+          ;(bboxMesh as any).color = Color3.Green()
+          bboxMesh.isPickable = false
+          bboxMesh.parent = r
+        } catch (err) {
+          console.warn('Failed to create bounding box', err)
+        }
+      }
+
       scene.render(true, false)
     } catch (e) {
       console.warn('Failed to toggle activeModel', e)
@@ -267,6 +356,24 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       if (root) root.setEnabled(false)
     }
   }, [showGrid])
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   const styleWidth = typeof width === 'number' ? `${width}px` : width ?? '100%'
   const styleHeight = typeof height === 'number' ? `${height}px` : height ?? '100%'
