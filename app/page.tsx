@@ -16,7 +16,7 @@ import {
   Switch
 } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
-import { FileText, Image, Box as BoxIcon, Mail, QrCode } from 'lucide-react';
+import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus } from 'lucide-react';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react';
 
@@ -220,11 +220,38 @@ export default function Page() {
           <Box style={{ flex: 1, overflowY: 'auto' }}>
             <Tabs.Content value="0">
               <ProductCatalog onSelect={(id) => {
-                if (activeModel === id) return;
-                // Set the active model and emit an add signal so repeated clicks append
+                // Simply set the active model to show it - do not create duplicates
+                console.log('\n========== MODEL SELECTED ==========\nSelected Model ID:', id)
                 setActiveModel(id)
-                setAddSignal(s => s + 1)
               }} />
+              {/* Add Instance Button */}
+              {activeModel !== null && (
+                <Box p="3" style={{ borderTop: '1px solid var(--gray-6)' }}>
+                  <Button 
+                    size="3" 
+                    variant="solid" 
+                    style={{ 
+                      width: '100%', 
+                      height: "44px", 
+                      justifyContent: "center", 
+                      borderRadius: "8px" 
+                    }}
+                    onClick={() => {
+                      console.log('\n========== ADD INSTANCE CLICKED ==========\nActive Model:', activeModel, '\nIncrementing addSignal...')
+                      setAddSignal(s => {
+                        const newSignal = s + 1
+                        console.log('AddSignal changed from', s, 'to', newSignal)
+                        return newSignal
+                      })
+                    }}
+                  >
+                    <Flex align="center" gap="2">
+                      <Plus size={16} />
+                      <Text>Add Instance</Text>
+                    </Flex>
+                  </Button>
+                </Box>
+              )}
             </Tabs.Content>
 
             <Tabs.Content value="2">

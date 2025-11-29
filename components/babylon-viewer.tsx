@@ -41,6 +41,8 @@ interface BabylonViewerProps {
 }
 
 export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100 }: BabylonViewerProps) {
+  console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId })
+  
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -198,13 +200,29 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
   // respond to add-signal: clone original meshes belonging to addModelId and place them as exact duplicate
   useEffect(() => {
+    console.log('🔵 addSignal effect triggered. addSignal:', addSignal, 'addModelId:', addModelId)
+    
     const scene = sceneRef.current
-    if (!scene) return
-    if (typeof addSignal === 'undefined' || addSignal === null || addSignal === 0) return
-    if (!addModelId) return
+    if (!scene) {
+      console.log('❌ No scene available')
+      return
+    }
+    if (typeof addSignal === 'undefined' || addSignal === null || addSignal === 0) {
+      console.log('❌ Invalid addSignal:', addSignal)
+      return
+    }
+    if (!addModelId) {
+      console.log('❌ No addModelId')
+      return
+    }
     // Prevent duplicate processing of the same signal
-    if (addSignal === lastAddSignalRef.current) return
+    if (addSignal === lastAddSignalRef.current) {
+      console.log('⚠️ Duplicate signal detected, skipping. Signal:', addSignal)
+      return
+    }
     lastAddSignalRef.current = addSignal
+    
+    console.log('✅ Processing addSignal:', addSignal, 'for model:', addModelId)
 
     try {
       const groupId = addModelId
@@ -225,14 +243,34 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         max.z = Math.max(max.z, bi.maximumWorld.z)
       }
       const groupWidth = max.x - min.x
+      const originalMaxX = max.x  // Right edge of the original model's bounding box
+      
+      console.log('=== ORIGINAL MODEL BOUNDING BOX ===')
+      console.log('Min:', { x: min.x, y: min.y, z: min.z })
+      console.log('Max:', { x: max.x, y: max.y, z: max.z })
+      console.log('Group Width:', groupWidth)
+      console.log('Original Right Edge (max.x):', originalMaxX)
 
-      // Count existing cloned instances
+      // Count existing cloned instances (roots only)
       const existingRoots = scene.transformNodes.filter(t => t.name.startsWith(`model${groupId}_inst_`))
       const instanceCount = existingRoots.length
 
-      // Offset: place each new clone one group-width to the right of the previous
-      // First clone (instanceCount=0) goes at 1x groupWidth, second at 2x, etc.
-      const offsetX = groupWidth * (instanceCount + 1)
+      console.log('\n=== INSTANCE COUNT ===')
+      console.log('Existing instances:', instanceCount)
+
+      // Deterministic placement: each instance abuts previous using groupWidth.
+      // Derivation: Want new left edge = originalRight + instanceCount * groupWidth.
+      // Left edge of clone = offsetX + originalMinX. So:
+      // offsetX + originalMinX = originalMaxX + instanceCount * groupWidth
+      // => offsetX = (instanceCount + 1) * groupWidth.
+      const offsetX = (instanceCount + 1) * groupWidth
+      if (instanceCount === 0) {
+        console.log('\n=== FIRST INSTANCE CALCULATION (simplified) ===')
+        console.log('offsetX = groupWidth =', groupWidth)
+      } else {
+        console.log('\n=== SUBSEQUENT INSTANCE CALCULATION (simplified) ===')
+        console.log('offsetX = (instanceCount + 1) * groupWidth =', `(${instanceCount} + 1) * ${groupWidth} = ${offsetX}`)
+      }
 
       // increment placed count (for naming)
       placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
@@ -241,6 +279,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Create a root transform node - offset only on X axis
       const newRoot = new TransformNode(`model${groupId}_inst_${idx}`, scene)
       newRoot.position = new Vector3(offsetX, 0, 0)
+      
+      console.log('\n=== NEW INSTANCE CREATED ===')
+      console.log('Instance name:', `model${groupId}_inst_${idx}`)
+      console.log('Root position:', { x: offsetX, y: 0, z: 0 })
 
       // Clone each original mesh and parent to the root
       // Reset clone position to zero so root offset handles placement
@@ -248,21 +290,85 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         try {
           const clone = orig.clone(`${orig.name}_inst_${idx}`, newRoot)
           if (clone) {
-            ;(clone as any).metadata = { ...(orig as any).metadata }
-            ;(clone as any).metadata.modelGroup = groupId
+            // Copy metadata but ensure cloned meshes are NOT marked as the original source
+            const meta = { ...(orig as any).metadata }
+            if (meta.original) delete meta.original
+            meta.modelGroup = groupId
+            ;(clone as any).metadata = meta
             // Position relative to root - keep same relative position as original has from world origin
             clone.position = orig.position.clone()
             clone.rotation = orig.rotation.clone()
             clone.scaling = orig.scaling.clone()
             clone.isVisible = true
+            try {
+              // Debug: log original vs cloned absolute positions to detect placement offsets
+              const origAbs = (orig as any).getAbsolutePosition ? (orig as any).getAbsolutePosition() : null
+              const cloneAbs = (clone as any).getAbsolutePosition ? (clone as any).getAbsolutePosition() : null
+              console.log('Cloned mesh positions:', { name: orig.name, origAbs: origAbs ? { x: origAbs.x, y: origAbs.y, z: origAbs.z } : null, cloneAbs: cloneAbs ? { x: cloneAbs.x, y: cloneAbs.y, z: cloneAbs.z } : null })
+            } catch (e) { /* ignore logging errors */ }
           }
         } catch (e) {
           console.warn('Failed to clone mesh for addSignal', e)
         }
       })
 
+      // Create bounding box for the cloned instance
+      try {
+        const clonedMeshes = scene.meshes.filter(m => m.parent === newRoot && m.isVisible)
+        if (clonedMeshes.length > 0) {
+          let min = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+          let max = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+          for (let i = 1; i < clonedMeshes.length; i++) {
+            const bi = clonedMeshes[i].getBoundingInfo().boundingBox
+            min.x = Math.min(min.x, bi.minimumWorld.x)
+            min.y = Math.min(min.y, bi.minimumWorld.y)
+            min.z = Math.min(min.z, bi.minimumWorld.z)
+            max.x = Math.max(max.x, bi.maximumWorld.x)
+            max.y = Math.max(max.y, bi.maximumWorld.y)
+            max.z = Math.max(max.z, bi.maximumWorld.z)
+          }
+          
+          console.log('\n=== NEW INSTANCE BOUNDING BOX ===')
+          console.log('Min:', { x: min.x, y: min.y, z: min.z })
+          console.log('Max:', { x: max.x, y: max.y, z: max.z })
+          console.log('Left edge (min.x):', min.x)
+          console.log('Right edge (max.x):', max.x)
+          console.log('Width:', max.x - min.x)
+          
+          const lines: Vector3[][] = [
+            [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
+            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
+            [new Vector3(max.x, max.y, min.z), new Vector3(min.x, max.y, min.z)],
+            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, min.y, min.z)],
+            [new Vector3(min.x, min.y, max.z), new Vector3(max.x, min.y, max.z)],
+            [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
+            [new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)],
+            [new Vector3(min.x, max.y, max.z), new Vector3(min.x, min.y, max.z)],
+            [new Vector3(min.x, min.y, min.z), new Vector3(min.x, min.y, max.z)],
+            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
+            [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
+            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)]
+          ]
+          const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
+          ;(bboxMesh as any).color = Color3.Green()
+          bboxMesh.isPickable = false
+          bboxMesh.parent = newRoot
+        }
+      } catch (err) {
+        console.warn('Failed to create bounding box for cloned instance', err)
+      }
+
       // Update rightmost tracking
       placedRightmostRef.current[groupId] = offsetX + groupWidth
+      
+      console.log('\n=== SUMMARY ===')
+      console.log('Expected connection: Original right edge should equal new instance left edge')
+      console.log('Original right edge:', originalMaxX)
+      console.log('New instance left edge should be:', originalMaxX)
+      console.log('New instance was placed at offsetX:', offsetX)
+      console.log('New instance actual left edge will be:', offsetX + min.x)
+      console.log('Gap/Overlap:', (offsetX + min.x) - originalMaxX, '(should be 0 for perfect connection)')
+      console.log('============================================\n')
     } catch (e) {
       console.warn('Failed to handle addSignal', e)
     }
@@ -333,6 +439,16 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             max.y = Math.max(max.y, bi.maximumWorld.y)
             max.z = Math.max(max.z, bi.maximumWorld.z)
           }
+          
+          console.log('\n=== ORIGINAL MODEL BBOX (activeModel changed) ===')
+          console.log('Original model visible meshes:', visibleMeshes.length)
+          console.log('Original Min:', { x: min.x, y: min.y, z: min.z })
+          console.log('Original Max:', { x: max.x, y: max.y, z: max.z })
+          console.log('Original Width:', max.x - min.x)
+          console.log('Original Left Edge:', min.x)
+          console.log('Original Right Edge:', max.x)
+          console.log('============================================\n')
+          
           const r = new TransformNode('__bboxRoot', scene)
           const lines: Vector3[][] = [
             [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
