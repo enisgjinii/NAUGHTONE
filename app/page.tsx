@@ -57,6 +57,9 @@ export default function Page() {
     depth: 1926,
   }
 
+  // Which model is active in the main canvas (null = empty)
+  const [activeModel, setActiveModel] = useState<number | null>(null)
+
   // Handle camera ready event
   const handleCameraReady = (camera: ArcRotateCamera) => {
     cameraRef.current = camera
@@ -167,6 +170,7 @@ export default function Page() {
                 onCameraReady={handleCameraReady}
                 onSceneReady={handleSceneReady}
                 showGrid={settings.showGrid}
+                activeModel={activeModel}
               />
             </Box>
           </Box>
@@ -210,7 +214,15 @@ export default function Page() {
           {/* Tab Content */}
           <Box style={{ flex: 1, overflowY: 'auto' }}>
             <Tabs.Content value="0">
-              <ProductCatalog />
+              <ProductCatalog onSelect={(id) => {
+                // For now, treat selecting product id 1 as Model 1
+                if (id === 1) {
+                  setActiveModel(1)
+                } else {
+                  // selecting other products could show different models in future
+                  setActiveModel(null)
+                }
+              }} />
             </Tabs.Content>
             
             <Tabs.Content value="2">
