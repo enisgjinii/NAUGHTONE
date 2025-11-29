@@ -26,6 +26,7 @@ interface BabylonViewerProps {
 export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
 
@@ -53,6 +54,17 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Make scene background transparent
       scene.clearColor = new Color4(0, 0, 0, 0)
 
+      // Disable mesh highlighting and selection effects
+      scene.onPointerObservable.add((pointerInfo) => {
+        // Prevent default mesh selection highlighting
+        if (pointerInfo.type === 1) { // POINTERDOWN
+          pointerInfo.event.preventDefault()
+        }
+      })
+
+      // Disable default Babylon.js highlighting
+      scene.highlightLayer = null
+
       // Camera
       const camera = new ArcRotateCamera(
         'camera',
@@ -78,6 +90,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       try {
         const modelPathUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
         setIsLoading(true)
+        setError(null)
+        
+        // Check if file exists before trying to load
+        if (typeof window !== 'undefined') {
+          const response = await fetch(modelPathUrl, { method: 'HEAD' });
+          if (!response.ok) {
+            throw new Error(`Model file not found: ${modelPathUrl} (Status: ${response.status})`);
+          }
+        }
         
         // Add a small delay to ensure DOM is ready
         await new Promise(resolve => setTimeout(resolve, 100))
@@ -164,6 +185,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       } catch (error) {
         console.error('Error loading model:', error)
         setIsLoading(false)
+        setError(error instanceof Error ? error.message : 'Failed to load 3D model')
       }
 
       // Notify parent that scene is ready
@@ -219,35 +241,35 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
   const styleHeight = typeof height === 'number' ? `${height}px` : height ?? '100%'
 
   return (
-    <Box style={{ position: 'relative', width: styleWidth as string, height: styleHeight as string }}>
+    <Box position="relative" width={styleWidth as string} height={styleHeight as string}>
       <canvas
         ref={canvasRef}
         style={{
           width: '100%',
           height: '100%',
           display: 'block',
-          border: '1px solid var(--gray-6)',
-          borderRadius: '4px'
+          outline: 'none',
+          WebkitTapHighlightColor: 'transparent',
         }}
+        onContextMenu={(e) => e.preventDefault()}
       />
-      {isLoading && (
+      {isLoading && !error && (
         <Box
+          position="absolute"
+          top="0"
+          left="0"
+          right="0"
+          bottom="0"
           style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: 'rgba(255, 255, 255, 0.9)',
             zIndex: 1000,
-            backdropFilter: 'blur(2px)',
           }}
         >
-          <Box style={{ width: 48, height: 48 }} className="rt-rotate-animation">
+          <Box style={{ width: '48px', height: '48px' }} className="rt-rotate-animation">
             <svg viewBox="0 0 24 24" style={{ width: '100%', height: '100%' }}>
               <circle
                 cx="12"
@@ -272,6 +294,54 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             }}
           >
             Loading 3D model...
+          </Box>
+        </Box>
+      )}
+      {error && (
+        <Box
+          position="absolute"
+          top="0"
+          left="0"
+          right="0"
+          bottom="0"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255, 255, 255, 0.9)',
+            zIndex: 1000,
+            padding: '20px',
+            textAlign: 'center'
+          }}
+        >
+          <Box style={{ width: '48px', height: '48px', marginBottom: '16px' }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="red" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+          </Box>
+          <Box 
+            as="span" 
+            style={{ 
+              fontSize: '14px', 
+              color: 'var(--gray-12)',
+              fontWeight: 500,
+              marginBottom: '8px'
+            }}
+          >
+            Error Loading Model
+          </Box>
+          <Box 
+            as="span" 
+            style={{ 
+              fontSize: '12px', 
+              color: 'var(--gray-11)',
+              maxWidth: '80%'
+            }}
+          >
+            {error}
           </Box>
         </Box>
       )}

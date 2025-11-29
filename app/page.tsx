@@ -12,10 +12,11 @@ import {
   IconButton, 
   Button,
   Flex,
-  Container,
-  Theme
+  Tabs
 } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
+import * as ScrollArea from '@radix-ui/react-scroll-area';
+import { RotateCcw, Grid, Camera, Image, Download } from 'lucide-react';
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
@@ -96,13 +97,17 @@ export default function Page() {
               height: 40,
               backgroundColor: "black",
               color: "white",
-              borderRadius: "0",
+              borderRadius: "8px",
               border: "1px solid white",
             }}
             variant="solid"
           >
-            {/* Using Radix UI icons or text as placeholders */}
-            <Text size="1">{item.label.charAt(0)}</Text>
+            {/* Use Lucide icons here (Radix-compatible primitives) */}
+            {item.label === 'Undo' && <RotateCcw size={16} />}
+            {item.label === 'Grid' && <Grid size={16} />}
+            {item.label === 'Camera' && <Camera size={16} />}
+            {item.label === 'Image' && <Image size={16} />}
+            {item.label === 'Download' && <Download size={16} />}
           </IconButton>
         ))}
       </Box>
@@ -121,24 +126,6 @@ export default function Page() {
             border: "1px solid black",
           }}
         >
-          {/* Model Name Header */}
-          <Box
-            style={{
-              position: "absolute",
-              top: 16,
-              left: 16,
-              zIndex: 5,
-              backgroundColor: "white",
-              padding: "4px 12px",
-              borderRadius: "0",
-              boxShadow: "none",
-              border: "1px solid black",
-            }}
-          >
-            <Text style={{ fontSize: 14, fontWeight: 600, color: "black" }}>
-              Model 1
-            </Text>
-          </Box>
           
           {/* Furniture Display with Dimensions */}
           <Box
@@ -173,270 +160,98 @@ export default function Page() {
         </Box>
       </Box>
 
-      {/* Right Panel */}
+      {/* Right Panel - Floating */}
       <Box
         style={{
-          width: 360,
-          display: "flex",
-          flexDirection: "column",
-          borderLeft: "1px solid black",
+          position: "fixed",
+          right: 16,
+          top: 16,
+          width: "360px",
+          height: "auto",
+          maxHeight: "calc(100vh - 32px)",
           backgroundColor: "white",
+          border: "1px solid var(--gray-6)",
+          borderRadius: "12px",
+          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
+          zIndex: 5,
+          overflow: "hidden",
         }}
       >
         {/* Tabs Header */}
-        <Box
-          style={{
-            display: "flex",
-            alignItems: "center",
-            position: 'relative',
-            borderBottom: "1px solid black",
-          }}
-        >
-          <Box style={{ display: 'flex', flex: 1 }}>
-            <Box
-              onClick={() => setActiveTab(0)}
-              role="button"
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                padding: "10px 0",
-                cursor: 'pointer',
-                transition: 'all 0.18s',
-                backgroundColor: activeTab === 0 ? 'black' : 'white',
-                color: activeTab === 0 ? 'white' : 'black',
-                fontWeight: 600,
-                borderRight: "1px solid black",
-              }}
-            >
-              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>DESIGN</Text>
-            </Box>
+        <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
+          <Tabs.List style={{ width: '100%', display: 'flex' }}>
+            <Tabs.Trigger value="0" style={{ flex: 1 }}>
+              DESIGN
+            </Tabs.Trigger>
+            <Tabs.Trigger value="1" style={{ flex: 1 }}>
+              SUMMARY
+            </Tabs.Trigger>
+            <Tabs.Trigger value="2" style={{ flex: 1 }}>
+              NEXT STEP
+            </Tabs.Trigger>
+          </Tabs.List>
 
-            <Box
-              onClick={() => setActiveTab(1)}
-              role="button"
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                padding: "10px 0",
-                cursor: 'pointer',
-                transition: 'all 0.18s',
-                backgroundColor: activeTab === 1 ? 'black' : 'white',
-                color: activeTab === 1 ? 'white' : 'black',
-                fontWeight: 600,
-                borderRight: "1px solid black",
-              }}
-            >
-              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>SUMMARY</Text>
-            </Box>
-
-            <Box
-              onClick={() => setActiveTab(2)}
-              role="button"
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                padding: "10px 0",
-                cursor: 'pointer',
-                transition: 'all 0.18s',
-                backgroundColor: activeTab === 2 ? 'black' : 'white',
-                color: activeTab === 2 ? 'white' : 'black',
-                fontWeight: 600,
-              }}
-            >
-              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>NEXT STEP</Text>
-            </Box>
-          </Box>
-        </Box>
-
-        {/* Model Nodes List - Updated to show only Model 1 meshes */}
-        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid black' }}>
-          <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={{ fontSize: 13, fontWeight: 700, color: 'black' }}>Model 1 Meshes</Text>
-            <Text style={{ fontSize: 12, color: 'black' }}>{modelNodes.length}</Text>
-          </Box>
-          
-          <Box style={{ maxHeight: 200, overflow: 'auto', border: '1px solid black', borderRadius: 4, padding: 8 }}>
-            {modelNodes.length === 0 ? (
-              <Text style={{ fontSize: 12, color: 'black' }}>No Model 1 meshes loaded</Text>
-            ) : (
-              modelNodes.map((node, index) => (
-                <Box key={node.id || index} style={{ marginBottom: 4 }}>
-                  <Text style={{ fontSize: 12, fontWeight: 500, color: 'black' }}>{node.name}</Text>
-                  <Text style={{ fontSize: 11, color: 'black' }}>
-                    Type: {node.className} | Visible: {node.isVisible ? 'Yes' : 'No'}
+          {/* Tab Content */}
+          <Box style={{ flex: 1, overflowY: 'auto' }}>
+            <Tabs.Content value="0">
+              <ProductCatalog />
+            </Tabs.Content>
+            
+            <Tabs.Content value="2">
+              <Box p="5">
+                {/* Download Section */}
+                <Box mb="7">
+                  <Text size="5" weight="bold" mb="2" as="div">
+                    Download
                   </Text>
+                  <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
+                    Secure a digital version of your design in the form that suits your decision flow the best:
+                  </Text>
+                  
+                  <Flex gap="3">
+                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
+                      Generate PDF
+                    </Button>
+                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
+                      High-res Image
+                    </Button>
+                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px" }}>
+                      GLB 3D Model
+                    </Button>
+                  </Flex>
                 </Box>
-              ))
-            )}
+                
+                {/* Share Section */}
+                <Box>
+                  <Text size="5" weight="bold" mb="2" as="div">
+                    Share
+                  </Text>
+                  
+                  <Flex direction="column" gap="3">
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                      Share by Email
+                    </Button>
+                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                      Generate QR Code
+                    </Button>
+                  </Flex>
+                </Box>
+              </Box>
+            </Tabs.Content>
+            
+            <Tabs.Content value="1">
+              <Box p="5">
+                <Text size="5" weight="bold" mb="4" as="div">
+                  Summary
+                </Text>
+                <Text size="2" as="div" style={{ color: 'var(--gray-11)' }}>
+                  This section displays a summary of your design choices and configurations. 
+                  You can review all selected products and their specifications here.
+                </Text>
+              </Box>
+            </Tabs.Content>
           </Box>
-        </Box>
-
-        {/* Tab Content */}
-        <Box style={{ flex: 1, overflowY: 'auto' }}>
-          {activeTab === 0 && <ProductCatalog />}
-          
-          {activeTab === 2 && (
-            <Box style={{ padding: 24 }}>
-              {/* Download Section */}
-              <Box style={{ marginBottom: 32 }}>
-                <Text
-                  style={{
-                    fontSize: "20px",
-                    fontWeight: 700,
-                    marginBottom: 8,
-                    color: "black",
-                  }}
-                  as="div"
-                >
-                  Download
-                </Text>
-                <Text
-                  style={{
-                    fontSize: "14px",
-                    color: "black",
-                    marginBottom: 24,
-                    lineHeight: 1.4,
-                  }}
-                  as="div"
-                >
-                  Secure a digital version of your design in the form that suits your decision flow the best:
-                </Text>
-                
-                <Flex gap="3" wrap="nowrap">
-                  <Button
-                    size="3"
-                    variant="surface"
-                    style={{
-                      flex: 1,
-                      backgroundColor: "black",
-                      color: "white",
-                      border: "1px solid black",
-                      borderRadius: 0,
-                      height: "44px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Generate PDF
-                  </Button>
-                  <Button
-                    size="3"
-                    variant="surface"
-                    style={{
-                      flex: 1,
-                      backgroundColor: "black",
-                      color: "white",
-                      border: "1px solid black",
-                      borderRadius: 0,
-                      height: "44px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    High-res Image
-                  </Button>
-                  <Button
-                    size="3"
-                    variant="surface"
-                    style={{
-                      flex: 1,
-                      backgroundColor: "black",
-                      color: "white",
-                      border: "1px solid black",
-                      borderRadius: 0,
-                      height: "44px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    GLB 3D Model
-                  </Button>
-                </Flex>
-              </Box>
-              
-              {/* Share Section */}
-              <Box>
-                <Text
-                  style={{
-                    fontSize: "20px",
-                    fontWeight: 700,
-                    marginBottom: 8,
-                    color: "black",
-                  }}
-                  as="div"
-                >
-                  Share
-                </Text>
-                
-                <Flex direction="column" gap="3">
-                  <Button
-                    size="3"
-                    variant="surface"
-                    style={{
-                      backgroundColor: "white",
-                      color: "black",
-                      border: "1px solid black",
-                      borderRadius: 0,
-                      height: "44px",
-                      fontWeight: 500,
-                      justifyContent: "flex-start",
-                    }}
-                  >
-                    Share by Email
-                  </Button>
-                  <Button
-                    size="3"
-                    variant="surface"
-                    style={{
-                      backgroundColor: "white",
-                      color: "black",
-                      border: "1px solid black",
-                      borderRadius: 0,
-                      height: "44px",
-                      fontWeight: 500,
-                      justifyContent: "flex-start",
-                    }}
-                  >
-                    Generate QR Code
-                  </Button>
-                </Flex>
-              </Box>
-            </Box>
-          )}
-          
-          {activeTab === 1 && (
-            <Box style={{ padding: 24 }}>
-              <Text
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  marginBottom: 16,
-                  color: "black",
-                }}
-                as="div"
-              >
-                Summary
-              </Text>
-              <Text
-                style={{
-                  fontSize: "14px",
-                  color: "black",
-                  lineHeight: 1.6,
-                }}
-                as="div"
-              >
-                This section displays a summary of your design choices and configurations. 
-                You can review all selected products and their specifications here.
-              </Text>
-            </Box>
-          )}
-        </Box>
+        </Tabs.Root>
       </Box>
     </Box>
   )

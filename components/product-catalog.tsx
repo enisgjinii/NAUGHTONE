@@ -2,14 +2,13 @@
 
 import { useState } from "react"
 import BabylonViewer from "./babylon-viewer"
-import { 
-  Box, 
-  Text, 
-  TextField, 
-  Button, 
+import {
+  Box,
+  Text,
   Flex,
   Card,
-  Grid
+  Grid,
+  Select
 } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
 
@@ -29,20 +28,9 @@ const PRODUCTS: Product[] = [
   { id: 6, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
   { id: 7, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
   { id: 8, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
-  { id: 9, name: "P4-Models", dimensions: "3D Model", category: "3D Models" },
 ]
 
 function ProductSketch({ variant }: { variant: string }) {
-  if (variant === "P4-Models") {
-    return (
-      <BabylonViewer
-        modelPath="/EnisGjini/P4-Models.glb"
-        width={200}
-        height={100}
-      />
-    )
-  }
-
   const isLow = variant.includes("Low")
   const isEnd = variant.includes("End")
   const isMiddle = variant.includes("Middle")
@@ -51,15 +39,14 @@ function ProductSketch({ variant }: { variant: string }) {
     <Box
       style={{
         width: "100%",
-        height: 100,
+        height: "100px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "white",
-        border: "1px solid black",
+        backgroundColor: '#f5f5f5'
       }}
     >
-      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="black" strokeWidth="1">
+      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="#333" strokeWidth="1">
         {/* Base cushion */}
         <path
           d={
@@ -87,13 +74,11 @@ function ProductSketch({ variant }: { variant: string }) {
 
 export default function ProductCatalog() {
   const [selectedCategory, setSelectedCategory] = useState("All")
-  const [searchQuery, setSearchQuery] = useState("")
 
   const categories = Array.from(new Set(PRODUCTS.map((p) => p.category))).filter(Boolean)
 
   const filteredProducts = PRODUCTS.filter((p) => {
     if (selectedCategory !== "All" && p.category !== selectedCategory) return false
-    if (searchQuery.trim() !== "" && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false
     return true
   })
 
@@ -104,96 +89,56 @@ export default function ProductCatalog() {
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
-        backgroundColor: "white",
       }}
     >
       {/* Filter Section */}
-      <Box style={{ padding: 24 }}>
+      <Box p="3" style={{ borderBottom: '1px solid #d0d0d0' }}>
         <Text
-          style={{
-            fontSize: "24px",
-            fontWeight: 400,
-            marginBottom: 24,
-            color: "black",
-          }}
+          size="2"
+          weight="medium"
+          mb="3"
           as="div"
         >
           Filter
         </Text>
 
-        <Flex gap="2" align="center">
-          <TextField.Root
-            size="2"
-            placeholder="Search products..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ 
-              flex: 1, 
-              maxWidth: 320,
-              border: "1px solid black",
-              borderRadius: 0,
-            }}
-          />
-          {searchQuery && (
-            <Button 
-              size="2" 
-              variant="soft" 
-              onClick={() => setSearchQuery("")}
-              style={{ 
-                marginLeft: 8,
-                backgroundColor: "black",
-                color: "white",
-                border: "1px solid black",
-                borderRadius: 0,
-              }}
-            >
-              Clear
-            </Button>
-          )}
-        </Flex>
-
-        <Box style={{ marginTop: 16 }}>
-          <Flex gap="2" wrap="wrap">
-            <Button
-              variant={selectedCategory === 'All' ? 'solid' : 'outline'}
-              size="2"
-              onClick={() => setSelectedCategory('All')}
+        <Flex direction="column" gap="2">
+          <Text size="1" weight="medium" style={{ color: '#666' }}>Category</Text>
+          <Select.Root value={selectedCategory} onValueChange={setSelectedCategory}>
+            <Select.Trigger
               style={{
-                backgroundColor: selectedCategory === 'All' ? 'black' : 'white',
-                color: selectedCategory === 'All' ? 'white' : 'black',
-                border: "1px solid black",
-                borderRadius: 0,
+                width: '100%',
+                borderRadius: '4px',
+                border: '1px solid #d0d0d0',
+                padding: '8px 12px',
+                fontSize: '14px'
               }}
-            >
-              All
-            </Button>
-            {categories.map((c) => (
-              <Button
-                key={c}
-                variant={selectedCategory === c ? 'solid' : 'outline'}
-                size="2"
-                onClick={() => setSelectedCategory(c)}
-                style={{
-                  backgroundColor: selectedCategory === c ? 'black' : 'white',
-                  color: selectedCategory === c ? 'white' : 'black',
-                  border: "1px solid black",
-                  borderRadius: 0,
-                }}
-              >
-                {c}
-              </Button>
-            ))}
-          </Flex>
-        </Box>
+            />
+            <Select.Content>
+              <Select.Item value="All">All</Select.Item>
+              {categories.map((c) => (
+                <Select.Item key={c} value={c}>
+                  {c}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+        </Flex>
       </Box>
 
-      {/* Products Grid (3 columns enforced for right sidebar) */}
-      <Box style={{ flex: 1, overflowY: "auto", padding: "0 16px 16px 16px" }}>
+      {/* Products Grid (2 columns for right sidebar) */}
+      <Box
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: '12px'
+        }}
+      >
         <Grid
-          columns="3"
-          gap="4"
+          columns="2"
+          gap="3"
           style={{
-            gridTemplateColumns: 'repeat(3, minmax(120px, 1fr))',
+            gridTemplateColumns: 'repeat(2, 1fr)',
           }}
         >
           {filteredProducts.map((product) => (
@@ -201,23 +146,31 @@ export default function ProductCatalog() {
               key={product.id}
               style={{
                 cursor: "pointer",
-                transition: "all 0.2s",
                 display: 'flex',
                 flexDirection: 'column',
                 height: '100%',
                 minWidth: 0,
                 overflow: 'hidden',
-                border: "1px solid black",
-                borderRadius: 0,
+                border: '1px solid #d0d0d0',
+                borderRadius: '4px',
+                padding: 0,
+                backgroundColor: 'white',
+                transition: 'box-shadow 0.2s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.boxShadow = 'none';
               }}
               onClick={() => console.log('Product selected:', product)}
             >
-              <Box style={{ width: '100%', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'white' }}>
+              <Box style={{ width: '100%', minHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <ProductSketch variant={product.name} />
               </Box>
-              <Box style={{ padding: 12 }}>
-                <Text style={{ fontSize: "14px", fontWeight: 600, color: "black", marginBottom: 4 }}>{product.name}</Text>
-                <Text style={{ fontSize: "12px", color: "black", lineHeight: 1.4 }}>{product.dimensions}</Text>
+              <Box p="2" style={{ borderTop: '1px solid #d0d0d0' }}>
+                <Text size="1" weight="medium" mb="1" as="div">{product.name}</Text>
+                <Text size="1" style={{ color: '#666' }} as="div">{product.dimensions}</Text>
               </Box>
             </Card>
           ))}

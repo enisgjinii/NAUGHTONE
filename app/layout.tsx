@@ -1,13 +1,8 @@
 import type React from "react"
 import type { Metadata } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
-import "./globals.css"
-
-const _geist = Geist({ subsets: ["latin"] })
-const _geistMono = Geist_Mono({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
   title: "Product Design Catalog",
@@ -22,10 +17,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <head>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" />
-      </head>
-      <body className={`font-sans antialiased`}>
+      <body style={{ margin: 0, padding: 0, overflow: 'hidden' }}>
         <Theme 
           accentColor="gray" 
           grayColor="gray" 
