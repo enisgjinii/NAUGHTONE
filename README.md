@@ -28,3 +28,13 @@ Continue building your app on:
 2. Deploy your chats from the v0 interface
 3. Changes are automatically pushed to this repository
 4. Vercel deploys the latest version from this repository
+
+## Drag & Snap (Babylon viewer)
+
+The built-in Babylon viewer (`components/babylon-viewer.tsx`) supports furniture-style dragging and snapping of module instances.
+
+- Drag an instance on the canvas by pointer down + move.
+- When an instance is moved within the snap threshold of another instance's opposite anchor (left/right/front/back), it will automatically snap into place on pointer up.
+- The snapping threshold is derived from the `snapStep` prop (default: 100), or can be treated as grid units by the viewer.
+
+You can add a new instance by sending a signal into the viewer (via the `addSignal` + `addModelId` props) and then drag/snap instances in the scene.

@@ -6,10 +6,10 @@ import { useState, useRef, useEffect } from "react"
 import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
 import { extractModelNodes } from "@/lib/utils"
-import { 
-  Box, 
-  Text, 
-  IconButton, 
+import {
+  Box,
+  Text,
+  IconButton,
   Button,
   Flex,
   Tabs,
@@ -33,7 +33,7 @@ export default function Page() {
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
   ])
-  
+
   // Settings state
   const [settings, setSettings] = useState({
     snapItems: false,
@@ -43,7 +43,7 @@ export default function Page() {
     useImperialUnits: false,
     lockForEdit: false,
   })
-  
+
   // Refs for camera and scene
   const cameraRef = useRef<ArcRotateCamera | null>(null)
   const sceneRef = useRef<Scene | null>(null)
@@ -70,15 +70,15 @@ export default function Page() {
   // Handle scene ready event
   const handleSceneReady = (scene: Scene) => {
     sceneRef.current = scene
-    
+
     // Store all meshes for later use
-    const meshes = scene.meshes.filter(m => 
-      m.getClassName() !== "ArcRotateCamera" && 
+    const meshes = scene.meshes.filter(m =>
+      m.getClassName() !== "ArcRotateCamera" &&
       m.getClassName() !== "HemisphericLight"
     ) as AbstractMesh[]
-    
+
     meshesRef.current = meshes
-    
+
     // Extract and set model nodes
     const nodes = extractModelNodes(meshes)
     setModelNodes(nodes)
@@ -86,7 +86,7 @@ export default function Page() {
 
   return (
     <Box style={{ display: "flex", height: "100vh", overflow: "hidden", position: 'relative' }}>
-      
+
       {/* Left Sidebar - Action Buttons */}
       <Box
         style={{
@@ -143,7 +143,7 @@ export default function Page() {
             border: "1px solid black",
           }}
         >
-          
+
           {/* Furniture Display with Dimensions */}
           <Box
             style={{
@@ -166,16 +166,16 @@ export default function Page() {
                 boxSizing: 'border-box',
               }}
             >
-              <BabylonViewer 
-                modelPath="/EnisGjini/P4-Models.glb" 
-                onMeshes={setSceneMeshes} 
+              <BabylonViewer
+                modelPath="/EnisGjini/P4-Models.glb"
+                onMeshes={setSceneMeshes}
                 onCameraReady={handleCameraReady}
                 onSceneReady={handleSceneReady}
                 showGrid={settings.showGrid}
                 activeModel={activeModel}
                 addSignal={addSignal}
                 addModelId={activeModel}
-                snapStep={100}
+                snapStep={0}
               />
             </Box>
           </Box>
@@ -220,12 +220,13 @@ export default function Page() {
           <Box style={{ flex: 1, overflowY: 'auto' }}>
             <Tabs.Content value="0">
               <ProductCatalog onSelect={(id) => {
+                if (activeModel === id) return;
                 // Set the active model and emit an add signal so repeated clicks append
                 setActiveModel(id)
                 setAddSignal(s => s + 1)
               }} />
             </Tabs.Content>
-            
+
             <Tabs.Content value="2">
               <Box p="5">
                 {/* Download Section */}
@@ -236,7 +237,7 @@ export default function Page() {
                   <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
                     Secure a digital version of your design in the form that suits your decision flow the best:
                   </Text>
-                  
+
                   <Flex direction="column" gap="3">
                     <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
                       <Flex align="center" gap="2">
@@ -258,13 +259,13 @@ export default function Page() {
                     </Button>
                   </Flex>
                 </Box>
-                
+
                 {/* Share Section */}
                 <Box>
                   <Text size="5" weight="bold" mb="2" as="div">
                     Share
                   </Text>
-                  
+
                   <Flex direction="column" gap="3">
                     <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
                       <Flex align="center" gap="2">
@@ -282,25 +283,25 @@ export default function Page() {
                 </Box>
               </Box>
             </Tabs.Content>
-            
+
             <Tabs.Content value="1">
               <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <Text size="5" weight="bold" mb="4" as="div">
                   Summary
                 </Text>
-                
+
                 {/* Design Specifications */}
                 <Box mb="6">
                   <Text size="3" weight="medium" mb="3" as="div">
                     Design Specifications
                   </Text>
-                  
+
                   <Flex direction="column" gap="3">
                     <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
                       <Text size="2" weight="medium" mb="1" as="div">Total Size of Design</Text>
                       <Text size="3" style={{ color: 'var(--gray-12)' }} as="div">2.8 m³</Text>
                     </Box>
-                    
+
                     <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
                       <Text size="2" weight="medium" mb="1" as="div">Dimensions</Text>
                       <Flex gap="4">
@@ -318,7 +319,7 @@ export default function Page() {
                         </Box>
                       </Flex>
                     </Box>
-                    
+
                     <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
                       <Text size="2" weight="medium" mb="2" as="div">Modules Used</Text>
                       <Flex direction="column" gap="2">
@@ -329,7 +330,7 @@ export default function Page() {
                     </Box>
                   </Flex>
                 </Box>
-                
+
                 {/* Footer Actions */}
                 <Box style={{ marginTop: 'auto', borderTop: '1px solid var(--gray-6)', paddingTop: '4' }}>
                   <Flex gap="3">
@@ -349,18 +350,18 @@ export default function Page() {
                 </Box>
               </Box>
             </Tabs.Content>
-            
+
             <Tabs.Content value="3">
               <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <Text size="5" weight="bold" mb="4" as="div">
                   Settings
                 </Text>
-                
+
                 <Flex direction="column" gap="4">
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Snap Items</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.snapItems}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
                       />
@@ -369,11 +370,11 @@ export default function Page() {
                       Automatically snap items to grid when placing
                     </Text>
                   </Box>
-                  
+
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Camera Auto Framing</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.cameraAutoFraming}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
                       />
@@ -382,11 +383,11 @@ export default function Page() {
                       Automatically adjust camera to frame the design
                     </Text>
                   </Box>
-                  
+
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Show Measurements</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.showMeasurements}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
                       />
@@ -395,11 +396,11 @@ export default function Page() {
                       Display dimensions and measurements on screen
                     </Text>
                   </Box>
-                  
+
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Show Grid</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.showGrid}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
                       />
@@ -408,11 +409,11 @@ export default function Page() {
                       Display reference grid in the 3D view
                     </Text>
                   </Box>
-                  
+
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Use Imperial Units</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.useImperialUnits}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
                       />
@@ -421,11 +422,11 @@ export default function Page() {
                       Display measurements in feet and inches
                     </Text>
                   </Box>
-                  
+
                   <Box>
                     <Flex align="center" justify="between" mb="2">
                       <Text size="3" weight="medium" as="div">Lock for Edit - View Only Mode</Text>
-                      <Switch 
+                      <Switch
                         checked={settings.lockForEdit}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
                       />

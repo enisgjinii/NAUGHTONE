@@ -6,11 +6,13 @@ import {
   Scene,
   ArcRotateCamera,
   HemisphericLight,
+  PointerEventTypes,
   Vector3,
   SceneLoader,
   Color4,
   MeshBuilder,
   Color3,
+  Plane,
   TransformNode
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
@@ -191,12 +193,18 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     }
   }, [modelPath])
 
-  // respond to add-signal: clone original meshes belonging to addModelId and place them using group's bbox
+  // Track last processed addSignal to avoid duplicate processing
+  const lastAddSignalRef = useRef<number>(0)
+
+  // respond to add-signal: clone original meshes belonging to addModelId and place them as exact duplicate
   useEffect(() => {
     const scene = sceneRef.current
     if (!scene) return
-    if (typeof addSignal === 'undefined' || addSignal === null) return
+    if (typeof addSignal === 'undefined' || addSignal === null || addSignal === 0) return
     if (!addModelId) return
+    // Prevent duplicate processing of the same signal
+    if (addSignal === lastAddSignalRef.current) return
+    lastAddSignalRef.current = addSignal
 
     try {
       const groupId = addModelId
@@ -204,7 +212,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId && (m as any).metadata?.original)
       if (originals.length === 0) return
 
-      // compute group bounding box in world space
+      // compute group bounding box in world space for the originals
       let min = originals[0].getBoundingInfo().boundingBox.minimumWorld.clone()
       let max = originals[0].getBoundingInfo().boundingBox.maximumWorld.clone()
       for (let i = 1; i < originals.length; i++) {
@@ -216,38 +224,36 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         max.y = Math.max(max.y, bi.maximumWorld.y)
         max.z = Math.max(max.z, bi.maximumWorld.z)
       }
-      const groupCenter = min.add(max).scale(0.5)
-      const groupSizeX = max.x - min.x
-      const groupSizeZ = max.z - min.z
+      const groupWidth = max.x - min.x
 
-      // increment placed count and compute placement offset for snapping
+      // Count existing cloned instances
+      const existingRoots = scene.transformNodes.filter(t => t.name.startsWith(`model${groupId}_inst_`))
+      const instanceCount = existingRoots.length
+
+      // Offset: place each new clone one group-width to the right of the previous
+      // First clone (instanceCount=0) goes at 1x groupWidth, second at 2x, etc.
+      const offsetX = groupWidth * (instanceCount + 1)
+
+      // increment placed count (for naming)
       placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
       const idx = placedCountRef.current[groupId]
 
-      // initialize rightmostX if first placement
-      if (!placedRightmostRef.current[groupId]) {
-        placedRightmostRef.current[groupId] = max.x
-      }
-      const rightmostX = placedRightmostRef.current[groupId]
-      const gap = Math.max(snapStep || 100, 50)
-      const offsetX = rightmostX + gap
-
-      // position newRoot so new instance's left edge (min.x) aligns with offsetX
-      const localMinX = min.x - groupCenter.x  // relative to groupCenter
+      // Create a root transform node - offset only on X axis
       const newRoot = new TransformNode(`model${groupId}_inst_${idx}`, scene)
-      newRoot.position = new Vector3(offsetX - localMinX, groupCenter.y, groupCenter.z)
+      newRoot.position = new Vector3(offsetX, 0, 0)
 
+      // Clone each original mesh and parent to the root
+      // Reset clone position to zero so root offset handles placement
       originals.forEach(orig => {
         try {
-          const clone = orig.clone(`${orig.name}_inst_${idx}`)
+          const clone = orig.clone(`${orig.name}_inst_${idx}`, newRoot)
           if (clone) {
-            ;(clone as any).metadata = (clone as any).metadata || {}
+            ;(clone as any).metadata = { ...(orig as any).metadata }
             ;(clone as any).metadata.modelGroup = groupId
-            // compute local offset relative to group center
-            const centerWorld = orig.getBoundingInfo().boundingBox.centerWorld
-            const localOffset = centerWorld.subtract(groupCenter)
-            clone.position = localOffset
-            clone.parent = newRoot
+            // Position relative to root - keep same relative position as original has from world origin
+            clone.position = orig.position.clone()
+            clone.rotation = orig.rotation.clone()
+            clone.scaling = orig.scaling.clone()
             clone.isVisible = true
           }
         } catch (e) {
@@ -255,26 +261,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
       })
 
-      // compute new instance's world bbox and update rightmostX
-      const newMeshes = scene.meshes.filter(m => m.name.includes(`_inst_${idx}`) && (m as any).metadata?.modelGroup === groupId)
-      if (newMeshes.length > 0) {
-        let newMin = newMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-        let newMax = newMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-        for (let i = 1; i < newMeshes.length; i++) {
-          const bi = newMeshes[i].getBoundingInfo().boundingBox
-          newMin.x = Math.min(newMin.x, bi.minimumWorld.x)
-          newMin.y = Math.min(newMin.y, bi.minimumWorld.y)
-          newMin.z = Math.min(newMin.z, bi.minimumWorld.z)
-          newMax.x = Math.max(newMax.x, bi.maximumWorld.x)
-          newMax.y = Math.max(newMax.y, bi.maximumWorld.y)
-          newMax.z = Math.max(newMax.z, bi.maximumWorld.z)
-        }
-        placedRightmostRef.current[groupId] = newMax.x
-      }
+      // Update rightmost tracking
+      placedRightmostRef.current[groupId] = offsetX + groupWidth
     } catch (e) {
       console.warn('Failed to handle addSignal', e)
     }
-  }, [addSignal, addModelId, snapStep])
+  }, [addSignal])
 
   // react to activeModel changes
   useEffect(() => {
@@ -357,7 +349,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)]
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
-          ;(bboxMesh as any).color = Color3.Green()
+            ; (bboxMesh as any).color = Color3.Green()
           bboxMesh.isPickable = false
           bboxMesh.parent = r
         } catch (err) {
@@ -370,6 +362,208 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       console.warn('Failed to toggle activeModel', e)
     }
   }, [activeModel])
+
+  // Drag + snapping support
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    let draggingRoot: TransformNode | null = null
+    let dragOffset = new Vector3(0, 0, 0)
+    let planeY = 0
+
+    function getInstanceRoots(): TransformNode[] {
+      // Only return model 1 instance roots
+      return scene.transformNodes.filter(t => t.name.startsWith('model1') && t.name.includes('_inst_'))
+    }
+
+    function getBoundingBoxWorld(root: TransformNode) {
+      const meshes = scene.meshes.filter(m => m.parent === root || m.parent?.parent === root || m === root)
+      if (meshes.length === 0) {
+        // no meshes, fallback
+        return null
+      }
+      let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < meshes.length; i++) {
+        const bi = meshes[i].getBoundingInfo().boundingBox
+        min.x = Math.min(min.x, bi.minimumWorld.x)
+        min.y = Math.min(min.y, bi.minimumWorld.y)
+        min.z = Math.min(min.z, bi.minimumWorld.z)
+        max.x = Math.max(max.x, bi.maximumWorld.x)
+        max.y = Math.max(max.y, bi.maximumWorld.y)
+        max.z = Math.max(max.z, bi.maximumWorld.z)
+      }
+      return { min, max }
+    }
+
+    function getLocalAnchorsFromBounds(min: Vector3, max: Vector3) {
+      const center = min.add(max).scale(0.5)
+      const size = max.subtract(min)
+      // anchors relative to group center (root origin is at center when created)
+      const halfX = size.x / 2
+      const halfZ = size.z / 2
+      return {
+        right: new Vector3(halfX, 0, 0),
+        left: new Vector3(-halfX, 0, 0),
+        front: new Vector3(0, 0, halfZ),
+        back: new Vector3(0, 0, -halfZ)
+      }
+    }
+
+    function getWorldAnchor(root: TransformNode, localAnchor: Vector3) {
+      // anchors are defined in root-local space (root origin is group center)
+      return Vector3.TransformCoordinates(localAnchor, root.getWorldMatrix())
+    }
+
+    function setRootPositionWorld(root: TransformNode, worldPos: Vector3) {
+      const p = root.parent
+      if (!p) {
+        root.position = worldPos
+        return
+      }
+      try {
+        const inv = p.getWorldMatrix().clone()
+        inv.invert()
+        const local = Vector3.TransformCoordinates(worldPos, inv)
+        root.position = local
+      } catch (e) {
+        // fallback
+        root.position = worldPos
+      }
+    }
+
+    function snapToNeighbor(draggedRoot: TransformNode, neighbors: TransformNode[], threshold = (typeof snapStep === 'number' ? snapStep / 2 : 0.25)) {
+      const draggedBounds = getBoundingBoxWorld(draggedRoot)
+      if (!draggedBounds) return
+      const anchors = getLocalAnchorsFromBounds(draggedBounds.min, draggedBounds.max)
+      const worldDraggedRight = getWorldAnchor(draggedRoot, anchors.right)
+      const worldDraggedLeft = getWorldAnchor(draggedRoot, anchors.left)
+      const worldDraggedFront = getWorldAnchor(draggedRoot, anchors.front)
+      const worldDraggedBack = getWorldAnchor(draggedRoot, anchors.back)
+
+      for (const n of neighbors) {
+        if (n === draggedRoot) continue
+        const nb = getBoundingBoxWorld(n)
+        if (!nb) continue
+        const nAnchors = getLocalAnchorsFromBounds(nb.min, nb.max)
+        const worldNeighborRight = getWorldAnchor(n, nAnchors.right)
+        const worldNeighborLeft = getWorldAnchor(n, nAnchors.left)
+        const worldNeighborFront = getWorldAnchor(n, nAnchors.front)
+        const worldNeighborBack = getWorldAnchor(n, nAnchors.back)
+
+        // Right (dragged) to Left (neighbor)
+        let dist = Vector3.Distance(worldDraggedRight, worldNeighborLeft)
+        if (dist < threshold) {
+          const delta = worldNeighborLeft.subtract(worldDraggedRight)
+          const draggedWorldPos = draggedRoot.getAbsolutePosition()
+          const newWorldPos = draggedWorldPos.add(delta)
+          // set position while keeping Y
+          newWorldPos.y = draggedRoot.getAbsolutePosition().y
+          setRootPositionWorld(draggedRoot, newWorldPos)
+          return
+        }
+
+        // Left (dragged) to Right (neighbor)
+        dist = Vector3.Distance(worldDraggedLeft, worldNeighborRight)
+        if (dist < threshold) {
+          const delta = worldNeighborRight.subtract(worldDraggedLeft)
+          const draggedWorldPos = draggedRoot.getAbsolutePosition()
+          const newWorldPos = draggedWorldPos.add(delta)
+          newWorldPos.y = draggedRoot.getAbsolutePosition().y
+          setRootPositionWorld(draggedRoot, newWorldPos)
+          return
+        }
+
+        // Front (dragged) to Back (neighbor)
+        dist = Vector3.Distance(worldDraggedFront, worldNeighborBack)
+        if (dist < threshold) {
+          const delta = worldNeighborBack.subtract(worldDraggedFront)
+          const draggedWorldPos = draggedRoot.getAbsolutePosition()
+          const newWorldPos = draggedWorldPos.add(delta)
+          newWorldPos.y = draggedRoot.getAbsolutePosition().y
+          setRootPositionWorld(draggedRoot, newWorldPos)
+          return
+        }
+
+        // Back (dragged) to Front (neighbor)
+        dist = Vector3.Distance(worldDraggedBack, worldNeighborFront)
+        if (dist < threshold) {
+          const delta = worldNeighborFront.subtract(worldDraggedBack)
+          const draggedWorldPos = draggedRoot.getAbsolutePosition()
+          const newWorldPos = draggedWorldPos.add(delta)
+          newWorldPos.y = draggedRoot.getAbsolutePosition().y
+          setRootPositionWorld(draggedRoot, newWorldPos)
+          return
+        }
+      }
+    }
+
+    // Pointer handlers
+    const pointerCallback = scene.onPointerObservable.add((pi) => {
+      switch (pi.type) {
+        case PointerEventTypes.POINTERDOWN: {
+          const pick = scene.pick(scene.pointerX, scene.pointerY)
+          if (!pick || !pick.pickedMesh) return
+          // Only allow picking meshes that belong to model group 1
+          const pickedMesh = pick.pickedMesh
+          const meshGroup = (pickedMesh as any).metadata?.modelGroup
+          if (meshGroup !== 1) return
+          // find transform root (model1_inst_*) for the picked mesh
+          let node: any = pickedMesh
+          let root: TransformNode | null = null
+          while (node) {
+            if (node.name && node.name.startsWith('model1') && node.name.includes('_inst_')) {
+              root = node as unknown as TransformNode
+              break
+            }
+            if (node.parent) node = node.parent as any
+            else break
+          }
+          if (!root) {
+            // not a model 1 instance
+            return
+          }
+          draggingRoot = root
+          planeY = root.getAbsolutePosition().y
+          // compute drag offset
+          const ray = pick.ray
+          if (!ray) return
+          const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
+          const intersection = ray.intersectsPlane(plane)
+          if (!intersection) return
+          dragOffset = root.getAbsolutePosition().subtract(intersection)
+          break
+        }
+        case PointerEventTypes.POINTERMOVE: {
+          if (!draggingRoot) return
+          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, scene)
+          const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
+          const intersection = pick.intersectsPlane(plane)
+          if (!intersection) return
+          const newWorld = intersection.add(dragOffset)
+          // keep height constant
+          newWorld.y = draggingRoot.getAbsolutePosition().y
+          setRootPositionWorld(draggingRoot, newWorld)
+          break
+        }
+        case PointerEventTypes.POINTERUP: {
+          if (!draggingRoot) return
+          const roots = getInstanceRoots()
+          snapToNeighbor(draggingRoot, roots)
+          draggingRoot = null
+          dragOffset = new Vector3(0, 0, 0)
+          break
+        }
+      }
+    })
+
+    return () => {
+      try {
+        scene.onPointerObservable.remove(pointerCallback)
+      } catch (e) { /* ignore */ }
+    }
+  }, [sceneRef.current, snapStep])
 
   // grid toggling
   useEffect(() => {
@@ -394,7 +588,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
         try {
           const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
+            ; (grid as any).color = new Color3(0.78, 0.78, 0.78)
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)
@@ -452,7 +646,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       {error && (
         <Box position="absolute" top="0" left="0" right="0" bottom="0" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.9)', zIndex: 1000, padding: '20px', textAlign: 'center' }}>
           <Box style={{ width: '48px', height: '48px', marginBottom: '16px' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="red" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="red" strokeWidth="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
           </Box>
           <Box as="span" style={{ fontSize: '14px', color: 'var(--gray-12)', fontWeight: 500, marginBottom: '8px' }}>Error Loading Model</Box>
           <Box as="span" style={{ fontSize: '12px', color: 'var(--gray-11)', maxWidth: '80%' }}>{error}</Box>
