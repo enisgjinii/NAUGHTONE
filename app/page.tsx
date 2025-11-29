@@ -8,6 +8,12 @@ import { useState } from "react"
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
+  const [sceneMeshes, setSceneMeshes] = useState<{
+    id: string
+    name: string
+    center: { x: number; y: number; z: number }
+    size: { x: number; y: number; z: number }
+  }[]>([])
   const [selectedProducts, setSelectedProducts] = useState([
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
@@ -162,7 +168,7 @@ export default function Page() {
                 boxSizing: 'border-box',
               }}
             >
-              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" />
+              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" onMeshes={setSceneMeshes} />
             </Box>
 
             {/* Depth dimension line (right) */}
@@ -355,6 +361,29 @@ export default function Page() {
           </Box>
 
           {/* settings icon removed per request */}
+        </Box>
+
+        {/* Mesh list in right panel */}
+        <Box sx={{ px: 2, py: 2, borderBottom: '1px solid #eee' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Scene Items</Typography>
+            <Typography sx={{ fontSize: 12, color: '#666' }}>{sceneMeshes.length}</Typography>
+          </Box>
+          <Box sx={{ maxHeight: 220, overflowY: 'auto' }}>
+            {sceneMeshes.length === 0 ? (
+              <Typography sx={{ fontSize: 13, color: '#999' }}>No meshes loaded</Typography>
+            ) : (
+              sceneMeshes.map((m, i) => (
+                <Box key={m.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                  <Box sx={{ width: 10, height: 10, bgcolor: '#00c853', borderRadius: '2px' }} />
+                  <Box sx={{ flex: 1 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{m.name}</Typography>
+                    <Typography sx={{ fontSize: 11, color: '#666' }}>{`${Math.round(m.size.x)} x ${Math.round(m.size.y)} x ${Math.round(m.size.z)} mm`}</Typography>
+                  </Box>
+                </Box>
+              ))
+            )}
+          </Box>
         </Box>
 
         {/* Product Catalog */}

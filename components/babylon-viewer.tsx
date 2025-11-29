@@ -1,17 +1,25 @@
 "use client"
 
 import { useEffect, useRef } from 'react'
-import { Engine, Scene, ArcRotateCamera, HemisphericLight, Vector3, SceneLoader, Color4 } from '@babylonjs/core'
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, Vector3, SceneLoader, Color4, MeshBuilder, StandardMaterial, Color3 } from '@babylonjs/core'
 import '@babylonjs/loaders'
+
+interface MeshInfo {
+  id: string
+  name: string
+  center: { x: number; y: number; z: number }
+  size: { x: number; y: number; z: number }
+}
 
 interface BabylonViewerProps {
   modelPath: string
   // allow numeric pixel sizes or CSS strings like '100%'
   width?: number | string
   height?: number | string
+  onMeshes?: (meshes: MeshInfo[]) => void
 }
 
-export default function BabylonViewer({ modelPath, width, height }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -56,7 +64,7 @@ export default function BabylonViewer({ modelPath, width, height }: BabylonViewe
         await SceneLoader.AppendAsync(modelUrl, undefined, scene)
         
         // Get all meshes in the scene (exclude cameras and lights)
-        const meshes = scene.meshes.filter(m => m && m.getClassName && m.getClassName() === 'Mesh')
+        const meshes = scene.meshes.filter(m => m !== scene.activeCamera && m !== scene.activeLight)
         if (meshes.length > 0) {
           // Compute combined bounding box across all meshes
           let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -87,6 +95,57 @@ export default function BabylonViewer({ modelPath, width, height }: BabylonViewe
           // Optional: constrain zoom limits relative to model size
           camera.lowerRadiusLimit = Math.max(0.1, maxDimension * 0.2)
           camera.upperRadiusLimit = maxDimension * 10
+
+          // Create a single green wireframe material for bounding boxes
+          const bboxMat = new StandardMaterial('bboxMat', scene)
+          bboxMat.diffuseColor = new Color3(0, 0.8, 0)
+          bboxMat.emissiveColor = new Color3(0, 0.9, 0)
+          bboxMat.alpha = 1
+          bboxMat.wireframe = true
+          bboxMat.backFaceCulling = false
+
+          // For each mesh, add a green bounding box (wireframe)
+          const reported: MeshInfo[] = []
+          meshes.forEach((m, idx) => {
+            try {
+              const bi = m.getBoundingInfo().boundingBox
+              const mMin = bi.minimumWorld
+              const mMax = bi.maximumWorld
+              const center2 = mMin.add(mMax).scale(0.5)
+              const size2 = mMax.subtract(mMin)
+
+              // Avoid zero-size boxes
+              const safeSize = new Vector3(
+                Math.max(0.0001, Math.abs(size2.x)),
+                Math.max(0.0001, Math.abs(size2.y)),
+                Math.max(0.0001, Math.abs(size2.z))
+              )
+
+              const box = MeshBuilder.CreateBox(`bbox-${idx}-${m.name || 'mesh'}`, {
+                width: safeSize.x,
+                height: safeSize.y,
+                depth: safeSize.z,
+              }, scene)
+              box.position = center2
+              box.material = bboxMat
+              box.isPickable = false
+              box.visibility = 1
+              // collect info for callback
+              reported.push({
+                id: box.id,
+                name: m.name || `mesh-${idx}`,
+                center: { x: center2.x, y: center2.y, z: center2.z },
+                size: { x: safeSize.x, y: safeSize.y, z: safeSize.z },
+              })
+            } catch (e) {
+              // ignore per-mesh errors
+            }
+          })
+
+          // notify parent with mesh infos
+          if (onMeshes && reported.length > 0) {
+            try { onMeshes(reported) } catch (e) { /* ignore */ }
+          }
         }
       } catch (error) {
         console.error('Error loading model:', error)
