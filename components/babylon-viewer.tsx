@@ -17,9 +17,11 @@ interface BabylonViewerProps {
   width?: number | string
   height?: number | string
   onMeshes?: (meshes: MeshInfo[]) => void
+  onCameraReady?: (camera: ArcRotateCamera) => void
+  onSceneReady?: (scene: Scene) => void
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -53,6 +55,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes }: Ba
       )
       scene.activeCamera = camera
       camera.attachControl(canvas, true)
+      
+      // Notify parent that camera is ready
+      if (onCameraReady) {
+        try { onCameraReady(camera) } catch (e) { /* ignore */ }
+      }
 
       // Light
       const light = new HemisphericLight('light', new Vector3(0, 1, 0), scene)
@@ -60,137 +67,95 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes }: Ba
 
       // Load GLTF/GLB model
       try {
-        const modelUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
-        await SceneLoader.AppendAsync(modelUrl, undefined, scene)
+        const modelPathUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
+        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
         
-        // Get all meshes in the scene (exclude cameras)
-        const meshes = scene.meshes.filter(m => m.getClassName() !== "ArcRotateCamera" && m.getClassName() !== "HemisphericLight")
+        // Get all meshes in the scene (exclude cameras and lights)
+        let meshes = scene.meshes.filter(m => 
+          m.getClassName() !== "ArcRotateCamera" && 
+          m.getClassName() !== "HemisphericLight"
+        )
+        
+        // Hide all meshes initially
+        meshes.forEach(mesh => {
+          mesh.isVisible = false;
+        });
+        
+        // Filter to show only Model 1 meshes (Solid074, Solid073, Solid072, Solid080, Solid081, Solid082, Solid076, Solid075, Solid078, Solid077, Solid079)
+        const model1MeshNames = [
+          "Solid074", "Solid073", "Solid072", "Solid080", "Solid081", 
+          "Solid082", "Solid076", "Solid075", "Solid078", "Solid077", "Solid079"
+        ];
+        
+        // Create a Set for faster lookup
+        const model1MeshNamesSet = new Set(model1MeshNames);
+        
+        // Filter meshes to only include those in our Model 1 list and make them visible
+        const model1Meshes = meshes.filter(mesh => {
+          const isModel1Mesh = model1MeshNamesSet.has(mesh.name);
+          if (isModel1Mesh) {
+            mesh.isVisible = true;
+          }
+          return isModel1Mesh;
+        });
+        
+        // Use only the Model 1 meshes for the rest of the processing
+        meshes = model1Meshes;
+        
         if (meshes.length > 0) {
-          // Compute combined bounding box across all meshes
-          let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-          let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-
-          for (let i = 1; i < meshes.length; i++) {
-            const bi = meshes[i].getBoundingInfo().boundingBox
-            const mMin = bi.minimumWorld
-            const mMax = bi.maximumWorld
-            min.x = Math.min(min.x, mMin.x)
-            min.y = Math.min(min.y, mMin.y)
-            min.z = Math.min(min.z, mMin.z)
-            max.x = Math.max(max.x, mMax.x)
-            max.y = Math.max(max.y, mMax.y)
-            max.z = Math.max(max.z, mMax.z)
-          }
-
-          // Center and size
-          const center = min.add(max).scale(0.5)
-          const size = max.subtract(min)
-          const maxDimension = Math.max(size.x, size.y, size.z)
-
-          // Auto-size: create a root node, reparent meshes under it, translate to origin and scale
-          try {
-            const root = new TransformNode('model_root', scene)
-            // move model so center is at origin by placing root at -center
-            root.position = center.scale(-1)
-
-            meshes.forEach((m) => {
-              try {
-                m.setParent(root)
-              } catch (e) {
-                // ignore
-              }
-            })
-
-            // Desired size in world units for the largest dimension (tweakable)
-            const desiredSize = 2.0
-            const scaleFactor = maxDimension > 0 ? (desiredSize / maxDimension) : 1
-            root.scaling = new Vector3(scaleFactor, scaleFactor, scaleFactor)
-
-            // Calculate bounding sphere for better camera framing
-            const boundingInfo = new BoundingInfo(min, max);
-            const radius = boundingInfo.boundingSphere.radius * scaleFactor;
-
-            // After scaling, set camera to target the origin (model centered) and set radius
-            camera.setTarget(Vector3.Zero())
-            
-            // Improved camera positioning to ensure the model fits perfectly in view
-            const distance = radius / Math.tan(camera.fov / 2)
-            camera.radius = Math.max(distance * 1.2, desiredSize * 1.2)
-            camera.lowerRadiusLimit = Math.max(0.01, radius * 0.1)
-            camera.upperRadiusLimit = radius * 5
-            
-            // Set camera angles to better frame the model
-            camera.beta = Math.PI / 2.5
-            camera.alpha = -Math.PI / 2
-            
-            // Ensure the model is visible by adjusting camera position if needed
-            camera.onViewMatrixChangedObservable.addOnce(() => {
-              // Force a render to ensure everything is positioned correctly
-              scene.render()
-            })
-          } catch (e) {
-            // fallback: center camera on computed center
-            camera.setTarget(center)
-            const boundingSize = max.subtract(min);
-            const radius = boundingSize.length() * 0.5;
-            camera.radius = Math.max(radius * 1.5, 5)
-            camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1)
-            camera.upperRadiusLimit = radius * 10
-          }
-
-          // Create a single green wireframe material for bounding boxes
-          const bboxMat = new StandardMaterial('bboxMat', scene)
-          bboxMat.diffuseColor = new Color3(0, 0.8, 0)
-          bboxMat.emissiveColor = new Color3(0, 0.9, 0)
-          bboxMat.alpha = 1
-          bboxMat.wireframe = true
-          bboxMat.backFaceCulling = false
-
-          // For each mesh, add a green bounding box (wireframe)
-          const reported: MeshInfo[] = []
-          meshes.forEach((m, idx) => {
+          // Small delay to ensure meshes are fully loaded
+          setTimeout(() => {
             try {
-              const bi = m.getBoundingInfo().boundingBox
-              const mMin = bi.minimumWorld
-              const mMax = bi.maximumWorld
-              const center2 = mMin.add(mMax).scale(0.5)
-              const size2 = mMax.subtract(mMin)
+              // Compute combined bounding box across all meshes (the ones we want to show)
+              let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+              let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
-              // Avoid zero-size boxes
-              const safeSize = new Vector3(
-                Math.max(0.0001, Math.abs(size2.x)),
-                Math.max(0.0001, Math.abs(size2.y)),
-                Math.max(0.0001, Math.abs(size2.z))
-              )
+              for (let i = 1; i < meshes.length; i++) {
+                const bi = meshes[i].getBoundingInfo().boundingBox
+                const mMin = bi.minimumWorld
+                const mMax = bi.maximumWorld
+                min.x = Math.min(min.x, mMin.x)
+                min.y = Math.min(min.y, mMin.y)
+                min.z = Math.min(min.z, mMin.z)
+                max.x = Math.max(max.x, mMax.x)
+                max.y = Math.max(max.y, mMax.y)
+                max.z = Math.max(max.z, mMax.z)
+              }
 
-              const box = MeshBuilder.CreateBox(`bbox-${idx}-${m.name || 'mesh'}`, {
-                width: safeSize.x,
-                height: safeSize.y,
-                depth: safeSize.z,
-              }, scene)
-              box.position = center2
-              box.material = bboxMat
-              box.isPickable = false
-              box.visibility = 1
-              // collect info for callback
-              reported.push({
-                id: box.id,
-                name: m.name || `mesh-${idx}`,
-                center: { x: center2.x, y: center2.y, z: center2.z },
-                size: { x: safeSize.x, y: safeSize.y, z: safeSize.z },
-              })
-            } catch (e) {
-              // ignore per-mesh errors
+              // Center and size
+              const center = min.add(max).scale(0.5)
+              const size = max.subtract(min)
+
+              // Position camera to look at the center of the model
+              camera.setTarget(center);
+              
+              // Calculate appropriate distance based on model size
+              const radius = size.length() * 0.5;
+              const distance = radius / Math.tan(camera.fov / 2);
+              camera.radius = Math.max(distance * 1.5, 5);
+              camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1);
+              camera.upperRadiusLimit = radius * 10;
+              
+              // Set camera angles
+              camera.beta = Math.PI / 2.5;
+              camera.alpha = -Math.PI / 2;
+              
+              // Force render to apply changes
+              scene.render();
+            } catch (error) {
+              console.error('Error processing model:', error)
             }
-          })
-
-          // notify parent with mesh infos
-          if (onMeshes && reported.length > 0) {
-            try { onMeshes(reported) } catch (e) { /* ignore */ }
-          }
+          }, 100); // Small delay to ensure meshes are fully loaded
+        } else {
+          console.log("No meshes matched the filter criteria");
         }
       } catch (error) {
         console.error('Error loading model:', error)
+      }
+
+      // Notify parent that scene is ready
+      if (onSceneReady) {
+        try { onSceneReady(scene) } catch (e) { /* ignore */ }
       }
 
       return scene

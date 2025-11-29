@@ -1,10 +1,13 @@
 "use client"
 
-import { Box, Typography, IconButton } from "@mui/material"
+import { Box, Typography, IconButton, Button } from "@mui/material"
 import { CameraAlt, Image, Download, Share, GridView, Menu, Undo } from "@mui/icons-material"
 import ProductCatalog from "@/components/product-catalog"
 import BabylonViewer from "@/components/babylon-viewer"
-import { useState } from "react"
+import { useState, useRef } from "react"
+import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
+import { highlightSpecificSolidMeshes, extractModelNodes } from "@/lib/utils"
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
@@ -14,16 +17,57 @@ export default function Page() {
     center: { x: number; y: number; z: number }
     size: { x: number; y: number; z: number }
   }[]>([])
+  const [modelNodes, setModelNodes] = useState<any[]>([])
   const [selectedProducts, setSelectedProducts] = useState([
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
   ])
+  
+  // Refs for camera and scene
+  const cameraRef = useRef<ArcRotateCamera | null>(null)
+  const sceneRef = useRef<Scene | null>(null)
+  const meshesRef = useRef<AbstractMesh[]>([])
+  const originalMaterialsRef = useRef<Map<string, StandardMaterial>>(new Map())
 
   // Calculated dimensions based on selected products
   const dimensions = {
     width: 2664,
     height: 1350,
     depth: 1926,
+  }
+
+  // Specific mesh numbers to highlight
+  // Model 1
+  const meshNumbersToHighlight = [74,73,72,80,81,82,76,75,78,77,79];
+
+  // Handle camera ready event
+  const handleCameraReady = (camera: ArcRotateCamera) => {
+    cameraRef.current = camera
+  }
+
+  // Handle scene ready event
+  const handleSceneReady = (scene: Scene) => {
+    sceneRef.current = scene
+    
+    // Store all meshes for later use
+    const meshes = scene.meshes.filter(m => 
+      m.getClassName() !== "ArcRotateCamera" && 
+      m.getClassName() !== "HemisphericLight"
+    ) as AbstractMesh[]
+    
+    meshesRef.current = meshes
+    
+    // Extract and set model nodes
+    const nodes = extractModelNodes(meshes)
+    setModelNodes(nodes)
+  }
+
+  // Highlight specific Solid0{number} meshes
+  const handleHighlightMeshes = () => {
+    if (!sceneRef.current) return;
+    
+    // Highlight the specific Solid0{number} meshes
+    highlightSpecificSolidMeshes(meshesRef.current, sceneRef.current, meshNumbersToHighlight);
   }
 
   return (
@@ -115,12 +159,32 @@ export default function Page() {
             justifyContent: "center",
           }}
         >
+          {/* Model Name Header */}
+          <Box
+            sx={{
+              position: "absolute",
+              top: 16,
+              left: 16,
+              zIndex: 5,
+              backgroundColor: "rgba(255, 255, 255, 0.9)",
+              padding: "4px 12px",
+              borderRadius: "4px",
+              boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
+            }}
+          >
+            <Typography sx={{ fontSize: 14, fontWeight: 600, color: "#333" }}>
+              Model 1
+            </Typography>
+          </Box>
+          
           {/* Furniture Display with Dimensions */}
           <Box
             sx={{
               position: "relative",
               display: "flex",
               alignItems: "flex-end",
+              width: '100%',
+              height: '100%',
             }}
           >
             {/* Height dimension removed (was overlapping sidebars) */}
@@ -128,9 +192,8 @@ export default function Page() {
             {/* 3D Model Viewer (default) - larger and responsive */}
             <Box
               sx={{
-                width: '80vw',
-                maxWidth: 1200,
-                height: '65vh',
+                width: '100%',
+                height: '100%',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -138,7 +201,12 @@ export default function Page() {
                 boxSizing: 'border-box',
               }}
             >
-              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" onMeshes={setSceneMeshes} />
+              <BabylonViewer 
+                modelPath="/EnisGjini/P4-Models.glb" 
+                onMeshes={setSceneMeshes} 
+                onCameraReady={handleCameraReady}
+                onSceneReady={handleSceneReady}
+              />
             </Box>
 
             {/* Depth dimension removed (was overlapping sidebars) */}
@@ -147,47 +215,7 @@ export default function Page() {
           </Box>
         </Box>
 
-        {/* Bottom Status Bar */}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 4,
-            py: 2,
-            px: 3,
-            backgroundColor: "#fff",
-            borderTop: "1px solid #e0e0e0",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <Box
-              component="span"
-              sx={{
-                width: 20,
-                height: 20,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="6" width="20" height="12" rx="2" />
-                <path d="M6 12h12" />
-              </svg>
-            </Box>
-            <Typography sx={{ fontSize: "13px", color: "#333", fontWeight: 500 }}>Total size of design</Typography>
-          </Box>
-          <Typography sx={{ fontSize: "13px", color: "#666" }}>
-            Width: <strong>{dimensions.width} (mm)</strong>
-          </Typography>
-          <Typography sx={{ fontSize: "13px", color: "#666" }}>
-            Height: <strong>{dimensions.height} (mm)</strong>
-          </Typography>
-          <Typography sx={{ fontSize: "13px", color: "#666" }}>
-            Depth: <strong>{dimensions.depth} (mm)</strong>
-          </Typography>
-        </Box>
+        {/* Bottom Status Bar - REMOVED the "Total size of design" section */}
       </Box>
 
       {/* Right Panel */}
@@ -280,23 +308,39 @@ export default function Page() {
           {/* settings icon removed per request */}
         </Box>
 
-        {/* Mesh list in right panel */}
+        {/* Node highlighting controls */}
         <Box sx={{ px: 2, py: 2, borderBottom: '1px solid #eee' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Scene Items</Typography>
-            <Typography sx={{ fontSize: 12, color: '#666' }}>{sceneMeshes.length}</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Model Control</Typography>
           </Box>
-          <Box sx={{ maxHeight: 220, overflowY: 'auto' }}>
-            {sceneMeshes.length === 0 ? (
-              <Typography sx={{ fontSize: 13, color: '#999' }}>No meshes loaded</Typography>
+          
+          <Button
+            variant="contained"
+            fullWidth
+            onClick={handleHighlightMeshes}
+            sx={{ mb: 2 }}
+          >
+            Highlight Model 1 Meshes
+          </Button>
+        </Box>
+
+        {/* Model Nodes List - Updated to show only Model 1 meshes */}
+        <Box sx={{ px: 2, py: 2, borderBottom: '1px solid #eee' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Model 1 Meshes</Typography>
+            <Typography sx={{ fontSize: 12, color: '#666' }}>{modelNodes.length}</Typography>
+          </Box>
+          
+          <Box sx={{ maxHeight: 200, overflow: 'auto', border: '1px solid #eee', borderRadius: 1, p: 1 }}>
+            {modelNodes.length === 0 ? (
+              <Typography sx={{ fontSize: 12, color: '#999' }}>No Model 1 meshes loaded</Typography>
             ) : (
-              sceneMeshes.map((m, i) => (
-                <Box key={m.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                  <Box sx={{ width: 10, height: 10, bgcolor: '#00c853', borderRadius: '2px' }} />
-                  <Box sx={{ flex: 1 }}>
-                    <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{m.name}</Typography>
-                    <Typography sx={{ fontSize: 11, color: '#666' }}>{`${Math.round(m.size.x)} x ${Math.round(m.size.y)} x ${Math.round(m.size.z)} mm`}</Typography>
-                  </Box>
+              modelNodes.map((node, index) => (
+                <Box key={node.id || index} sx={{ mb: 0.5 }}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 500 }}>{node.name}</Typography>
+                  <Typography sx={{ fontSize: 11, color: '#666' }}>
+                    Type: {node.className} | Visible: {node.isVisible ? 'Yes' : 'No'}
+                  </Typography>
                 </Box>
               ))
             )}
