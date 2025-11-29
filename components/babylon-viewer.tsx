@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from 'react'
-import { Engine, Scene, ArcRotateCamera, HemisphericLight, Vector3, SceneLoader, Color4, MeshBuilder, StandardMaterial, Color3 } from '@babylonjs/core'
+import { Engine, Scene, ArcRotateCamera, HemisphericLight, Vector3, SceneLoader, Color4, MeshBuilder, StandardMaterial, Color3, TransformNode, BoundingInfo } from '@babylonjs/core'
 import '@babylonjs/loaders'
 
 interface MeshInfo {
@@ -63,8 +63,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes }: Ba
         const modelUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
         await SceneLoader.AppendAsync(modelUrl, undefined, scene)
         
-        // Get all meshes in the scene (exclude cameras and lights)
-        const meshes = scene.meshes.filter(m => m !== scene.activeCamera && m !== scene.activeLight)
+        // Get all meshes in the scene (exclude cameras)
+        const meshes = scene.meshes.filter(m => m.getClassName() !== "ArcRotateCamera" && m.getClassName() !== "HemisphericLight")
         if (meshes.length > 0) {
           // Compute combined bounding box across all meshes
           let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -87,14 +87,56 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes }: Ba
           const size = max.subtract(min)
           const maxDimension = Math.max(size.x, size.y, size.z)
 
-          // Set camera target to center and choose a radius that fits the model
-          camera.setTarget(center)
-          // Add a small factor so the model isn't clipped or touching edges
-          camera.radius = maxDimension * 1.6
+          // Auto-size: create a root node, reparent meshes under it, translate to origin and scale
+          try {
+            const root = new TransformNode('model_root', scene)
+            // move model so center is at origin by placing root at -center
+            root.position = center.scale(-1)
 
-          // Optional: constrain zoom limits relative to model size
-          camera.lowerRadiusLimit = Math.max(0.1, maxDimension * 0.2)
-          camera.upperRadiusLimit = maxDimension * 10
+            meshes.forEach((m) => {
+              try {
+                m.setParent(root)
+              } catch (e) {
+                // ignore
+              }
+            })
+
+            // Desired size in world units for the largest dimension (tweakable)
+            const desiredSize = 2.0
+            const scaleFactor = maxDimension > 0 ? (desiredSize / maxDimension) : 1
+            root.scaling = new Vector3(scaleFactor, scaleFactor, scaleFactor)
+
+            // Calculate bounding sphere for better camera framing
+            const boundingInfo = new BoundingInfo(min, max);
+            const radius = boundingInfo.boundingSphere.radius * scaleFactor;
+
+            // After scaling, set camera to target the origin (model centered) and set radius
+            camera.setTarget(Vector3.Zero())
+            
+            // Improved camera positioning to ensure the model fits perfectly in view
+            const distance = radius / Math.tan(camera.fov / 2)
+            camera.radius = Math.max(distance * 1.2, desiredSize * 1.2)
+            camera.lowerRadiusLimit = Math.max(0.01, radius * 0.1)
+            camera.upperRadiusLimit = radius * 5
+            
+            // Set camera angles to better frame the model
+            camera.beta = Math.PI / 2.5
+            camera.alpha = -Math.PI / 2
+            
+            // Ensure the model is visible by adjusting camera position if needed
+            camera.onViewMatrixChangedObservable.addOnce(() => {
+              // Force a render to ensure everything is positioned correctly
+              scene.render()
+            })
+          } catch (e) {
+            // fallback: center camera on computed center
+            camera.setTarget(center)
+            const boundingSize = max.subtract(min);
+            const radius = boundingSize.length() * 0.5;
+            camera.radius = Math.max(radius * 1.5, 5)
+            camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1)
+            camera.upperRadiusLimit = radius * 10
+          }
 
           // Create a single green wireframe material for bounding boxes
           const bboxMat = new StandardMaterial('bboxMat', scene)

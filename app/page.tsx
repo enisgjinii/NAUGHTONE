@@ -123,37 +123,7 @@ export default function Page() {
               alignItems: "flex-end",
             }}
           >
-            {/* Height dimension line (left) */}
-            <Box
-              sx={{
-                position: "absolute",
-                left: -60,
-                top: "10%",
-                height: "60%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-              }}
-            >
-              <Box
-                sx={{
-                  width: 1,
-                  flex: 1,
-                  backgroundColor: "#666",
-                }}
-              />
-              <Typography
-                sx={{
-                  fontSize: "11px",
-                  color: "#333",
-                  transform: "rotate(-90deg)",
-                  whiteSpace: "nowrap",
-                  my: 1,
-                }}
-              >
-                {dimensions.height} (mm)
-              </Typography>
-            </Box>
+            {/* Height dimension removed (was overlapping sidebars) */}
 
             {/* 3D Model Viewer (default) - larger and responsive */}
             <Box
@@ -171,62 +141,9 @@ export default function Page() {
               <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" onMeshes={setSceneMeshes} />
             </Box>
 
-            {/* Depth dimension line (right) */}
-            <Box
-              sx={{
-                position: "absolute",
-                right: -80,
-                bottom: "20%",
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <Box
-                sx={{
-                  width: 60,
-                  height: 1,
-                  backgroundColor: "#666",
-                }}
-              />
-              <Typography
-                sx={{
-                  fontSize: "11px",
-                  color: "#333",
-                  whiteSpace: "nowrap",
-                  ml: 1,
-                }}
-              >
-                {dimensions.depth} (mm)
-              </Typography>
-            </Box>
+            {/* Depth dimension removed (was overlapping sidebars) */}
 
-            {/* Width dimension line (bottom) */}
-            <Box
-              sx={{
-                position: "absolute",
-                bottom: -50,
-                left: 0,
-                right: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Box sx={{ width: 1, height: 20, backgroundColor: "#666" }} />
-              <Box sx={{ flex: 1, height: 1, backgroundColor: "#666" }} />
-              <Typography
-                sx={{
-                  fontSize: "11px",
-                  color: "#333",
-                  whiteSpace: "nowrap",
-                  mx: 2,
-                }}
-              >
-                {dimensions.width} (mm)
-              </Typography>
-              <Box sx={{ flex: 1, height: 1, backgroundColor: "#666" }} />
-              <Box sx={{ width: 1, height: 20, backgroundColor: "#666" }} />
-            </Box>
+            {/* Width dimension removed (was overlapping layout) */}
           </Box>
         </Box>
 
