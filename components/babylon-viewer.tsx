@@ -46,6 +46,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
   const engineRef = useRef<Engine | null>(null)
   // track placed instance counts per group
   const placedCountRef = useRef<Record<number, number>>({})
+  // track rightmost X position per group for snapping
+  const placedRightmostRef = useRef<Record<number, number>>({})
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -116,6 +118,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             mesh.metadata = mesh.metadata || {}
             // @ts-ignore
             mesh.metadata.modelGroup = 1
+            // mark original source meshes so clones aren't re-cloned
+            // @ts-ignore
+            mesh.metadata.original = true
           }
         })
 
@@ -186,7 +191,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     }
   }, [modelPath])
 
-  // respond to add-signal: clone all meshes belonging to addModelId and place them
+  // respond to add-signal: clone original meshes belonging to addModelId and place them using group's bbox
   useEffect(() => {
     const scene = sceneRef.current
     if (!scene) return
@@ -195,30 +200,77 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
     try {
       const groupId = addModelId
-      const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId)
+      // only original source meshes (avoid cloning previously cloned instances)
+      const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId && (m as any).metadata?.original)
       if (originals.length === 0) return
 
-      placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
-      const count = placedCountRef.current[groupId]
+      // compute group bounding box in world space
+      let min = originals[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let max = originals[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < originals.length; i++) {
+        const bi = originals[i].getBoundingInfo().boundingBox
+        min.x = Math.min(min.x, bi.minimumWorld.x)
+        min.y = Math.min(min.y, bi.minimumWorld.y)
+        min.z = Math.min(min.z, bi.minimumWorld.z)
+        max.x = Math.max(max.x, bi.maximumWorld.x)
+        max.y = Math.max(max.y, bi.maximumWorld.y)
+        max.z = Math.max(max.z, bi.maximumWorld.z)
+      }
+      const groupCenter = min.add(max).scale(0.5)
+      const groupSizeX = max.x - min.x
+      const groupSizeZ = max.z - min.z
 
-      const root = new TransformNode(`model${groupId}_inst_${count}`, scene)
-      const offsetX = count * (snapStep ?? 200)
-      root.position = new Vector3(offsetX, 0, 0)
+      // increment placed count and compute placement offset for snapping
+      placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
+      const idx = placedCountRef.current[groupId]
+
+      // initialize rightmostX if first placement
+      if (!placedRightmostRef.current[groupId]) {
+        placedRightmostRef.current[groupId] = max.x
+      }
+      const rightmostX = placedRightmostRef.current[groupId]
+      const gap = Math.max(snapStep || 100, 50)
+      const offsetX = rightmostX + gap
+
+      // position newRoot so new instance's left edge (min.x) aligns with offsetX
+      const localMinX = min.x - groupCenter.x  // relative to groupCenter
+      const newRoot = new TransformNode(`model${groupId}_inst_${idx}`, scene)
+      newRoot.position = new Vector3(offsetX - localMinX, groupCenter.y, groupCenter.z)
 
       originals.forEach(orig => {
         try {
-          const clone = orig.clone(`${orig.name}_inst_${count}`)
+          const clone = orig.clone(`${orig.name}_inst_${idx}`)
           if (clone) {
-            // ensure metadata so visibility logic keeps clones visible when activeModel matches
             ;(clone as any).metadata = (clone as any).metadata || {}
             ;(clone as any).metadata.modelGroup = groupId
-            clone.parent = root
+            // compute local offset relative to group center
+            const centerWorld = orig.getBoundingInfo().boundingBox.centerWorld
+            const localOffset = centerWorld.subtract(groupCenter)
+            clone.position = localOffset
+            clone.parent = newRoot
             clone.isVisible = true
           }
         } catch (e) {
           console.warn('Failed to clone mesh for addSignal', e)
         }
       })
+
+      // compute new instance's world bbox and update rightmostX
+      const newMeshes = scene.meshes.filter(m => m.name.includes(`_inst_${idx}`) && (m as any).metadata?.modelGroup === groupId)
+      if (newMeshes.length > 0) {
+        let newMin = newMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        let newMax = newMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        for (let i = 1; i < newMeshes.length; i++) {
+          const bi = newMeshes[i].getBoundingInfo().boundingBox
+          newMin.x = Math.min(newMin.x, bi.minimumWorld.x)
+          newMin.y = Math.min(newMin.y, bi.minimumWorld.y)
+          newMin.z = Math.min(newMin.z, bi.minimumWorld.z)
+          newMax.x = Math.max(newMax.x, bi.maximumWorld.x)
+          newMax.y = Math.max(newMax.y, bi.maximumWorld.y)
+          newMax.z = Math.max(newMax.z, bi.maximumWorld.z)
+        }
+        placedRightmostRef.current[groupId] = newMax.x
+      }
     } catch (e) {
       console.warn('Failed to handle addSignal', e)
     }
