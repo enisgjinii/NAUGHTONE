@@ -20,15 +20,15 @@ interface Product {
 }
 
 const PRODUCTS: Product[] = [
-  { id: 1, name: "Model 1", dimensions: "Complete furniture set", category: "Models" },
-  { id: 2, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
-  { id: 3, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
-  { id: 4, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
-  { id: 5, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "Seating" },
-  { id: 6, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
-  { id: 7, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
-  { id: 8, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
-  { id: 9, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Seating" },
+  { id: 1, name: "Model 1", dimensions: "Complete furniture set", category: "High" },
+  { id: 2, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 3, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 4, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 5, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 6, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 7, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 8, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 9, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
 ]
 
 function ProductSketch({ variant }: { variant: string }) {
@@ -74,9 +74,9 @@ function ProductSketch({ variant }: { variant: string }) {
 }
 
 export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) => void }) {
-  const [selectedCategory, setSelectedCategory] = useState("Models")
+  const [selectedCategory, setSelectedCategory] = useState("All")
 
-  const categories = Array.from(new Set(PRODUCTS.map((p) => p.category))).filter(Boolean)
+  const categories = ["All", "Low", "High", "Bench"]
 
   const filteredProducts = PRODUCTS.filter((p) => {
     if (selectedCategory !== "All" && p.category !== selectedCategory) return false
@@ -116,7 +116,6 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
               }}
             />
             <Select.Content>
-              <Select.Item value="All">All</Select.Item>
               {categories.map((c) => (
                 <Select.Item key={c} value={c}>
                   {c}

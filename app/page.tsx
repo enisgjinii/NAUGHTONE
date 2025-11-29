@@ -215,13 +215,8 @@ export default function Page() {
           <Box style={{ flex: 1, overflowY: 'auto' }}>
             <Tabs.Content value="0">
               <ProductCatalog onSelect={(id) => {
-                // For now, treat selecting product id 1 as Model 1
-                if (id === 1) {
-                  setActiveModel(1)
-                } else {
-                  // selecting other products could show different models in future
-                  setActiveModel(null)
-                }
+                // Toggle the active model when clicking the product
+                setActiveModel(prev => (prev === id ? null : (id === 1 ? 1 : null)))
               }} />
             </Tabs.Content>
             
