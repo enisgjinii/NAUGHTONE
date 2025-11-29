@@ -1,8 +1,10 @@
 "use client"
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Engine, Scene, ArcRotateCamera, HemisphericLight, Vector3, SceneLoader, Color4, MeshBuilder, StandardMaterial, Color3, TransformNode, BoundingInfo } from '@babylonjs/core'
 import '@babylonjs/loaders'
+import { Box } from '@radix-ui/themes';
+import '@radix-ui/themes/styles.css';
 
 interface MeshInfo {
   id: string
@@ -23,31 +25,38 @@ interface BabylonViewerProps {
 
 export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady }: BabylonViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const sceneRef = useRef<Scene | null>(null)
+  const engineRef = useRef<Engine | null>(null)
 
   useEffect(() => {
     if (!canvasRef.current) return
 
     const canvas = canvasRef.current
-    const engine = new Engine(canvas, true)
+    const engine = new Engine(canvas, true, { 
+      preserveDrawingBuffer: true,
+      stencil: true
+    })
+    engineRef.current = engine
 
     const createScene = async () => {
       const scene = new Scene(engine)
+      sceneRef.current = scene
 
-      // Disable Babylon's default loading screen (the small Babylon logo)
-      // This prevents the default splash/logo from appearing while models load.
+      // Disable Babylon's default loading screen
       try {
         SceneLoader.ShowLoadingScreen = false
       } catch (e) {
-        // ignore if not available in this build
+        // ignore if not available
       }
 
-      // Make scene background transparent so the canvas shows page background
+      // Make scene background transparent
       scene.clearColor = new Color4(0, 0, 0, 0)
 
       // Camera
       const camera = new ArcRotateCamera(
         'camera',
-        -Math.PI / 2,
+        Math.PI / 2,  // Front view
         Math.PI / 2.5,
         10,
         Vector3.Zero(),
@@ -68,8 +77,14 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Load GLTF/GLB model
       try {
         const modelPathUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
-        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
+        setIsLoading(true)
         
+        // Add a small delay to ensure DOM is ready
+        await new Promise(resolve => setTimeout(resolve, 100))
+        
+        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
+        setIsLoading(false)
+
         // Get all meshes in the scene (exclude cameras and lights)
         let meshes = scene.meshes.filter(m => 
           m.getClassName() !== "ArcRotateCamera" && 
@@ -78,35 +93,32 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         
         // Hide all meshes initially
         meshes.forEach(mesh => {
-          mesh.isVisible = false;
-        });
+          mesh.isVisible = false
+        })
         
-        // Filter to show only Model 1 meshes (Solid074, Solid073, Solid072, Solid080, Solid081, Solid082, Solid076, Solid075, Solid078, Solid077, Solid079)
+        // Filter to show only Model 1 meshes
         const model1MeshNames = [
           "Solid074", "Solid073", "Solid072", "Solid080", "Solid081", 
           "Solid082", "Solid076", "Solid075", "Solid078", "Solid077", "Solid079"
-        ];
+        ]
         
-        // Create a Set for faster lookup
-        const model1MeshNamesSet = new Set(model1MeshNames);
+        const model1MeshNamesSet = new Set(model1MeshNames)
         
-        // Filter meshes to only include those in our Model 1 list and make them visible
         const model1Meshes = meshes.filter(mesh => {
-          const isModel1Mesh = model1MeshNamesSet.has(mesh.name);
+          const isModel1Mesh = model1MeshNamesSet.has(mesh.name)
           if (isModel1Mesh) {
-            mesh.isVisible = true;
+            mesh.isVisible = true
           }
-          return isModel1Mesh;
-        });
+          return isModel1Mesh
+        })
         
-        // Use only the Model 1 meshes for the rest of the processing
-        meshes = model1Meshes;
+        meshes = model1Meshes
         
         if (meshes.length > 0) {
-          // Small delay to ensure meshes are fully loaded
-          setTimeout(() => {
+          // Wait for a frame to ensure meshes are fully initialized
+          requestAnimationFrame(() => {
             try {
-              // Compute combined bounding box across all meshes (the ones we want to show)
+              // Compute combined bounding box
               let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
               let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
@@ -127,30 +139,31 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
               const size = max.subtract(min)
 
               // Position camera to look at the center of the model
-              camera.setTarget(center);
+              camera.setTarget(center)
               
               // Calculate appropriate distance based on model size
-              const radius = size.length() * 0.5;
-              const distance = radius / Math.tan(camera.fov / 2);
-              camera.radius = Math.max(distance * 1.5, 5);
-              camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1);
-              camera.upperRadiusLimit = radius * 10;
+              const radius = size.length() * 0.5
+              const distance = radius / Math.tan(camera.fov / 2)
+              camera.radius = Math.max(distance * 1.5, 5)
+              camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1)
+              camera.upperRadiusLimit = radius * 10
               
-              // Set camera angles
-              camera.beta = Math.PI / 2.5;
-              camera.alpha = -Math.PI / 2;
+              // Set camera angles for front view
+              camera.beta = Math.PI / 2.5
+              camera.alpha = Math.PI / 2
               
-              // Force render to apply changes
-              scene.render();
+              // Force immediate render
+              scene.render(false, true)
             } catch (error) {
               console.error('Error processing model:', error)
             }
-          }, 100); // Small delay to ensure meshes are fully loaded
+          })
         } else {
-          console.log("No meshes matched the filter criteria");
+          console.log("No meshes matched the filter criteria")
         }
       } catch (error) {
         console.error('Error loading model:', error)
+        setIsLoading(false)
       }
 
       // Notify parent that scene is ready
@@ -161,41 +174,107 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       return scene
     }
 
-    const scenePromise = createScene()
+    const init = async () => {
+      try {
+        // Wait for next tick to ensure canvas is properly sized
+        await new Promise(resolve => setTimeout(resolve, 0))
+        const scene = await createScene()
+        
+        const renderLoop = () => {
+          if (sceneRef.current) {
+            sceneRef.current.render()
+          }
+        }
 
-    const renderLoop = async () => {
-      const scene = await scenePromise
-      scene.render()
+        engine.runRenderLoop(renderLoop)
+      } catch (error) {
+        console.error('Error initializing scene:', error)
+        setIsLoading(false)
+      }
     }
 
-    engine.runRenderLoop(renderLoop)
+    init()
 
     const handleResize = () => {
-      engine.resize()
+      if (engineRef.current) {
+        engineRef.current.resize()
+      }
     }
 
     window.addEventListener('resize', handleResize)
 
     return () => {
       window.removeEventListener('resize', handleResize)
-      engine.dispose()
+      if (engineRef.current) {
+        engineRef.current.dispose()
+      }
+      if (sceneRef.current) {
+        sceneRef.current.dispose()
+      }
     }
   }, [modelPath])
 
-  // Determine CSS width/height values. Default to 100% of parent.
+  // Determine CSS width/height values
   const styleWidth = typeof width === 'number' ? `${width}px` : width ?? '100%'
   const styleHeight = typeof height === 'number' ? `${height}px` : height ?? '100%'
 
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        width: styleWidth,
-        height: styleHeight,
-        display: 'block',
-        border: '1px solid #e0e0e0',
-        borderRadius: '4px'
-      }}
-    />
+    <Box style={{ position: 'relative', width: styleWidth as string, height: styleHeight as string }}>
+      <canvas
+        ref={canvasRef}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          border: '1px solid var(--gray-6)',
+          borderRadius: '4px'
+        }}
+      />
+      {isLoading && (
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255, 255, 255, 0.9)',
+            zIndex: 1000,
+            backdropFilter: 'blur(2px)',
+          }}
+        >
+          <Box style={{ width: 48, height: 48 }} className="rt-rotate-animation">
+            <svg viewBox="0 0 24 24" style={{ width: '100%', height: '100%' }}>
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
+                fill="none"
+                stroke="var(--accent-9)"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray="60"
+                strokeDashoffset="15"
+              />
+            </svg>
+          </Box>
+          <Box 
+            as="span" 
+            style={{ 
+              marginTop: '16px', 
+              fontSize: '14px', 
+              color: 'var(--gray-12)',
+              fontWeight: 500
+            }}
+          >
+            Loading 3D model...
+          </Box>
+        </Box>
+      )}
+    </Box>
   )
 }

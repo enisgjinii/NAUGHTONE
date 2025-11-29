@@ -1,9 +1,17 @@
 "use client"
 
-import { Box, Grid, Card, CardContent, Typography, TextField, Chip, Stack, IconButton, InputAdornment } from "@mui/material"
-import { Search, Clear } from "@mui/icons-material"
 import { useState } from "react"
 import BabylonViewer from "./babylon-viewer"
+import { 
+  Box, 
+  Text, 
+  TextField, 
+  Button, 
+  Flex,
+  Card,
+  Grid
+} from '@radix-ui/themes';
+import '@radix-ui/themes/styles.css';
 
 interface Product {
   id: number
@@ -41,17 +49,17 @@ function ProductSketch({ variant }: { variant: string }) {
 
   return (
     <Box
-      sx={{
+      style={{
         width: "100%",
         height: 100,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#fafafa",
-        border: "1px solid #e8e8e8",
+        backgroundColor: "var(--gray-2)",
+        border: "1px solid var(--gray-6)",
       }}
     >
-      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="#999" strokeWidth="1">
+      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="var(--gray-9)" strokeWidth="1">
         {/* Base cushion */}
         <path
           d={
@@ -91,113 +99,105 @@ export default function ProductCatalog() {
 
   return (
     <Box
-      sx={{
+      style={{
         flex: 1,
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
-        backgroundColor: "#fff",
+        backgroundColor: "white",
       }}
     >
       {/* Filter Section */}
-      <Box sx={{ p: 3 }}>
-        <Typography
-          sx={{
+      <Box style={{ padding: 24 }}>
+        <Text
+          style={{
             fontSize: "24px",
             fontWeight: 400,
-            mb: 3,
-            color: "#000",
+            marginBottom: 24,
+            color: "black",
           }}
+          as="div"
         >
           Filter
-        </Typography>
+        </Text>
 
-        <Stack direction="row" spacing={2} alignItems="center">
-          <TextField
-            size="small"
+        <Flex gap="2" align="center">
+          <TextField.Root
+            size="2"
             placeholder="Search products..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            sx={{ flex: 1, maxWidth: 320 }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <Search fontSize="small" />
-                </InputAdornment>
-              ),
-              endAdornment: searchQuery ? (
-                <InputAdornment position="end">
-                  <IconButton size="small" onClick={() => setSearchQuery("") }>
-                    <Clear fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : undefined,
-            }}
+            style={{ flex: 1, maxWidth: 320 }}
           />
-        </Stack>
+          {searchQuery && (
+            <Button 
+              size="2" 
+              variant="soft" 
+              onClick={() => setSearchQuery("")}
+              style={{ marginLeft: 8 }}
+            >
+              Clear
+            </Button>
+          )}
+        </Flex>
 
-        <Box sx={{ mt: 2 }}>
-          <Stack direction="row" spacing={1} flexWrap="wrap">
-            <Chip
-              label="All"
-              size="small"
-              color={selectedCategory === 'All' ? 'primary' : 'default'}
+        <Box style={{ marginTop: 16 }}>
+          <Flex gap="2" wrap="wrap">
+            <Button
+              variant={selectedCategory === 'All' ? 'solid' : 'outline'}
+              size="2"
               onClick={() => setSelectedCategory('All')}
-            />
+            >
+              All
+            </Button>
             {categories.map((c) => (
-              <Chip
+              <Button
                 key={c}
-                label={c}
-                size="small"
-                color={selectedCategory === c ? 'primary' : 'default'}
+                variant={selectedCategory === c ? 'solid' : 'outline'}
+                size="2"
                 onClick={() => setSelectedCategory(c)}
-              />
+              >
+                {c}
+              </Button>
             ))}
-          </Stack>
+          </Flex>
         </Box>
       </Box>
 
       {/* Products Grid (3 columns enforced for right sidebar) */}
-      <Box sx={{ flex: 1, overflowY: "auto", px: 2, pb: 2 }}>
-        <Box
-          sx={{
-            display: 'grid',
-            // enforce 3 columns but keep a sensible minimum so cards don't become extremely narrow
+      <Box style={{ flex: 1, overflowY: "auto", padding: "0 16px 16px 16px" }}>
+        <Grid
+          columns="3"
+          gap="4"
+          style={{
             gridTemplateColumns: 'repeat(3, minmax(120px, 1fr))',
-            gap: 12,
-            alignItems: 'stretch',
           }}
         >
           {filteredProducts.map((product) => (
             <Card
               key={product.id}
-              sx={{
+              style={{
                 cursor: "pointer",
                 transition: "all 0.2s",
-                boxShadow: "none",
                 display: 'flex',
                 flexDirection: 'column',
                 height: '100%',
                 minWidth: 0,
                 overflow: 'hidden',
-                "&:hover": {
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
-                },
-                border: "1px solid #e0e0e0",
-                borderRadius: 0,
-                p: 0,
+                border: "1px solid var(--gray-6)",
               }}
+              onClick={() => console.log('Product selected:', product)}
             >
-              <Box sx={{ width: '100%', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fafafa' }}>
+              <Box style={{ width: '100%', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--gray-2)' }}>
                 <ProductSketch variant={product.name} />
               </Box>
-              <CardContent sx={{ p: 1.5, pt: 1 }}>
-                <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "#000", mb: 0.25 }}>{product.name}</Typography>
-                <Typography sx={{ fontSize: "12px", color: "#888", lineHeight: 1.4 }}>{product.dimensions}</Typography>
-              </CardContent>
+              <Box style={{ padding: 12 }}>
+                <Text style={{ fontSize: "14px", fontWeight: 600, color: "black", marginBottom: 4 }}>{product.name}</Text>
+                <Text style={{ fontSize: "12px", color: "var(--gray-9)", lineHeight: 1.4 }}>{product.dimensions}</Text>
+              </Box>
             </Card>
           ))}
-        </Box>
+        </Grid>
       </Box>
     </Box>
   )

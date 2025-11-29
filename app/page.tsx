@@ -1,13 +1,21 @@
 "use client"
 
-import { Box, Typography, IconButton, Button } from "@mui/material"
-import { CameraAlt, Image, Download, Share, GridView, Menu, Undo } from "@mui/icons-material"
 import ProductCatalog from "@/components/product-catalog"
 import BabylonViewer from "@/components/babylon-viewer"
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
 import { highlightSpecificSolidMeshes, extractModelNodes } from "@/lib/utils"
+import { 
+  Box, 
+  Text, 
+  IconButton, 
+  Button,
+  Flex,
+  Container,
+  Theme
+} from '@radix-ui/themes';
+import '@radix-ui/themes/styles.css';
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
@@ -22,12 +30,22 @@ export default function Page() {
     { id: 1, name: "Rhyme End A" },
     { id: 2, name: "Rhyme End B" },
   ])
+  const [appLoaded, setAppLoaded] = useState(false)
   
   // Refs for camera and scene
   const cameraRef = useRef<ArcRotateCamera | null>(null)
   const sceneRef = useRef<Scene | null>(null)
   const meshesRef = useRef<AbstractMesh[]>([])
   const originalMaterialsRef = useRef<Map<string, StandardMaterial>>(new Map())
+
+  // Set app as loaded after a short delay to ensure everything is rendered
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppLoaded(true)
+    }, 500)
+    
+    return () => clearTimeout(timer)
+  }, [])
 
   // Calculated dimensions based on selected products
   const dimensions = {
@@ -71,88 +89,142 @@ export default function Page() {
   }
 
   return (
-    <Box sx={{ display: "flex", height: "100vh", overflow: "hidden" }}>
+    <Box style={{ display: "flex", height: "100vh", overflow: "hidden", position: 'relative' }}>
+      {!appLoaded && (
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255, 255, 255, 0.9)',
+            zIndex: 9999,
+            backdropFilter: 'blur(2px)',
+          }}
+        >
+          <Box 
+            style={{ 
+              width: 48, 
+              height: 48, 
+              position: 'relative',
+            }}
+            className="rt-rotate-animation"
+          >
+            <svg 
+              viewBox="0 0 24 24" 
+              style={{ width: '100%', height: '100%' }}
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
+                fill="none"
+                stroke="var(--accent-9)"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray="60"
+                strokeDashoffset="15"
+              />
+            </svg>
+          </Box>
+          <Text 
+            style={{ 
+              marginTop: '16px', 
+              fontSize: '16px', 
+              color: 'var(--gray-12)',
+              fontWeight: 500
+            }}
+          >
+            Loading application...
+          </Text>
+        </Box>
+      )}
+      
       {/* Left Sidebar - Action Buttons */}
       <Box
-        sx={{
+        style={{
           position: "fixed",
           left: 16,
           top: "50%",
           transform: "translateY(-50%)",
           display: "flex",
           flexDirection: "column",
-          gap: 1,
+          gap: 8,
           zIndex: 10,
         }}
       >
         {[
-          { icon: <Undo fontSize="small" />, label: "Undo" },
-          { icon: <GridView fontSize="small" />, label: "Grid" },
-          { icon: <CameraAlt fontSize="small" />, label: "Camera" },
-          { icon: <Image fontSize="small" />, label: "Image" },
-          { icon: <Download fontSize="small" />, label: "Download" },
+          { label: "Undo" },
+          { label: "Grid" },
+          { label: "Camera" },
+          { label: "Image" },
+          { label: "Download" },
         ].map((item, index) => (
           <IconButton
             key={index}
-            sx={{
+            style={{
               width: 40,
               height: 40,
-              backgroundColor: "#1a1a1a",
-              color: "#fff",
+              backgroundColor: "var(--gray-12)",
+              color: "white",
               borderRadius: "8px",
-              "&:hover": {
-                backgroundColor: "#333",
-              },
             }}
+            variant="solid"
           >
-            {item.icon}
+            {/* Using Radix UI icons or text as placeholders */}
+            <Text size="1">{item.label.charAt(0)}</Text>
           </IconButton>
         ))}
       </Box>
 
       {/* Main Content Area */}
-      <Box sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
+      <Box style={{ flex: 1, display: "flex", flexDirection: "column" }}>
         {/* Top Header with Logo */}
         <Box
-          sx={{
+          style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            px: 3,
-            py: 2,
-            backgroundColor: "#fff",
+            padding: "16px 24px",
+            backgroundColor: "white",
           }}
         >
-          <Box sx={{ display: "flex", flexDirection: "column" }}>
-            <Typography
-              sx={{
+          <Box style={{ display: "flex", flexDirection: "column" }}>
+            <Text
+              style={{
                 fontSize: "28px",
                 fontWeight: 700,
-                color: "#000",
+                color: "black",
                 lineHeight: 1,
                 letterSpacing: "-1px",
               }}
             >
               O/I
-            </Typography>
-            <Typography
-              sx={{
+            </Text>
+            <Text
+              style={{
                 fontSize: "12px",
-                color: "#000",
+                color: "black",
                 fontWeight: 500,
                 letterSpacing: "0.5px",
               }}
+              size="1"
             >
               NaughtOne
-            </Typography>
+            </Text>
           </Box>
         </Box>
 
         {/* Canvas Area */}
         <Box
-          sx={{
+          style={{
             flex: 1,
-            backgroundColor: "#e8e8e8",
+            backgroundColor: "var(--gray-4)",
             position: "relative",
             display: "flex",
             alignItems: "center",
@@ -161,7 +233,7 @@ export default function Page() {
         >
           {/* Model Name Header */}
           <Box
-            sx={{
+            style={{
               position: "absolute",
               top: 16,
               left: 16,
@@ -172,14 +244,14 @@ export default function Page() {
               boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
             }}
           >
-            <Typography sx={{ fontSize: 14, fontWeight: 600, color: "#333" }}>
+            <Text style={{ fontSize: 14, fontWeight: 600, color: "var(--gray-12)" }}>
               Model 1
-            </Typography>
+            </Text>
           </Box>
           
           {/* Furniture Display with Dimensions */}
           <Box
-            sx={{
+            style={{
               position: "relative",
               display: "flex",
               alignItems: "flex-end",
@@ -187,17 +259,15 @@ export default function Page() {
               height: '100%',
             }}
           >
-            {/* Height dimension removed (was overlapping sidebars) */}
-
             {/* 3D Model Viewer (default) - larger and responsive */}
             <Box
-              sx={{
+              style={{
                 width: '100%',
                 height: '100%',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                p: 2,
+                padding: 16,
                 boxSizing: 'border-box',
               }}
             >
@@ -208,139 +278,124 @@ export default function Page() {
                 onSceneReady={handleSceneReady}
               />
             </Box>
-
-            {/* Depth dimension removed (was overlapping sidebars) */}
-
-            {/* Width dimension removed (was overlapping layout) */}
           </Box>
         </Box>
-
-        {/* Bottom Status Bar - REMOVED the "Total size of design" section */}
       </Box>
 
       {/* Right Panel */}
       <Box
-        sx={{
+        style={{
           width: 360,
           display: "flex",
           flexDirection: "column",
-          borderLeft: "1px solid #e0e0e0",
-          backgroundColor: "#fff",
+          borderLeft: "1px solid var(--gray-6)",
+          backgroundColor: "white",
         }}
       >
         {/* Tabs Header */}
         <Box
-          sx={{
+          style={{
             display: "flex",
             alignItems: "center",
             position: 'relative',
-            borderBottom: "1px solid #e0e0e0",
+            borderBottom: "1px solid var(--gray-6)",
           }}
         >
-          <Box sx={{ display: 'flex', flex: 1 }}>
+          <Box style={{ display: 'flex', flex: 1 }}>
             <Box
               onClick={() => setActiveTab(0)}
               role="button"
-              aria-pressed={activeTab === 0}
-              sx={{
+              style={{
                 flex: 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 1,
-                py: 1.25,
+                gap: 8,
+                padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 0 ? '#1a1a1a' : 'transparent',
-                color: activeTab === 0 ? '#fff' : '#666',
+                backgroundColor: activeTab === 0 ? 'var(--gray-12)' : 'transparent',
+                color: activeTab === 0 ? 'white' : 'var(--gray-9)',
                 fontWeight: 600,
               }}
             >
-              <GridView sx={{ fontSize: 18 }} />
-              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>DESIGN</Typography>
+              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>DESIGN</Text>
             </Box>
 
             <Box
               onClick={() => setActiveTab(1)}
               role="button"
-              aria-pressed={activeTab === 1}
-              sx={{
+              style={{
                 flex: 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 1,
-                py: 1.25,
+                gap: 8,
+                padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 1 ? '#1a1a1a' : 'transparent',
-                color: activeTab === 1 ? '#fff' : '#666',
+                backgroundColor: activeTab === 1 ? 'var(--gray-12)' : 'transparent',
+                color: activeTab === 1 ? 'white' : 'var(--gray-9)',
                 fontWeight: 600,
               }}
             >
-              <Menu sx={{ fontSize: 18 }} />
-              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>SUMMARY</Typography>
+              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>SUMMARY</Text>
             </Box>
 
             <Box
               onClick={() => setActiveTab(2)}
               role="button"
-              aria-pressed={activeTab === 2}
-              sx={{
+              style={{
                 flex: 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 1,
-                py: 1.25,
+                gap: 8,
+                padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 2 ? '#1a1a1a' : 'transparent',
-                color: activeTab === 2 ? '#fff' : '#666',
+                backgroundColor: activeTab === 2 ? 'var(--gray-12)' : 'transparent',
+                color: activeTab === 2 ? 'white' : 'var(--gray-9)',
                 fontWeight: 600,
               }}
             >
-              <Share sx={{ fontSize: 18 }} />
-              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>NEXT STEP</Typography>
+              <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>NEXT STEP</Text>
             </Box>
           </Box>
-
-          {/* settings icon removed per request */}
         </Box>
 
         {/* Node highlighting controls */}
-        <Box sx={{ px: 2, py: 2, borderBottom: '1px solid #eee' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Model Control</Typography>
+        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid var(--gray-6)' }}>
+          <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: 700 }}>Model Control</Text>
           </Box>
           
           <Button
-            variant="contained"
-            fullWidth
+            variant="solid"
+            style={{ width: '100%', marginBottom: 16 }}
             onClick={handleHighlightMeshes}
-            sx={{ mb: 2 }}
           >
             Highlight Model 1 Meshes
           </Button>
         </Box>
 
         {/* Model Nodes List - Updated to show only Model 1 meshes */}
-        <Box sx={{ px: 2, py: 2, borderBottom: '1px solid #eee' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Model 1 Meshes</Typography>
-            <Typography sx={{ fontSize: 12, color: '#666' }}>{modelNodes.length}</Typography>
+        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid var(--gray-6)' }}>
+          <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: 700 }}>Model 1 Meshes</Text>
+            <Text style={{ fontSize: 12, color: 'var(--gray-9)' }}>{modelNodes.length}</Text>
           </Box>
           
-          <Box sx={{ maxHeight: 200, overflow: 'auto', border: '1px solid #eee', borderRadius: 1, p: 1 }}>
+          <Box style={{ maxHeight: 200, overflow: 'auto', border: '1px solid var(--gray-6)', borderRadius: 4, padding: 8 }}>
             {modelNodes.length === 0 ? (
-              <Typography sx={{ fontSize: 12, color: '#999' }}>No Model 1 meshes loaded</Typography>
+              <Text style={{ fontSize: 12, color: 'var(--gray-9)' }}>No Model 1 meshes loaded</Text>
             ) : (
               modelNodes.map((node, index) => (
-                <Box key={node.id || index} sx={{ mb: 0.5 }}>
-                  <Typography sx={{ fontSize: 12, fontWeight: 500 }}>{node.name}</Typography>
-                  <Typography sx={{ fontSize: 11, color: '#666' }}>
+                <Box key={node.id || index} style={{ marginBottom: 4 }}>
+                  <Text style={{ fontSize: 12, fontWeight: 500 }}>{node.name}</Text>
+                  <Text style={{ fontSize: 11, color: 'var(--gray-9)' }}>
                     Type: {node.className} | Visible: {node.isVisible ? 'Yes' : 'No'}
-                  </Typography>
+                  </Text>
                 </Box>
               ))
             )}
