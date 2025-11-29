@@ -38,9 +38,10 @@ interface BabylonViewerProps {
   addSignal?: number
   addModelId?: number | null
   snapStep?: number
+  placementMode?: 'right' | 'left' | 'alternate'
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100 }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right' }: BabylonViewerProps) {
   console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId })
   
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -258,18 +259,27 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       console.log('\n=== INSTANCE COUNT ===')
       console.log('Existing instances:', instanceCount)
 
-      // Deterministic placement: each instance abuts previous using groupWidth.
-      // Derivation: Want new left edge = originalRight + instanceCount * groupWidth.
-      // Left edge of clone = offsetX + originalMinX. So:
-      // offsetX + originalMinX = originalMaxX + instanceCount * groupWidth
-      // => offsetX = (instanceCount + 1) * groupWidth.
-      const offsetX = (instanceCount + 1) * groupWidth
+      // Deterministic placement with selectable mode.
+      // Base rule: left edge of clone = offsetX + originalMinX.
+      // For 'right': offsetX =  (instanceCount + 1) * groupWidth
+      // For 'left' : offsetX = -(instanceCount + 1) * groupWidth
+      // For 'alternate': +1,-1,+2,-2,... times groupWidth
+      let offsetX = 0
+      if (placementMode === 'right') {
+        offsetX = (instanceCount + 1) * groupWidth
+      } else if (placementMode === 'left') {
+        offsetX = -(instanceCount + 1) * groupWidth
+      } else { // alternate
+        const k = Math.floor(instanceCount / 2) + 1
+        const sign = (instanceCount % 2 === 0) ? 1 : -1
+        offsetX = sign * k * groupWidth
+      }
       if (instanceCount === 0) {
-        console.log('\n=== FIRST INSTANCE CALCULATION (simplified) ===')
-        console.log('offsetX = groupWidth =', groupWidth)
+        console.log(`\n=== FIRST INSTANCE CALCULATION (${placementMode}) ===`)
+        console.log('groupWidth =', groupWidth, '=> offsetX =', offsetX)
       } else {
-        console.log('\n=== SUBSEQUENT INSTANCE CALCULATION (simplified) ===')
-        console.log('offsetX = (instanceCount + 1) * groupWidth =', `(${instanceCount} + 1) * ${groupWidth} = ${offsetX}`)
+        console.log(`\n=== SUBSEQUENT INSTANCE CALCULATION (${placementMode}) ===`)
+        console.log('instanceCount =', instanceCount, 'groupWidth =', groupWidth, '=> offsetX =', offsetX)
       }
 
       // increment placed count (for naming)
@@ -312,42 +322,85 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
       })
 
-      // Create bounding box for the cloned instance
+      // Create bounding box for the cloned instance and snap to intended edge
       try {
         const clonedMeshes = scene.meshes.filter(m => m.parent === newRoot && m.isVisible)
         if (clonedMeshes.length > 0) {
-          let min = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-          let max = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+          let cmin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+          let cmax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
           for (let i = 1; i < clonedMeshes.length; i++) {
             const bi = clonedMeshes[i].getBoundingInfo().boundingBox
-            min.x = Math.min(min.x, bi.minimumWorld.x)
-            min.y = Math.min(min.y, bi.minimumWorld.y)
-            min.z = Math.min(min.z, bi.minimumWorld.z)
-            max.x = Math.max(max.x, bi.maximumWorld.x)
-            max.y = Math.max(max.y, bi.maximumWorld.y)
-            max.z = Math.max(max.z, bi.maximumWorld.z)
+            cmin.x = Math.min(cmin.x, bi.minimumWorld.x)
+            cmin.y = Math.min(cmin.y, bi.minimumWorld.y)
+            cmin.z = Math.min(cmin.z, bi.minimumWorld.z)
+            cmax.x = Math.max(cmax.x, bi.maximumWorld.x)
+            cmax.y = Math.max(cmax.y, bi.maximumWorld.y)
+            cmax.z = Math.max(cmax.z, bi.maximumWorld.z)
           }
-          
+
+          // Determine desired contact edge based on placementMode and instanceCount
+          let desiredLeftEdge: number | null = null
+          let desiredRightEdge: number | null = null
+          if (placementMode === 'right') {
+            desiredLeftEdge = originalMaxX + instanceCount * groupWidth
+          } else if (placementMode === 'left') {
+            desiredRightEdge = min.x - instanceCount * groupWidth
+          } else { // alternate
+            if (instanceCount % 2 === 0) {
+              // even -> right side, k = instanceCount/2
+              const k = Math.floor(instanceCount / 2)
+              desiredLeftEdge = originalMaxX + k * groupWidth
+            } else {
+              // odd -> left side, k = (instanceCount-1)/2
+              const k = Math.floor(instanceCount / 2)
+              desiredRightEdge = min.x - k * groupWidth
+            }
+          }
+
+          // Compute delta to snap
+          let deltaX = 0
+          if (desiredLeftEdge !== null) {
+            deltaX = desiredLeftEdge - cmin.x
+          } else if (desiredRightEdge !== null) {
+            deltaX = desiredRightEdge - cmax.x
+          }
+
+          if (deltaX !== 0) {
+            newRoot.position.x += deltaX
+            // recompute bounds after snapping
+            cmin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+            cmax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+            for (let i = 1; i < clonedMeshes.length; i++) {
+              const bi2 = clonedMeshes[i].getBoundingInfo().boundingBox
+              cmin.x = Math.min(cmin.x, bi2.minimumWorld.x)
+              cmin.y = Math.min(cmin.y, bi2.minimumWorld.y)
+              cmin.z = Math.min(cmin.z, bi2.minimumWorld.z)
+              cmax.x = Math.max(cmax.x, bi2.maximumWorld.x)
+              cmax.y = Math.max(cmax.y, bi2.maximumWorld.y)
+              cmax.z = Math.max(cmax.z, bi2.maximumWorld.z)
+            }
+          }
+
           console.log('\n=== NEW INSTANCE BOUNDING BOX ===')
-          console.log('Min:', { x: min.x, y: min.y, z: min.z })
-          console.log('Max:', { x: max.x, y: max.y, z: max.z })
-          console.log('Left edge (min.x):', min.x)
-          console.log('Right edge (max.x):', max.x)
-          console.log('Width:', max.x - min.x)
-          
+          console.log('Min:', { x: cmin.x, y: cmin.y, z: cmin.z })
+          console.log('Max:', { x: cmax.x, y: cmax.y, z: cmax.z })
+          console.log('Left edge (min.x):', cmin.x)
+          console.log('Right edge (max.x):', cmax.x)
+          console.log('Width:', cmax.x - cmin.x)
+
           const lines: Vector3[][] = [
-            [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
-            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
-            [new Vector3(max.x, max.y, min.z), new Vector3(min.x, max.y, min.z)],
-            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, min.y, min.z)],
-            [new Vector3(min.x, min.y, max.z), new Vector3(max.x, min.y, max.z)],
-            [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
-            [new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)],
-            [new Vector3(min.x, max.y, max.z), new Vector3(min.x, min.y, max.z)],
-            [new Vector3(min.x, min.y, min.z), new Vector3(min.x, min.y, max.z)],
-            [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
-            [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
-            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)]
+            [new Vector3(cmin.x, cmin.y, cmin.z), new Vector3(cmax.x, cmin.y, cmin.z)],
+            [new Vector3(cmax.x, cmin.y, cmin.z), new Vector3(cmax.x, cmax.y, cmin.z)],
+            [new Vector3(cmax.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmin.z)],
+            [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmin.y, cmin.z)],
+            [new Vector3(cmin.x, cmin.y, cmax.z), new Vector3(cmax.x, cmin.y, cmax.z)],
+            [new Vector3(cmax.x, cmin.y, cmax.z), new Vector3(cmax.x, cmax.y, cmax.z)],
+            [new Vector3(cmax.x, cmax.y, cmax.z), new Vector3(cmin.x, cmax.y, cmax.z)],
+            [new Vector3(cmin.x, cmax.y, cmax.z), new Vector3(cmin.x, cmin.y, cmax.z)],
+            [new Vector3(cmin.x, cmin.y, cmin.z), new Vector3(cmin.x, cmin.y, cmax.z)],
+            [new Vector3(cmax.x, cmin.y, cmin.z), new Vector3(cmax.x, cmin.y, cmax.z)],
+            [new Vector3(cmax.x, cmax.y, cmin.z), new Vector3(cmax.x, cmax.y, cmax.z)],
+            [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)]
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
           ;(bboxMesh as any).color = Color3.Green()
@@ -361,13 +414,29 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Update rightmost tracking
       placedRightmostRef.current[groupId] = offsetX + groupWidth
       
+      // Final summary reflecting the chosen placement mode
       console.log('\n=== SUMMARY ===')
-      console.log('Expected connection: Original right edge should equal new instance left edge')
-      console.log('Original right edge:', originalMaxX)
-      console.log('New instance left edge should be:', originalMaxX)
-      console.log('New instance was placed at offsetX:', offsetX)
-      console.log('New instance actual left edge will be:', offsetX + min.x)
-      console.log('Gap/Overlap:', (offsetX + min.x) - originalMaxX, '(should be 0 for perfect connection)')
+      if (placementMode === 'right') {
+        const expectedLeft = originalMaxX + instanceCount * groupWidth
+        console.log('Expected connection: Right side')
+        console.log('Expected left edge:', expectedLeft)
+      } else if (placementMode === 'left') {
+        const expectedRight = min.x - instanceCount * groupWidth
+        console.log('Expected connection: Left side')
+        console.log('Expected right edge:', expectedRight)
+      } else {
+        if (instanceCount % 2 === 0) {
+          const k = Math.floor(instanceCount / 2)
+          const expectedLeft = originalMaxX + k * groupWidth
+          console.log('Expected connection: Alternate (right)')
+          console.log('Expected left edge:', expectedLeft)
+        } else {
+          const k = Math.floor(instanceCount / 2)
+          const expectedRight = min.x - k * groupWidth
+          console.log('Expected connection: Alternate (left)')
+          console.log('Expected right edge:', expectedRight)
+        }
+      }
       console.log('============================================\n')
     } catch (e) {
       console.warn('Failed to handle addSignal', e)
