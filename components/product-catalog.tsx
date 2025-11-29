@@ -55,11 +55,11 @@ function ProductSketch({ variant }: { variant: string }) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "var(--gray-2)",
-        border: "1px solid var(--gray-6)",
+        backgroundColor: "white",
+        border: "1px solid black",
       }}
     >
-      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="var(--gray-9)" strokeWidth="1">
+      <svg width="80" height="60" viewBox="0 0 80 60" fill="none" stroke="black" strokeWidth="1">
         {/* Base cushion */}
         <path
           d={
@@ -127,14 +127,25 @@ export default function ProductCatalog() {
             placeholder="Search products..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ flex: 1, maxWidth: 320 }}
+            style={{ 
+              flex: 1, 
+              maxWidth: 320,
+              border: "1px solid black",
+              borderRadius: 0,
+            }}
           />
           {searchQuery && (
             <Button 
               size="2" 
               variant="soft" 
               onClick={() => setSearchQuery("")}
-              style={{ marginLeft: 8 }}
+              style={{ 
+                marginLeft: 8,
+                backgroundColor: "black",
+                color: "white",
+                border: "1px solid black",
+                borderRadius: 0,
+              }}
             >
               Clear
             </Button>
@@ -147,6 +158,12 @@ export default function ProductCatalog() {
               variant={selectedCategory === 'All' ? 'solid' : 'outline'}
               size="2"
               onClick={() => setSelectedCategory('All')}
+              style={{
+                backgroundColor: selectedCategory === 'All' ? 'black' : 'white',
+                color: selectedCategory === 'All' ? 'white' : 'black',
+                border: "1px solid black",
+                borderRadius: 0,
+              }}
             >
               All
             </Button>
@@ -156,6 +173,12 @@ export default function ProductCatalog() {
                 variant={selectedCategory === c ? 'solid' : 'outline'}
                 size="2"
                 onClick={() => setSelectedCategory(c)}
+                style={{
+                  backgroundColor: selectedCategory === c ? 'black' : 'white',
+                  color: selectedCategory === c ? 'white' : 'black',
+                  border: "1px solid black",
+                  borderRadius: 0,
+                }}
               >
                 {c}
               </Button>
@@ -184,16 +207,17 @@ export default function ProductCatalog() {
                 height: '100%',
                 minWidth: 0,
                 overflow: 'hidden',
-                border: "1px solid var(--gray-6)",
+                border: "1px solid black",
+                borderRadius: 0,
               }}
               onClick={() => console.log('Product selected:', product)}
             >
-              <Box style={{ width: '100%', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--gray-2)' }}>
+              <Box style={{ width: '100%', minHeight: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'white' }}>
                 <ProductSketch variant={product.name} />
               </Box>
               <Box style={{ padding: 12 }}>
                 <Text style={{ fontSize: "14px", fontWeight: 600, color: "black", marginBottom: 4 }}>{product.name}</Text>
-                <Text style={{ fontSize: "12px", color: "var(--gray-9)", lineHeight: 1.4 }}>{product.dimensions}</Text>
+                <Text style={{ fontSize: "12px", color: "black", lineHeight: 1.4 }}>{product.dimensions}</Text>
               </Box>
             </Card>
           ))}

@@ -5,7 +5,7 @@ import BabylonViewer from "@/components/babylon-viewer"
 import { useState, useRef, useEffect } from "react"
 import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
-import { highlightSpecificSolidMeshes, extractModelNodes } from "@/lib/utils"
+import { extractModelNodes } from "@/lib/utils"
 import { 
   Box, 
   Text, 
@@ -54,10 +54,6 @@ export default function Page() {
     depth: 1926,
   }
 
-  // Specific mesh numbers to highlight
-  // Model 1
-  const meshNumbersToHighlight = [74,73,72,80,81,82,76,75,78,77,79];
-
   // Handle camera ready event
   const handleCameraReady = (camera: ArcRotateCamera) => {
     cameraRef.current = camera
@@ -78,14 +74,6 @@ export default function Page() {
     // Extract and set model nodes
     const nodes = extractModelNodes(meshes)
     setModelNodes(nodes)
-  }
-
-  // Highlight specific Solid0{number} meshes
-  const handleHighlightMeshes = () => {
-    if (!sceneRef.current) return;
-    
-    // Highlight the specific Solid0{number} meshes
-    highlightSpecificSolidMeshes(meshesRef.current, sceneRef.current, meshNumbersToHighlight);
   }
 
   return (
@@ -170,9 +158,10 @@ export default function Page() {
             style={{
               width: 40,
               height: 40,
-              backgroundColor: "var(--gray-12)",
+              backgroundColor: "black",
               color: "white",
-              borderRadius: "8px",
+              borderRadius: "0",
+              border: "1px solid white",
             }}
             variant="solid"
           >
@@ -184,51 +173,16 @@ export default function Page() {
 
       {/* Main Content Area */}
       <Box style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        {/* Top Header with Logo */}
-        <Box
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "16px 24px",
-            backgroundColor: "white",
-          }}
-        >
-          <Box style={{ display: "flex", flexDirection: "column" }}>
-            <Text
-              style={{
-                fontSize: "28px",
-                fontWeight: 700,
-                color: "black",
-                lineHeight: 1,
-                letterSpacing: "-1px",
-              }}
-            >
-              O/I
-            </Text>
-            <Text
-              style={{
-                fontSize: "12px",
-                color: "black",
-                fontWeight: 500,
-                letterSpacing: "0.5px",
-              }}
-              size="1"
-            >
-              NaughtOne
-            </Text>
-          </Box>
-        </Box>
-
         {/* Canvas Area */}
         <Box
           style={{
             flex: 1,
-            backgroundColor: "var(--gray-4)",
+            backgroundColor: "white",
             position: "relative",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            border: "1px solid black",
           }}
         >
           {/* Model Name Header */}
@@ -238,13 +192,14 @@ export default function Page() {
               top: 16,
               left: 16,
               zIndex: 5,
-              backgroundColor: "rgba(255, 255, 255, 0.9)",
+              backgroundColor: "white",
               padding: "4px 12px",
-              borderRadius: "4px",
-              boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
+              borderRadius: "0",
+              boxShadow: "none",
+              border: "1px solid black",
             }}
           >
-            <Text style={{ fontSize: 14, fontWeight: 600, color: "var(--gray-12)" }}>
+            <Text style={{ fontSize: 14, fontWeight: 600, color: "black" }}>
               Model 1
             </Text>
           </Box>
@@ -288,7 +243,7 @@ export default function Page() {
           width: 360,
           display: "flex",
           flexDirection: "column",
-          borderLeft: "1px solid var(--gray-6)",
+          borderLeft: "1px solid black",
           backgroundColor: "white",
         }}
       >
@@ -298,7 +253,7 @@ export default function Page() {
             display: "flex",
             alignItems: "center",
             position: 'relative',
-            borderBottom: "1px solid var(--gray-6)",
+            borderBottom: "1px solid black",
           }}
         >
           <Box style={{ display: 'flex', flex: 1 }}>
@@ -314,9 +269,10 @@ export default function Page() {
                 padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 0 ? 'var(--gray-12)' : 'transparent',
-                color: activeTab === 0 ? 'white' : 'var(--gray-9)',
+                backgroundColor: activeTab === 0 ? 'black' : 'white',
+                color: activeTab === 0 ? 'white' : 'black',
                 fontWeight: 600,
+                borderRight: "1px solid black",
               }}
             >
               <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>DESIGN</Text>
@@ -334,9 +290,10 @@ export default function Page() {
                 padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 1 ? 'var(--gray-12)' : 'transparent',
-                color: activeTab === 1 ? 'white' : 'var(--gray-9)',
+                backgroundColor: activeTab === 1 ? 'black' : 'white',
+                color: activeTab === 1 ? 'white' : 'black',
                 fontWeight: 600,
+                borderRight: "1px solid black",
               }}
             >
               <Text size="1" style={{ fontSize: '12px', letterSpacing: '1px' }}>SUMMARY</Text>
@@ -354,8 +311,8 @@ export default function Page() {
                 padding: "10px 0",
                 cursor: 'pointer',
                 transition: 'all 0.18s',
-                backgroundColor: activeTab === 2 ? 'var(--gray-12)' : 'transparent',
-                color: activeTab === 2 ? 'white' : 'var(--gray-9)',
+                backgroundColor: activeTab === 2 ? 'black' : 'white',
+                color: activeTab === 2 ? 'white' : 'black',
                 fontWeight: 600,
               }}
             >
@@ -364,36 +321,21 @@ export default function Page() {
           </Box>
         </Box>
 
-        {/* Node highlighting controls */}
-        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid var(--gray-6)' }}>
-          <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={{ fontSize: 13, fontWeight: 700 }}>Model Control</Text>
-          </Box>
-          
-          <Button
-            variant="solid"
-            style={{ width: '100%', marginBottom: 16 }}
-            onClick={handleHighlightMeshes}
-          >
-            Highlight Model 1 Meshes
-          </Button>
-        </Box>
-
         {/* Model Nodes List - Updated to show only Model 1 meshes */}
-        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid var(--gray-6)' }}>
+        <Box style={{ padding: "16px 16px 16px 16px", borderBottom: '1px solid black' }}>
           <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={{ fontSize: 13, fontWeight: 700 }}>Model 1 Meshes</Text>
-            <Text style={{ fontSize: 12, color: 'var(--gray-9)' }}>{modelNodes.length}</Text>
+            <Text style={{ fontSize: 13, fontWeight: 700, color: 'black' }}>Model 1 Meshes</Text>
+            <Text style={{ fontSize: 12, color: 'black' }}>{modelNodes.length}</Text>
           </Box>
           
-          <Box style={{ maxHeight: 200, overflow: 'auto', border: '1px solid var(--gray-6)', borderRadius: 4, padding: 8 }}>
+          <Box style={{ maxHeight: 200, overflow: 'auto', border: '1px solid black', borderRadius: 4, padding: 8 }}>
             {modelNodes.length === 0 ? (
-              <Text style={{ fontSize: 12, color: 'var(--gray-9)' }}>No Model 1 meshes loaded</Text>
+              <Text style={{ fontSize: 12, color: 'black' }}>No Model 1 meshes loaded</Text>
             ) : (
               modelNodes.map((node, index) => (
                 <Box key={node.id || index} style={{ marginBottom: 4 }}>
-                  <Text style={{ fontSize: 12, fontWeight: 500 }}>{node.name}</Text>
-                  <Text style={{ fontSize: 11, color: 'var(--gray-9)' }}>
+                  <Text style={{ fontSize: 12, fontWeight: 500, color: 'black' }}>{node.name}</Text>
+                  <Text style={{ fontSize: 11, color: 'black' }}>
                     Type: {node.className} | Visible: {node.isVisible ? 'Yes' : 'No'}
                   </Text>
                 </Box>
@@ -402,8 +344,163 @@ export default function Page() {
           </Box>
         </Box>
 
-        {/* Product Catalog */}
-        <ProductCatalog />
+        {/* Tab Content */}
+        <Box style={{ flex: 1, overflowY: 'auto' }}>
+          {activeTab === 0 && <ProductCatalog />}
+          
+          {activeTab === 2 && (
+            <Box style={{ padding: 24 }}>
+              {/* Download Section */}
+              <Box style={{ marginBottom: 32 }}>
+                <Text
+                  style={{
+                    fontSize: "20px",
+                    fontWeight: 700,
+                    marginBottom: 8,
+                    color: "black",
+                  }}
+                  as="div"
+                >
+                  Download
+                </Text>
+                <Text
+                  style={{
+                    fontSize: "14px",
+                    color: "black",
+                    marginBottom: 24,
+                    lineHeight: 1.4,
+                  }}
+                  as="div"
+                >
+                  Secure a digital version of your design in the form that suits your decision flow the best:
+                </Text>
+                
+                <Flex gap="3" wrap="nowrap">
+                  <Button
+                    size="3"
+                    variant="surface"
+                    style={{
+                      flex: 1,
+                      backgroundColor: "black",
+                      color: "white",
+                      border: "1px solid black",
+                      borderRadius: 0,
+                      height: "44px",
+                      fontWeight: 500,
+                    }}
+                  >
+                    Generate PDF
+                  </Button>
+                  <Button
+                    size="3"
+                    variant="surface"
+                    style={{
+                      flex: 1,
+                      backgroundColor: "black",
+                      color: "white",
+                      border: "1px solid black",
+                      borderRadius: 0,
+                      height: "44px",
+                      fontWeight: 500,
+                    }}
+                  >
+                    High-res Image
+                  </Button>
+                  <Button
+                    size="3"
+                    variant="surface"
+                    style={{
+                      flex: 1,
+                      backgroundColor: "black",
+                      color: "white",
+                      border: "1px solid black",
+                      borderRadius: 0,
+                      height: "44px",
+                      fontWeight: 500,
+                    }}
+                  >
+                    GLB 3D Model
+                  </Button>
+                </Flex>
+              </Box>
+              
+              {/* Share Section */}
+              <Box>
+                <Text
+                  style={{
+                    fontSize: "20px",
+                    fontWeight: 700,
+                    marginBottom: 8,
+                    color: "black",
+                  }}
+                  as="div"
+                >
+                  Share
+                </Text>
+                
+                <Flex direction="column" gap="3">
+                  <Button
+                    size="3"
+                    variant="surface"
+                    style={{
+                      backgroundColor: "white",
+                      color: "black",
+                      border: "1px solid black",
+                      borderRadius: 0,
+                      height: "44px",
+                      fontWeight: 500,
+                      justifyContent: "flex-start",
+                    }}
+                  >
+                    Share by Email
+                  </Button>
+                  <Button
+                    size="3"
+                    variant="surface"
+                    style={{
+                      backgroundColor: "white",
+                      color: "black",
+                      border: "1px solid black",
+                      borderRadius: 0,
+                      height: "44px",
+                      fontWeight: 500,
+                      justifyContent: "flex-start",
+                    }}
+                  >
+                    Generate QR Code
+                  </Button>
+                </Flex>
+              </Box>
+            </Box>
+          )}
+          
+          {activeTab === 1 && (
+            <Box style={{ padding: 24 }}>
+              <Text
+                style={{
+                  fontSize: "20px",
+                  fontWeight: 700,
+                  marginBottom: 16,
+                  color: "black",
+                }}
+                as="div"
+              >
+                Summary
+              </Text>
+              <Text
+                style={{
+                  fontSize: "14px",
+                  color: "black",
+                  lineHeight: 1.6,
+                }}
+                as="div"
+              >
+                This section displays a summary of your design choices and configurations. 
+                You can review all selected products and their specifications here.
+              </Text>
+            </Box>
+          )}
+        </Box>
       </Box>
     </Box>
   )

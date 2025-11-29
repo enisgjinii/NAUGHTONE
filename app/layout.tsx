@@ -26,7 +26,13 @@ export default function RootLayout({
         <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" />
       </head>
       <body className={`font-sans antialiased`}>
-        <Theme accentColor="blue" grayColor="slate" panelBackground="solid">
+        <Theme 
+          accentColor="gray" 
+          grayColor="gray" 
+          panelBackground="solid"
+          appearance="light"
+          radius="none"
+        >
           {children}
         </Theme>
         <Analytics />
