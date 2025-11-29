@@ -149,9 +149,20 @@ export default function Page() {
               </Typography>
             </Box>
 
-            {/* 3D Model Viewer (default) */}
-            <Box sx={{ width: 800, height: 420, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" width={800} height={420} />
+            {/* 3D Model Viewer (default) - larger and responsive */}
+            <Box
+              sx={{
+                width: '80vw',
+                maxWidth: 1200,
+                height: '65vh',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                p: 2,
+                boxSizing: 'border-box',
+              }}
+            >
+              <BabylonViewer modelPath="/EnisGjini/P4-Models.glb" />
             </Box>
 
             {/* Depth dimension line (right) */}
@@ -270,76 +281,93 @@ export default function Page() {
         <Box
           sx={{
             display: "flex",
+            alignItems: "center",
+            position: 'relative',
             borderBottom: "1px solid #e0e0e0",
           }}
         >
-          <Box
-            sx={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 1,
-              py: 1.5,
-              backgroundColor: activeTab === 0 ? "#1a1a1a" : "transparent",
-              color: activeTab === 0 ? "#fff" : "#666",
-              cursor: "pointer",
-              transition: "all 0.2s",
-            }}
-            onClick={() => setActiveTab(0)}
-          >
-            <GridView sx={{ fontSize: 18 }} />
-            <Typography sx={{ fontSize: "12px", fontWeight: 600, letterSpacing: "1px" }}>DESIGN</Typography>
+          <Box sx={{ display: 'flex', flex: 1 }}>
+            <Box
+              onClick={() => setActiveTab(0)}
+              role="button"
+              aria-pressed={activeTab === 0}
+              sx={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                py: 1.25,
+                cursor: 'pointer',
+                transition: 'all 0.18s',
+                backgroundColor: activeTab === 0 ? '#1a1a1a' : 'transparent',
+                color: activeTab === 0 ? '#fff' : '#666',
+                fontWeight: 600,
+              }}
+            >
+              <GridView sx={{ fontSize: 18 }} />
+              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>DESIGN</Typography>
+            </Box>
+
+            <Box
+              onClick={() => setActiveTab(1)}
+              role="button"
+              aria-pressed={activeTab === 1}
+              sx={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                py: 1.25,
+                cursor: 'pointer',
+                transition: 'all 0.18s',
+                backgroundColor: activeTab === 1 ? '#1a1a1a' : 'transparent',
+                color: activeTab === 1 ? '#fff' : '#666',
+                fontWeight: 600,
+              }}
+            >
+              <Menu sx={{ fontSize: 18 }} />
+              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>SUMMARY</Typography>
+            </Box>
+
+            <Box
+              onClick={() => setActiveTab(2)}
+              role="button"
+              aria-pressed={activeTab === 2}
+              sx={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                py: 1.25,
+                cursor: 'pointer',
+                transition: 'all 0.18s',
+                backgroundColor: activeTab === 2 ? '#1a1a1a' : 'transparent',
+                color: activeTab === 2 ? '#fff' : '#666',
+                fontWeight: 600,
+              }}
+            >
+              <Share sx={{ fontSize: 18 }} />
+              <Typography sx={{ fontSize: '12px', letterSpacing: '1px' }}>NEXT STEP</Typography>
+            </Box>
           </Box>
-          <Box
+
+          <IconButton
+            aria-label="settings"
             sx={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 1,
-              py: 1.5,
-              backgroundColor: activeTab === 1 ? "#1a1a1a" : "transparent",
-              color: activeTab === 1 ? "#fff" : "#666",
-              cursor: "pointer",
-              transition: "all 0.2s",
+              position: 'absolute',
+              right: 8,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#666',
+              '&:hover': { color: '#000' },
             }}
-            onClick={() => setActiveTab(1)}
-          >
-            <Menu sx={{ fontSize: 18 }} />
-            <Typography sx={{ fontSize: "12px", fontWeight: 600, letterSpacing: "1px" }}>SUMMARY</Typography>
-          </Box>
-          <Box
-            sx={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 1,
-              py: 1.5,
-              backgroundColor: activeTab === 2 ? "#1a1a1a" : "transparent",
-              color: activeTab === 2 ? "#fff" : "#666",
-              cursor: "pointer",
-              transition: "all 0.2s",
-            }}
-            onClick={() => setActiveTab(2)}
-          >
-            <Share sx={{ fontSize: 18 }} />
-            <Typography sx={{ fontSize: "12px", fontWeight: 600, letterSpacing: "1px" }}>NEXT STEP</Typography>
-          </Box>
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              px: 2,
-              color: "#666",
-              cursor: "pointer",
-              "&:hover": { color: "#000" },
-            }}
+            onClick={() => console.log('Open settings')}
           >
             <Settings sx={{ fontSize: 20 }} />
-          </Box>
+          </IconButton>
         </Box>
 
         {/* Product Catalog */}
