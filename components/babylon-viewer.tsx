@@ -153,19 +153,44 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // Move model to origin
           root.position = center.scale(-1)
 
-          // Scale model to fit thumbnail view (fill canvas)
-          // Assume thumbnail canvas is wider than tall (e.g. 100px high)
-          const targetSize = 1.8 // Adjust for best fill (1.8 units covers most of the view)
-          const scale = targetSize / maxDimension
-          root.scaling = new Vector3(scale, scale, scale)
-
-          // Camera setup
+          // Keep original scale, center the model at origin so camera target is consistent
+          root.scaling = new Vector3(1, 1, 1)
           camera.setTarget(Vector3.Zero())
-          camera.radius = 2.2 // Fixed radius for consistent fill
-          camera.alpha = Math.PI / 4
-          camera.beta = Math.PI / 2.2
 
-          return scene // Early return for thumbnails, no further processing
+          // Fixed camera angle for all thumbnails
+          const THUMB_ALPHA = Math.PI / 4 // 45deg around Y
+          const THUMB_BETA = Math.PI / 3.0 // ~60deg down from top
+          camera.alpha = THUMB_ALPHA
+          camera.beta = THUMB_BETA
+
+          // Compute bounding sphere radius from the object's bounding box (no scaling)
+          const sphereRadius = 0.5 * Math.sqrt(size.x * size.x + size.y * size.y + size.z * size.z)
+
+          // Determine canvas aspect ratio
+          const canvasEl = canvasRef.current
+          const aspect = canvasEl && canvasEl.clientHeight > 0 ? (canvasEl.clientWidth / canvasEl.clientHeight) : 1
+
+          // Camera fov is vertical fov (radians). Compute horizontal fov from aspect
+          const vFov = camera.fov || (Math.PI / 4)
+          const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.0001, aspect))
+
+          // Choose the limiting half-FOV (vertical or horizontal) then apply a fill fraction
+          const halfVFov = vFov / 2
+          const halfHFov = hFov / 2
+          const fillFraction = 0.82 // fraction of half-FOV used for the object (0-1); tweak to fill more/less
+          const allowedTheta = Math.min(halfVFov, halfHFov) * fillFraction
+
+          // Avoid tiny angles causing huge distances
+          const safeTheta = Math.max(allowedTheta, 0.0001)
+          const requiredDistance = sphereRadius / Math.sin(safeTheta)
+
+          // Small extra padding so it doesn't clip at the edges
+          const EDGE_PADDING = 1.02
+          camera.radius = Math.max(requiredDistance * EDGE_PADDING, 0.01)
+
+          // Do not attach controls for thumbnails (they remain static)
+
+          return scene
         }
 
         // hide all meshes initially and enable collisions
