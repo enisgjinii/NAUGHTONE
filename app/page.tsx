@@ -197,6 +197,8 @@ export default function Page() {
           boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
           zIndex: 5,
           overflow: "hidden",
+          display: "flex",
+          flexDirection: "column"
         }}
       >
         {/* Tabs Header */}
@@ -217,13 +219,15 @@ export default function Page() {
           </Tabs.List>
 
           {/* Tab Content */}
-          <Box style={{ flex: 1, overflowY: 'auto', height: 'calc(100vh - 44px)' }}>
-            <Tabs.Content value="0">
-              <ProductCatalog onSelect={(id) => {
-                // Simply set the active model to show it - do not create duplicates
-                console.log('\n========== MODEL SELECTED ==========\nSelected Model ID:', id)
-                setActiveModel(id)
-              }} />
+          <Box style={{ flex: 1, overflowY: 'auto', maxHeight: 'calc(100vh - 44px - 32px)' }}>
+            <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <Box style={{ flex: 1, overflow: 'hidden' }}>
+                <ProductCatalog onSelect={(id) => {
+                  // Simply set the active model to show it - do not create duplicates
+                  console.log('\n========== MODEL SELECTED ==========\nSelected Model ID:', id)
+                  setActiveModel(id)
+                }} />
+              </Box>
               {/* Add Instance Button */}
               {activeModel !== null && (
                 <Box p="3" style={{ borderTop: '1px solid var(--gray-6)' }}>
@@ -254,8 +258,8 @@ export default function Page() {
               )}
             </Tabs.Content>
 
-            <Tabs.Content value="2">
-              <Box p="5">
+            <Tabs.Content value="2" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <Box p="5" style={{ flex: 1 }}>
                 {/* Download Section */}
                 <Box mb="7">
                   <Text size="5" weight="bold" mb="2" as="div">
@@ -311,8 +315,8 @@ export default function Page() {
               </Box>
             </Tabs.Content>
 
-            <Tabs.Content value="1">
-              <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Tabs.Content value="1" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                 <Text size="5" weight="bold" mb="4" as="div">
                   Summary
                 </Text>
@@ -378,8 +382,8 @@ export default function Page() {
               </Box>
             </Tabs.Content>
 
-            <Tabs.Content value="3">
-              <Box p="5" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Tabs.Content value="3" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                 <Text size="5" weight="bold" mb="4" as="div">
                   Settings
                 </Text>
