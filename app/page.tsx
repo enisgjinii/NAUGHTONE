@@ -175,7 +175,6 @@ export default function Page() {
                 onSceneReady={handleSceneReady}
                 showGrid={settings.showGrid}
                 activeModel={activeModel}
-                shownModels={[...modelsShown]}
                 addSignal={addSignal}
                 addModelId={activeModel}
                 snapStep={0}
@@ -237,9 +236,12 @@ export default function Page() {
                     
                     if (!hasBeenShown) {
                       // First click - just show the original model
-                      console.log('First time showing model', id)
+                      console.log('First time showing model', id, '=> spawning initial instance')
                       setActiveModel(id)
                       setModelsShown(prev => new Set([...prev, id]))
+                      setTimeout(() => {
+                        setAddSignal(s => s + 1)
+                      }, 50)
                     } else {
                       // Subsequent clicks - add instances
                       console.log('Adding instance of model', id)
