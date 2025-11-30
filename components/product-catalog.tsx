@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import BabylonViewer from "./babylon-viewer"
 import {
   Box,
@@ -15,22 +15,8 @@ import '@radix-ui/themes/styles.css';
 interface Product {
   id: number
   name: string
-  dimensions: string
-  category: string
+  file: string
 }
-
-const PRODUCTS: Product[] = [
-  { id: 1, name: "Model 1", dimensions: "Complete furniture set", category: "High" },
-  { id: 2, name: "Model 2", dimensions: "Complete furniture set", category: "High" },
-  { id: 3, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 4, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 5, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 6, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 7, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 8, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 9, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 10, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-]
 
 function ProductSketch({ variant }: { variant: string }) {
   const isLow = variant.includes("Low")
@@ -74,13 +60,47 @@ function ProductSketch({ variant }: { variant: string }) {
   )
 }
 
-export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) => void }) {
+function ProductThumbnail({ productId }: { productId: number }) {
+  const modelPath = `/Models [ UK ]/Model_${productId}.glb`
+  return (
+    <BabylonViewer
+      modelPath={modelPath}
+      width="100%"
+      height="100px"
+      isThumbnail={true}
+    />
+  )
+}
+
+export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemoveInstance, selectedId }: { onSelect?: (id: number) => void, counts?: Record<number, number>, onAddInstance?: (id: number) => void, onRemoveInstance?: (id: number) => void, selectedId?: number | null }) {
+  const [products, setProducts] = useState<Product[]>([])
+  const [loading, setLoading] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState("All")
+  const [search, setSearch] = useState("")
 
-  const categories = ["All", "Low", "High", "Bench"]
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const response = await fetch('/api/models')
+        if (response.ok) {
+          const data = await response.json()
+          setProducts(data)
+        } else {
+          console.error('Failed to fetch models')
+        }
+      } catch (error) {
+        console.error('Error fetching models:', error)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchProducts()
+  }, [])
 
-  const filteredProducts = PRODUCTS.filter((p) => {
-    if (selectedCategory !== "All" && p.category !== selectedCategory) return false
+  const categories = ["All"]
+
+  const filteredProducts = products.filter((p) => {
+    if (search.trim().length && !p.name.toLowerCase().includes(search.trim().toLowerCase())) return false
     return true
   })
 
@@ -104,26 +124,14 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
           Filter
         </Text>
 
-        <Flex direction="column" gap="2">
-          <Text size="1" weight="medium" style={{ color: '#666' }}>Category</Text>
-          <Select.Root value={selectedCategory} onValueChange={setSelectedCategory}>
-            <Select.Trigger
-              style={{
-                width: '100%',
-                borderRadius: '4px',
-                border: '1px solid #d0d0d0',
-                padding: '8px 12px',
-                fontSize: '14px'
-              }}
-            />
-            <Select.Content>
-              {categories.map((c) => (
-                <Select.Item key={c} value={c}>
-                  {c}
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select.Root>
+        <Flex direction="column" gap="2" style={{ marginTop: 8 }}>
+          <Text size="1" weight="medium" style={{ color: '#666' }}>Search</Text>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search models..."
+            style={{ width: '100%', borderRadius: 4, border: '1px solid #d0d0d0', padding: '8px 10px', fontSize: 14 }}
+          />
         </Flex>
       </Box>
 
@@ -135,52 +143,71 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
           padding: '12px'
         }}
       >
-        <Grid
-          columns="2"
-          gap="3"
-          style={{
-            gridTemplateColumns: 'repeat(2, 1fr)',
-          }}
-        >
-          {filteredProducts.map((product) => (
-            <Card
-              key={product.id}
-              style={{
-                cursor: "pointer",
-                display: 'flex',
-                flexDirection: 'column',
-                height: '100%',
-                minWidth: 0,
-                overflow: 'hidden',
-                border: '1px solid #d0d0d0',
-                borderRadius: '4px',
-                padding: 0,
-                backgroundColor: 'white',
-                transition: 'box-shadow 0.2s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-              onClick={() => {
-                console.log('Product clicked:', product.id, product.name);
-                if (onSelect) {
-                  onSelect(product.id);
-                }
-              }}
-            >
-              <Box style={{ width: '100%', minHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <ProductSketch variant={product.name} />
-              </Box>
-              <Box p="2" style={{ borderTop: '1px solid #d0d0d0' }}>
-                <Text size="1" weight="medium" mb="1" as="div">{product.name}</Text>
-                <Text size="1" style={{ color: '#666' }} as="div">{product.dimensions}</Text>
-              </Box>
-            </Card>
-          ))}
-        </Grid>
+        {loading ? (
+          <Box style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px' }}>
+            <Text>Loading models...</Text>
+          </Box>
+        ) : (
+          <Grid
+            columns="2"
+            gap="3"
+            style={{
+              gridTemplateColumns: 'repeat(2, 1fr)',
+            }}
+          >
+            {filteredProducts.map((product) => (
+              <Card
+                key={product.id}
+                style={{
+                  cursor: "pointer",
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: '100%',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  border: '1px solid #d0d0d0',
+                  borderRadius: '4px',
+                  padding: 0,
+                  backgroundColor: 'white',
+                  transition: 'box-shadow 0.2s ease',
+                  ...(selectedId === product.id ? { boxShadow: '0 8px 16px rgba(0,0,0,0.12)', borderColor: '#4c8bf5' } : {})
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.boxShadow = 'none';
+                }}
+                onClick={() => {
+                  console.log('Product clicked:', product.id, product.name);
+                  if (onSelect) {
+                    onSelect(product.id);
+                  }
+                }}
+              >
+                <Box style={{ width: '100%', minHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <ProductThumbnail productId={product.id} />
+                </Box>
+                <Box p="2" style={{ borderTop: '1px solid #d0d0d0' }}>
+                  <Text size="1" weight="medium" mb="1" as="div">{product.name}</Text>
+                  <Flex gap="3" align="center" style={{ marginTop: 8, justifyContent: 'space-between' }}>
+                    <div style={{ color: '#666', fontSize: 13 }}>Count: {counts?.[product.id] ?? 0}</div>
+                    <Flex gap="2">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onRemoveInstance?.(product.id) }}
+                        style={{ border: '1px solid #d0d0d0', background: 'white', borderRadius: 6, height: 32, width: 32, cursor: 'pointer' }}
+                      >-</button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onAddInstance?.(product.id) }}
+                        style={{ border: '1px solid #d0d0d0', background: 'white', borderRadius: 6, height: 32, width: 32, cursor: 'pointer' }}
+                      >+</button>
+                    </Flex>
+                  </Flex>
+                </Box>
+              </Card>
+            ))}
+          </Grid>
+        )}
       </Box>
     </Box>
   )

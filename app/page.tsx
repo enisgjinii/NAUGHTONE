@@ -7,19 +7,19 @@ import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
 import { extractModelNodes } from "@/lib/utils"
 import {
-  Box,
+  Box, 
   Text,
   IconButton,
   Button,
   Flex,
   Tabs,
+  Select,
   Switch
 } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
 import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus } from 'lucide-react';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react';
-
 export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
   const [sceneMeshes, setSceneMeshes] = useState<{
@@ -61,8 +61,19 @@ export default function Page() {
   const [activeModel, setActiveModel] = useState<number | null>(null)
   // Signal to request adding an instance of the active model
   const [addSignal, setAddSignal] = useState(0)
+  // Signal to request removing last instance of the active model
+  const [removeSignal, setRemoveSignal] = useState(0)
+  const [removeModelId, setRemoveModelId] = useState<number | null>(null)
   // Track if first instance of each model has been shown
   const [modelsShown, setModelsShown] = useState<Set<number>>(new Set())
+  // Track placed counts for each product
+  const [placedCounts, setPlacedCounts] = useState<Record<number, number>>(() => {
+    const initial: Record<number, number> = {}
+    for (const p of [1,2,3,4,5,6,7,8,9,10]) initial[p] = 0
+    return initial
+  })
+  // placement mode for new instances
+  const [placementMode, setPlacementMode] = useState<'right'|'left'|'alternate'>('right')
 
   // Handle camera ready event
   const handleCameraReady = (camera: ArcRotateCamera) => {
@@ -177,7 +188,10 @@ export default function Page() {
                 activeModel={activeModel}
                 addSignal={addSignal}
                 addModelId={activeModel}
-                snapStep={0}
+                removeSignal={removeSignal}
+                removeModelId={removeModelId}
+                placementMode={placementMode}
+                snapStep={settings.snapItems ? 100 : 0}
               />
             </Box>
           </Box>
@@ -224,7 +238,46 @@ export default function Page() {
           <Box style={{ flex: 1, overflowY: 'auto', maxHeight: 'calc(100vh - 44px - 32px)' }}>
             <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box style={{ flex: 1, overflow: 'hidden' }}>
-                <ProductCatalog onSelect={(id) => {
+                <ProductCatalog
+                  counts={placedCounts}
+                  selectedId={activeModel}
+                  onAddInstance={(id) => {
+                    // emulate click behavior: show or add instance
+                    if (id === 1 || id === 2) {
+                      const hasBeenShown = modelsShown.has(id)
+                      if (!hasBeenShown) {
+                        setActiveModel(id)
+                        setModelsShown(prev => new Set([...prev, id]))
+                        setTimeout(() => {
+                          setAddSignal(s => s + 1)
+                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
+                        }, 50)
+                      } else {
+                        if (activeModel !== id) {
+                          setActiveModel(id)
+                          setTimeout(() => {
+                            setAddSignal(s => s + 1)
+                            setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
+                          }, 100)
+                        } else {
+                          setAddSignal(s => s + 1)
+                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
+                        }
+                      }
+                    } else {
+                      setActiveModel(id)
+                      setAddSignal(s => s + 1)
+                      setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
+                    }
+                  }}
+                  onRemoveInstance={(id) => {
+                    if ((placedCounts[id] || 0) <= 0) return
+                    // request removal in viewer
+                    setRemoveModelId(id)
+                    setRemoveSignal(s => s + 1)
+                    setPlacedCounts(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) }))
+                  }}
+                  onSelect={(id) => {
                   console.log('\n========== MODEL CLICKED ==========\nClicked Model ID:', id)
                   
                   // For Model 1 and Model 2, handle instance addition
@@ -241,6 +294,7 @@ export default function Page() {
                       setModelsShown(prev => new Set([...prev, id]))
                       setTimeout(() => {
                         setAddSignal(s => s + 1)
+                        setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
                       }, 50)
                     } else {
                       // Subsequent clicks - add instances
@@ -250,10 +304,12 @@ export default function Page() {
                         setActiveModel(id)
                         setTimeout(() => {
                           setAddSignal(s => s + 1)
+                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
                         }, 100)
                       } else {
                         // Same model, add instance immediately
                         setAddSignal(s => s + 1)
+                        setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
                       }
                     }
                   } else {
@@ -266,6 +322,7 @@ export default function Page() {
               {/* Add Instance Button - only show for non-Model 1/2 */}
               {activeModel !== null && activeModel !== 1 && activeModel !== 2 && (
                 <Box p="3" style={{ borderTop: '1px solid var(--gray-6)' }}>
+                  <Flex gap="2">
                   <Button 
                     size="3" 
                     variant="solid" 
@@ -282,6 +339,7 @@ export default function Page() {
                         console.log('AddSignal changed from', s, 'to', newSignal)
                         return newSignal
                       })
+                      if (activeModel) setPlacedCounts(prev => ({ ...prev, [activeModel]: (prev[activeModel] || 0) + 1 }))
                     }}
                   >
                     <Flex align="center" gap="2">
@@ -289,6 +347,14 @@ export default function Page() {
                       <Text>Add Instance</Text>
                     </Flex>
                   </Button>
+                  <Button size="3" variant="outline" style={{ height: 44, marginLeft: 8 }} onClick={() => {
+                    if (!activeModel) return
+                    if ((placedCounts[activeModel] || 0) <= 0) return
+                    setRemoveModelId(activeModel)
+                    setRemoveSignal(s => s + 1)
+                    setPlacedCounts(prev => ({ ...prev, [activeModel]: Math.max(0, (prev[activeModel] || 0) - 1) }))
+                  }}>Remove</Button>
+                  </Flex>
                 </Box>
               )}
             </Tabs.Content>
@@ -389,9 +455,12 @@ export default function Page() {
                     <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
                       <Text size="2" weight="medium" mb="2" as="div">Modules Used</Text>
                       <Flex direction="column" gap="2">
-                        <Text size="2" as="div">• Rhyme End A (x1)</Text>
-                        <Text size="2" as="div">• Rhyme End B (x1)</Text>
-                        <Text size="2" as="div">• Rhyme Middle (x2)</Text>
+                        {Object.entries(placedCounts).filter(([id, count]) => count > 0).map(([id, count]) => {
+                          // Find product name
+                          const product = ({ 1: 'Model 1', 2: 'Model 2', 3: 'Rhyme Single', 4: 'Rhyme End A', 5: 'Rhyme End B', 6: 'Rhyme Middle', 7: 'Rhyme Low Single', 8: 'Rhyme Low End A', 9: 'Rhyme Low End B', 10: 'Rhyme Low Middle' } as any)[parseInt(id)]
+                          return (<Text key={id} size="2" as="div">• {product} (x{count})</Text>)
+                        })}
+                        {Object.values(placedCounts).every(x => x === 0) && <Text size="2" as="div">No modules placed yet</Text>}
                       </Flex>
                     </Box>
                   </Flex>
@@ -404,6 +473,24 @@ export default function Page() {
                       <Flex align="center" gap="2">
                         <RotateCcw size={16} />
                         <Text>Reset</Text>
+                      </Flex>
+                    </Button>
+                    <Button size="3" variant="outline" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }} onClick={() => {
+                      // clear all placed instances
+                      Object.entries(placedCounts).forEach(([id, count]) => {
+                        for (let i = 0; i < (count || 0); i++) {
+                          setRemoveModelId(Number(id))
+                          setRemoveSignal(s => s + 1)
+                        }
+                      })
+                      setPlacedCounts(prev => {
+                        const cleared: Record<number, number> = {}
+                        Object.keys(prev).forEach(k => cleared[Number(k)] = 0)
+                        return cleared
+                      })
+                    }}>
+                      <Flex align="center" gap="2">
+                        <Text>Clear All</Text>
                       </Flex>
                     </Button>
                     <Button size="3" variant="solid" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }}>
@@ -435,6 +522,21 @@ export default function Page() {
                     <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
                       Automatically snap items to grid when placing
                     </Text>
+                  </Box>
+
+                  <Box>
+                    <Text size="3" weight="medium" mb="2" as="div">Placement Mode</Text>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">Choose how new instances should be placed</Text>
+                    <div style={{ marginTop: 8 }}>
+                      <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as 'right' | 'left' | 'alternate')}>
+                        <Select.Trigger style={{ width: '100%', borderRadius: 6 }} />
+                        <Select.Content>
+                          <Select.Item value="right">Right</Select.Item>
+                          <Select.Item value="left">Left</Select.Item>
+                          <Select.Item value="alternate">Alternate</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </div>
                   </Box>
 
                   <Box>

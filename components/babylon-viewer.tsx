@@ -39,9 +39,12 @@ interface BabylonViewerProps {
   addModelId?: number | null
   snapStep?: number
   placementMode?: 'right' | 'left' | 'alternate'
+  removeSignal?: number
+  removeModelId?: number | null
+  isThumbnail?: boolean
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right' }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right', removeSignal, removeModelId, isThumbnail = false }: BabylonViewerProps) {
   console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId })
   
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -76,7 +79,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Camera
       const camera = new ArcRotateCamera('camera', Math.PI / 2, Math.PI / 2.5, 10, Vector3.Zero(), scene)
       scene.activeCamera = camera
-      camera.attachControl(canvas, true)
+      if (!isThumbnail) {
+        camera.attachControl(canvas, true)
+      }
       
       // Restrict camera movement to external views only
       camera.lowerBetaLimit = 0.1;
@@ -116,6 +121,52 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
         // collect meshes (exclude cameras/lights)
         const meshes = scene.meshes.filter(m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
+
+        if (isThumbnail) {
+          // For thumbnails, show all meshes and fit camera
+          meshes.forEach(m => {
+            m.isVisible = true;
+            m.checkCollisions = false; // No need for collisions in thumbnail
+          })
+
+          // Compute bounding box of all meshes
+          let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+          let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+
+          meshes.forEach(mesh => {
+            const boundingInfo = mesh.getBoundingInfo()
+            const boundingBox = boundingInfo.boundingBox
+            min = Vector3.Minimize(min, boundingBox.minimumWorld)
+            max = Vector3.Maximize(max, boundingBox.maximumWorld)
+          })
+
+          const center = Vector3.Center(min, max)
+          const size = max.subtract(min)
+          const maxDimension = Math.max(size.x, size.y, size.z)
+
+          // Create a TransformNode to center and scale the model
+          const root = new TransformNode("thumbnailRoot", scene)
+          meshes.forEach(mesh => {
+            mesh.parent = root
+          })
+
+          // Move model to origin
+          root.position = center.scale(-1)
+
+          // Scale model to fit thumbnail view (fill canvas)
+          // Assume thumbnail canvas is wider than tall (e.g. 100px high)
+          const targetSize = 1.8 // Adjust for best fill (1.8 units covers most of the view)
+          const scale = targetSize / maxDimension
+          root.scaling = new Vector3(scale, scale, scale)
+
+          // Camera setup
+          camera.setTarget(Vector3.Zero())
+          camera.radius = 2.2 // Fixed radius for consistent fill
+          camera.alpha = Math.PI / 4
+          camera.beta = Math.PI / 2.2
+
+          return scene // Early return for thumbnails, no further processing
+        }
 
         // hide all meshes initially and enable collisions
         meshes.forEach(m => {
@@ -198,9 +249,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       try {
         await new Promise(res => setTimeout(res, 0))
         const scene = await createScene()
-        engine.runRenderLoop(() => {
-          if (sceneRef.current) sceneRef.current.render()
-        })
+        if (scene) {
+          const renderFunction = function() {
+            if (sceneRef.current) sceneRef.current.render()
+          }
+          engine.runRenderLoop(renderFunction)
+        }
       } catch (e) {
         console.error('Error initializing scene', e)
         setIsLoading(false)
@@ -223,6 +277,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
   // Track last processed addSignal to avoid duplicate processing
   const lastAddSignalRef = useRef<number>(0)
+  // Track last processed removeSignal to avoid duplicate processing
+  const lastRemoveSignalRef = useRef<number>(0)
 
   // respond to add-signal: clone original meshes belonging to addModelId and place them as exact duplicate
   useEffect(() => {
@@ -309,25 +365,57 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       console.log('Max:', { x: max.x, y: max.y, z: max.z })
       console.log('Width:', groupWidth)
 
-      // SIMPLE SEQUENTIAL PLACEMENT:
-      // Calculate offset to place new instance next to existing ones
+      // SIMPLE SEQUENTIAL PLACEMENT WITH SNAPPING:
+      // Calculate offset to place new instance snapped next to existing ones
       // First instance: place so left edge is at X=0
-      // Subsequent: place so left edge touches scene's right edge
+      // Subsequent: place so left edge touches scene's right edge exactly (snapped)
       
       let targetLeftEdgeX = 0
       if (sceneBounds) {
+        // Default: snap right edge of new model to right side of scene
+        // This means: new model's left edge = scene's max.x (edge-to-edge snap)
         targetLeftEdgeX = sceneBounds.max.x
       }
+
+      // Support placement modes: left, right, alternate
+      const placedCount = placedCountRef.current[groupId] || 0
+      if (placementMode === 'left') {
+        // Snap to left: new model's right edge = scene's min.x
+        // So: new model's left edge = scene's min.x - groupWidth
+        if (sceneBounds) targetLeftEdgeX = sceneBounds.min.x - groupWidth
+      } else if (placementMode === 'alternate') {
+        // even -> place right, odd -> place left
+        if ((placedCount % 2) === 0) {
+          if (sceneBounds) targetLeftEdgeX = sceneBounds.max.x
+        } else {
+          if (sceneBounds) targetLeftEdgeX = sceneBounds.min.x - groupWidth
+        }
+      }
+      
+      // Ensure perfect snap by rounding to avoid floating point drift
+      targetLeftEdgeX = Math.round(targetLeftEdgeX * 1000) / 1000
       
       // The offset we need to apply to each mesh
       const offsetX = targetLeftEdgeX - originalMinX
+      
+      // Z-axis alignment: keep models aligned on the same Z plane
+      // If there are existing models, align to the first one's Z position
+      let offsetZ = 0
+      if (sceneBounds) {
+        // Align Z center of new model with Z center of existing scene
+        const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
+        const originalZCenter = (min.z + max.z) / 2
+        offsetZ = sceneZCenter - originalZCenter
+        offsetZ = Math.round(offsetZ * 1000) / 1000
+      }
 
-      console.log(`\n=== SIMPLE SEQUENTIAL PLACEMENT ===`)
+      console.log(`\n=== SIMPLE SEQUENTIAL PLACEMENT WITH SNAP ===`)
       console.log('Original model left edge (min.x):', originalMinX)
       console.log('Original model right edge (max.x):', originalMaxX)
       console.log('Original model width:', groupWidth)
       console.log('Target left edge X:', targetLeftEdgeX)
-      console.log('Offset to apply:', offsetX)
+      console.log('Offset X to apply:', offsetX)
+      console.log('Offset Z to apply:', offsetZ)
 
       // increment placed count (for naming)
       placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
@@ -352,12 +440,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             meta.modelGroup = groupId
             ;(clone as any).metadata = meta
             
-            // Get original's world position and apply offset
+            // Get original's world position and apply offset for snapped placement
             const origWorldPos = orig.getAbsolutePosition()
             clone.position = new Vector3(
               origWorldPos.x + offsetX,
               origWorldPos.y,
-              origWorldPos.z
+              origWorldPos.z + offsetZ
             )
             clone.rotation = orig.rotation.clone()
             clone.scaling = orig.scaling.clone()
@@ -421,6 +509,43 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       console.warn('Failed to handle addSignal', e)
     }
   }, [addSignal])
+
+  // respond to remove-signal: dispose the most recent instance for the specified model id
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    if (typeof removeSignal === 'undefined' || removeSignal === null) return
+    if (!removeModelId) return
+    if (removeSignal === lastRemoveSignalRef.current) return
+    lastRemoveSignalRef.current = removeSignal
+
+    try {
+      const groupId = removeModelId
+      const roots = scene.transformNodes.filter(t => t.name?.startsWith(`model${groupId}_inst_`))
+      if (!roots.length) {
+        console.log(`No instances found to remove for model ${groupId}`)
+        return
+      }
+      // pick the highest index
+      let maxIdx = -1
+      let targetRoot: TransformNode | null = null
+      for (const r of roots) {
+        const parts = r.name.split('_inst_')
+        const idx = parts.length > 1 ? parseInt(parts[1]) : NaN
+        if (!isNaN(idx) && idx > maxIdx) {
+          maxIdx = idx
+          targetRoot = r as TransformNode
+        }
+      }
+      if (targetRoot) {
+        try { targetRoot.dispose() } catch (e) { /* ignore */ }
+        if (placedCountRef.current[groupId]) placedCountRef.current[groupId] = Math.max(0, placedCountRef.current[groupId] - 1)
+        console.log(`Removed instance model${groupId}_inst_${maxIdx}`)
+      }
+    } catch (e) {
+      console.warn('Failed to handle removeSignal', e)
+    }
+  }, [removeSignal])
 
   // react to activeModel changes
   useEffect(() => {
@@ -599,67 +724,68 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
     }
 
-    function snapToNeighbor(draggedRoot: TransformNode, neighbors: TransformNode[], threshold = (typeof snapStep === 'number' ? snapStep / 2 : 0.25)) {
+    function snapToNeighbor(draggedRoot: TransformNode, neighbors: TransformNode[], threshold = (typeof snapStep === 'number' && snapStep > 0 ? snapStep : 50)) {
       const draggedBounds = getBoundingBoxWorld(draggedRoot)
       if (!draggedBounds) return
-      const anchors = getLocalAnchorsFromBounds(draggedBounds.min, draggedBounds.max)
-      const worldDraggedRight = getWorldAnchor(draggedRoot, anchors.right)
-      const worldDraggedLeft = getWorldAnchor(draggedRoot, anchors.left)
-      const worldDraggedFront = getWorldAnchor(draggedRoot, anchors.front)
-      const worldDraggedBack = getWorldAnchor(draggedRoot, anchors.back)
+      
+      // Use bounding box edges directly for more accurate snapping
+      const draggedMinX = draggedBounds.min.x
+      const draggedMaxX = draggedBounds.max.x
+      const draggedMinZ = draggedBounds.min.z
+      const draggedMaxZ = draggedBounds.max.z
+      const draggedCenterY = (draggedBounds.min.y + draggedBounds.max.y) / 2
 
       for (const n of neighbors) {
         if (n === draggedRoot) continue
         const nb = getBoundingBoxWorld(n)
         if (!nb) continue
-        const nAnchors = getLocalAnchorsFromBounds(nb.min, nb.max)
-        const worldNeighborRight = getWorldAnchor(n, nAnchors.right)
-        const worldNeighborLeft = getWorldAnchor(n, nAnchors.left)
-        const worldNeighborFront = getWorldAnchor(n, nAnchors.front)
-        const worldNeighborBack = getWorldAnchor(n, nAnchors.back)
+        
+        const neighborMinX = nb.min.x
+        const neighborMaxX = nb.max.x
+        const neighborMinZ = nb.min.z
+        const neighborMaxZ = nb.max.z
 
-        // Right (dragged) to Left (neighbor)
-        let dist = Vector3.Distance(worldDraggedRight, worldNeighborLeft)
-        if (dist < threshold) {
-          const delta = worldNeighborLeft.subtract(worldDraggedRight)
-          const draggedWorldPos = draggedRoot.getAbsolutePosition()
-          const newWorldPos = draggedWorldPos.add(delta)
-          // set position while keeping Y
-          newWorldPos.y = draggedRoot.getAbsolutePosition().y
-          setRootPositionWorld(draggedRoot, newWorldPos)
+        // Check X-axis snapping (right edge of dragged to left edge of neighbor)
+        const gapRightToLeft = Math.abs(draggedMaxX - neighborMinX)
+        if (gapRightToLeft < threshold) {
+          // Snap: move dragged so its right edge aligns with neighbor's left edge
+          const offsetX = neighborMinX - draggedMaxX
+          const currentPos = draggedRoot.getAbsolutePosition()
+          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z))
+          console.log('Snapped right-to-left, offset:', offsetX)
           return
         }
 
-        // Left (dragged) to Right (neighbor)
-        dist = Vector3.Distance(worldDraggedLeft, worldNeighborRight)
-        if (dist < threshold) {
-          const delta = worldNeighborRight.subtract(worldDraggedLeft)
-          const draggedWorldPos = draggedRoot.getAbsolutePosition()
-          const newWorldPos = draggedWorldPos.add(delta)
-          newWorldPos.y = draggedRoot.getAbsolutePosition().y
-          setRootPositionWorld(draggedRoot, newWorldPos)
+        // Check X-axis snapping (left edge of dragged to right edge of neighbor)
+        const gapLeftToRight = Math.abs(draggedMinX - neighborMaxX)
+        if (gapLeftToRight < threshold) {
+          // Snap: move dragged so its left edge aligns with neighbor's right edge
+          const offsetX = neighborMaxX - draggedMinX
+          const currentPos = draggedRoot.getAbsolutePosition()
+          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z))
+          console.log('Snapped left-to-right, offset:', offsetX)
           return
         }
 
-        // Front (dragged) to Back (neighbor)
-        dist = Vector3.Distance(worldDraggedFront, worldNeighborBack)
-        if (dist < threshold) {
-          const delta = worldNeighborBack.subtract(worldDraggedFront)
-          const draggedWorldPos = draggedRoot.getAbsolutePosition()
-          const newWorldPos = draggedWorldPos.add(delta)
-          newWorldPos.y = draggedRoot.getAbsolutePosition().y
-          setRootPositionWorld(draggedRoot, newWorldPos)
+        // Check Z-axis snapping (front edge of dragged to back edge of neighbor)
+        const gapFrontToBack = Math.abs(draggedMaxZ - neighborMinZ)
+        if (gapFrontToBack < threshold) {
+          // Snap: move dragged so its front edge aligns with neighbor's back edge
+          const offsetZ = neighborMinZ - draggedMaxZ
+          const currentPos = draggedRoot.getAbsolutePosition()
+          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ))
+          console.log('Snapped front-to-back, offset:', offsetZ)
           return
         }
 
-        // Back (dragged) to Front (neighbor)
-        dist = Vector3.Distance(worldDraggedBack, worldNeighborFront)
-        if (dist < threshold) {
-          const delta = worldNeighborFront.subtract(worldDraggedBack)
-          const draggedWorldPos = draggedRoot.getAbsolutePosition()
-          const newWorldPos = draggedWorldPos.add(delta)
-          newWorldPos.y = draggedRoot.getAbsolutePosition().y
-          setRootPositionWorld(draggedRoot, newWorldPos)
+        // Check Z-axis snapping (back edge of dragged to front edge of neighbor)
+        const gapBackToFront = Math.abs(draggedMinZ - neighborMaxZ)
+        if (gapBackToFront < threshold) {
+          // Snap: move dragged so its back edge aligns with neighbor's front edge
+          const offsetZ = neighborMaxZ - draggedMinZ
+          const currentPos = draggedRoot.getAbsolutePosition()
+          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ))
+          console.log('Snapped back-to-front, offset:', offsetZ)
           return
         }
       }
@@ -703,7 +829,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
         case PointerEventTypes.POINTERMOVE: {
           if (!draggingRoot) return
-          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, scene)
+          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, scene.activeCamera || undefined)
           const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
           const intersection = pick.intersectsPlane(plane)
           if (!intersection) return
@@ -711,10 +837,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // keep height constant
           newWorld.y = draggingRoot.getAbsolutePosition().y
           setRootPositionWorld(draggingRoot, newWorld)
+          
+          // Real-time snapping while dragging (with visual feedback)
+          const roots = getInstanceRoots()
+          snapToNeighbor(draggingRoot, roots)
           break
         }
         case PointerEventTypes.POINTERUP: {
           if (!draggingRoot) return
+          // Final snap on release
           const roots = getInstanceRoots()
           snapToNeighbor(draggingRoot, roots)
           draggingRoot = null
