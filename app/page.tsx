@@ -133,8 +133,11 @@ export default function Page() {
     }
   }, [])
 
-  // Handle pointer down
+  // Handle pointer down - only allow dragging when snap is OFF
   const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    // Only allow dragging when snapItems is disabled
+    if (settings.snapItems) return
+
     const pick = scene.pick(scene.pointerX, scene.pointerY)
     if (!pick?.pickedMesh) return
 
@@ -167,9 +170,14 @@ export default function Page() {
     camera.detachControl()
   }
 
-  // Handle pointer move
+  // Handle pointer move - only when snap is OFF
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     if (!draggingRef.current) return
+    // Only allow dragging when snapItems is disabled
+    if (settings.snapItems) {
+      draggingRef.current = null
+      return
+    }
 
     const { root, offset, planeY } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, camera)
@@ -180,18 +188,11 @@ export default function Page() {
     const newPos = intersection.add(offset)
     newPos.y = planeY
     root.position = newPos
-
-    if (settings.snapItems) {
-      snapToNeighbors(root, scene)
-    }
   }
 
   // Handle pointer up
   const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
     if (draggingRef.current) {
-      if (settings.snapItems) {
-        snapToNeighbors(draggingRef.current.root, scene)
-      }
       draggingRef.current = null
       camera.attachControl(canvas, true)
     }
@@ -287,6 +288,19 @@ export default function Page() {
       gridMesh.parent = gridRoot
     }
   }, [settings.showGrid])
+
+  // Update mesh pickability when snap setting changes
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    // Update all placed meshes pickability
+    scene.meshes.forEach(mesh => {
+      if ((mesh as any).metadata?.isPlaced) {
+        mesh.isPickable = !settings.snapItems
+      }
+    })
+  }, [settings.snapItems])
 
   // Load model template
   const loadModelTemplate = async (modelId: number): Promise<{ meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> => {
@@ -458,7 +472,7 @@ export default function Page() {
     setPreviewModelId(null)
   }
 
-  // Add model to canvas
+  // Add model to canvas with proper edge-to-edge snapping
   const addModel = async (modelId: number) => {
     const scene = sceneRef.current
     if (!scene) return
@@ -470,6 +484,8 @@ export default function Page() {
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
+      const height = bounds.max.y - bounds.min.y
+      const depth = bounds.max.z - bounds.min.z
 
       // Create instance
       const count = (placedCounts[modelId] || 0) + 1
@@ -477,44 +493,95 @@ export default function Page() {
       const instanceRoot = new TransformNode(instanceId, scene)
       ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
-      // Calculate position
-      const sceneBounds = calculateSceneBounds()
-      let posX = 0
-      if (sceneBounds) {
-        const placedCount = placedModelsRef.current.filter(m => m.modelId === modelId).length
-        if (placementMode === 'left') {
-          posX = sceneBounds.min.x - width / 2 - 0.1
-        } else if (placementMode === 'alternate') {
-          if (placedCount % 2 === 0) {
-            posX = sceneBounds.max.x + width / 2 + 0.1
-          } else {
-            posX = sceneBounds.min.x - width / 2 - 0.1
-          }
-        } else {
-          posX = sceneBounds.max.x + width / 2 + 0.1
-        }
-        instanceRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
-      }
-      instanceRoot.position.x = posX
-      instanceRoot.position.y = 0
-
-      // Clone meshes
+      // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
       templateMeshes.forEach((templateMesh, idx) => {
         const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
         if (clone) {
-          const offset = templateMesh.getAbsolutePosition().subtract(center)
-          clone.position = offset
-          clone.position.y += center.y
+          // Keep original position relative to parent
+          clone.position = templateMesh.position.clone()
+          clone.rotation = templateMesh.rotation.clone()
+          clone.scaling = templateMesh.scaling.clone()
           clone.isVisible = true
-          clone.isPickable = true
+          clone.isPickable = !settings.snapItems
           ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
           clonedMeshes.push(clone)
         }
       })
 
-      // Calculate new bounds
+      // Force compute world matrix
+      instanceRoot.computeWorldMatrix(true)
       clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+      // Get the actual bounding box of this new instance at current position
+      let instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+        instMin = Vector3.Minimize(instMin, bb.minimumWorld)
+        instMax = Vector3.Maximize(instMax, bb.maximumWorld)
+      }
+      
+      // First, center this model at origin (so its bounding box center is at 0,0,0)
+      const instCenter = Vector3.Center(instMin, instMax)
+      instanceRoot.position.x = -instCenter.x
+      instanceRoot.position.z = -instCenter.z
+      // Keep Y so model sits on the ground
+      instanceRoot.position.y = -instMin.y
+      
+      // Recompute bounds after centering
+      instanceRoot.computeWorldMatrix(true)
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+      
+      instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+        instMin = Vector3.Minimize(instMin, bb.minimumWorld)
+        instMax = Vector3.Maximize(instMax, bb.maximumWorld)
+      }
+
+      // Calculate where to position this model
+      const sceneBounds = calculateSceneBounds()
+      
+      if (sceneBounds && placedModelsRef.current.length > 0) {
+        // We have existing models - snap edge to edge
+        if (placementMode === 'left') {
+          // Snap new model's RIGHT edge to scene's LEFT edge
+          const offsetX = sceneBounds.min.x - instMax.x
+          instanceRoot.position.x += offsetX
+        } else if (placementMode === 'alternate') {
+          const totalPlaced = placedModelsRef.current.length
+          if (totalPlaced % 2 === 0) {
+            // Snap to RIGHT
+            const offsetX = sceneBounds.max.x - instMin.x
+            instanceRoot.position.x += offsetX
+          } else {
+            // Snap to LEFT
+            const offsetX = sceneBounds.min.x - instMax.x
+            instanceRoot.position.x += offsetX
+          }
+        } else {
+          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge
+          const offsetX = sceneBounds.max.x - instMin.x
+          instanceRoot.position.x += offsetX
+        }
+        
+        // Align Z center of new model with Z center of scene
+        const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
+        const instZCenter = (instMin.z + instMax.z) / 2
+        instanceRoot.position.z += sceneZCenter - instZCenter
+        
+      } else {
+        // First model - place at origin
+        instanceRoot.position.x = 0
+        instanceRoot.position.z = 0
+      }
+
+      // Recompute bounds after positioning
+      instanceRoot.computeWorldMatrix(true)
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
       let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
       let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
       for (let i = 1; i < clonedMeshes.length; i++) {
@@ -612,13 +679,20 @@ export default function Page() {
     frameCameraToFit()
   }
 
-  // Handle catalog selection
-  const handleCatalogSelect = (modelId: number) => {
+  // Handle catalog selection - show bounding box briefly then auto-place
+  const handleCatalogSelect = async (modelId: number) => {
     console.log('Model selected:', modelId)
-    previewModel(modelId)
+    
+    // Show bounding box preview first
+    await previewModel(modelId)
+    
+    // Auto-place after brief delay to show the bounding box
+    setTimeout(() => {
+      addModel(modelId)
+    }, 300)
   }
 
-  // Handle add instance
+  // Handle add instance - directly add model
   const handleAddInstance = (modelId: number) => {
     console.log('Add instance:', modelId)
     addModel(modelId)
@@ -715,8 +789,8 @@ export default function Page() {
             </Box>
           )}
 
-          {/* Bottom action bar */}
-          {(previewModelId || placedModelsRef.current.length > 0) && (
+          {/* Bottom action bar - only show Clear All when models are placed */}
+          {placedModelsRef.current.length > 0 && (
             <Box
               position="absolute"
               style={{
@@ -732,23 +806,17 @@ export default function Page() {
                 zIndex: 10
               }}
             >
-              {previewModelId && (
-                <Button
-                  onClick={() => addModel(previewModelId)}
-                  style={{ backgroundColor: '#4c8bf5' }}
-                >
-                  <Plus size={14} style={{ marginRight: 4 }} />
-                  Add Model {previewModelId}
-                </Button>
-              )}
-              {placedModelsRef.current.length > 0 && (
-                <Button
-                  onClick={clearAll}
-                  variant="outline"
-                  color="red"
-                >
-                  Clear All
-                </Button>
+              <Button
+                onClick={clearAll}
+                variant="outline"
+                color="red"
+              >
+                Clear All
+              </Button>
+              {!settings.snapItems && (
+                <Text size="1" style={{ color: '#666', alignSelf: 'center' }}>
+                  Drag models to reposition
+                </Text>
               )}
             </Box>
           )}
@@ -886,19 +954,32 @@ export default function Page() {
                 <Flex direction="column" gap="4">
                   <Box>
                     <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Snap Items</Text>
+                      <Text size="3" weight="medium">Snap Items (Auto-Placement)</Text>
                       <Switch
                         checked={settings.snapItems}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
                       />
                     </Flex>
                     <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Automatically snap items together when placing
+                      {settings.snapItems 
+                        ? "Models auto-snap edge-to-edge. Turn OFF to drag models freely."
+                        : "Models can be dragged freely on the floor/grid."
+                      }
                     </Text>
+                    {!settings.snapItems && (
+                      <Box mt="2" p="2" style={{ backgroundColor: '#e8f4e8', borderRadius: 4 }}>
+                        <Text size="1" style={{ color: '#2a7a2a' }}>
+                          ✓ Free movement enabled - click and drag any model to reposition
+                        </Text>
+                      </Box>
+                    )}
                   </Box>
 
                   <Box>
                     <Text size="3" weight="medium" mb="2">Placement Mode</Text>
+                    <Text size="1" style={{ color: 'var(--gray-11)', marginBottom: 8, display: 'block' }}>
+                      Direction for auto-placing new models
+                    </Text>
                     <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as any)}>
                       <Select.Trigger style={{ width: '100%' }} />
                       <Select.Content>
