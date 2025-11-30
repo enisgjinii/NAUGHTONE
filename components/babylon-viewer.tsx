@@ -35,13 +35,14 @@ interface BabylonViewerProps {
   onSceneReady?: (scene: Scene) => void
   showGrid?: boolean
   activeModel?: number | null
+  shownModels?: number[]
   addSignal?: number
   addModelId?: number | null
   snapStep?: number
   placementMode?: 'right' | 'left' | 'alternate'
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right' }: BabylonViewerProps) {
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, shownModels, addSignal, addModelId, snapStep = 100, placementMode = 'right' }: BabylonViewerProps) {
   console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId })
   
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -158,12 +159,21 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         // store initial placed counts (start at 0)
         // (we rely on placedCountRef when adding clones later)
 
-        // Set initial visibility based on activeModel prop
+        // Set initial visibility based on `shownModels` (if provided) or `activeModel`.
+        // Only show original source meshes for preview; clones will be created
+        // later and should remain visible when added.
         meshes.forEach(mesh => {
           // @ts-ignore
           const group = mesh.metadata?.modelGroup
-          if (group && activeModel === group) {
-            mesh.isVisible = true
+          // @ts-ignore
+          const isOriginal = mesh.metadata?.original
+          if (group) {
+            if (isOriginal) {
+              const isShown = Array.isArray(shownModels) ? shownModels.includes(group) : (activeModel === group)
+              mesh.isVisible = isShown
+            } else {
+              mesh.isVisible = true
+            }
           } else {
             mesh.isVisible = false
           }
@@ -251,6 +261,23 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     
     console.log('✅ Processing addSignal:', addSignal, 'for model:', addModelId)
 
+    const computeSceneBounds = () => {
+      const relevant = scene.meshes.filter(m => m.isVisible && m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
+      if (!relevant.length) return null
+      let minVec = relevant[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let maxVec = relevant[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < relevant.length; i++) {
+        const bi = relevant[i].getBoundingInfo().boundingBox
+        minVec.x = Math.min(minVec.x, bi.minimumWorld.x)
+        minVec.y = Math.min(minVec.y, bi.minimumWorld.y)
+        minVec.z = Math.min(minVec.z, bi.minimumWorld.z)
+        maxVec.x = Math.max(maxVec.x, bi.maximumWorld.x)
+        maxVec.y = Math.max(maxVec.y, bi.maximumWorld.y)
+        maxVec.z = Math.max(maxVec.z, bi.maximumWorld.z)
+      }
+      return { min: minVec, max: maxVec }
+    }
+
     try {
       const groupId = addModelId
       // only original source meshes (avoid cloning previously cloned instances)
@@ -271,6 +298,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
       const groupWidth = max.x - min.x
       const originalMaxX = max.x  // Right edge of the original model's bounding box
+      const originalMinX = min.x
+      const groupCenter = min.add(max).scale(0.5)
       
       console.log('=== ORIGINAL MODEL BOUNDING BOX ===')
       console.log('Min:', { x: min.x, y: min.y, z: min.z })
@@ -285,36 +314,39 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       console.log('\n=== INSTANCE COUNT ===')
       console.log('Existing instances:', instanceCount)
 
-      // Deterministic placement with selectable mode.
-      // Base rule: left edge of clone = offsetX + originalMinX.
-      // For 'right': offsetX =  (instanceCount + 1) * groupWidth
-      // For 'left' : offsetX = -(instanceCount + 1) * groupWidth
-      // For 'alternate': +1,-1,+2,-2,... times groupWidth
+      // Determine placement offset so new instance follows overall placement order.
+      // By default we append to the current rightmost edge of the entire scene.
+      const sceneBounds = computeSceneBounds()
       let offsetX = 0
       if (placementMode === 'right') {
-        offsetX = (instanceCount + 1) * groupWidth
+        const baseLeftEdge = sceneBounds ? sceneBounds.max.x : originalMinX
+        offsetX = baseLeftEdge - originalMinX
       } else if (placementMode === 'left') {
-        offsetX = -(instanceCount + 1) * groupWidth
-      } else { // alternate
+        const baseRightEdge = sceneBounds ? sceneBounds.min.x : originalMaxX
+        offsetX = baseRightEdge - originalMaxX
+      } else {
+        // alternate mode: fall back to previous even/odd spacing so users can still mirror around origin
         const k = Math.floor(instanceCount / 2) + 1
         const sign = (instanceCount % 2 === 0) ? 1 : -1
         offsetX = sign * k * groupWidth
       }
-      if (instanceCount === 0) {
-        console.log(`\n=== FIRST INSTANCE CALCULATION (${placementMode}) ===`)
-        console.log('groupWidth =', groupWidth, '=> offsetX =', offsetX)
+
+      console.log(`\n=== INSTANCE CALCULATION (${placementMode}) ===`)
+      if (placementMode === 'right') {
+        console.log('Scene right edge:', sceneBounds?.max.x ?? '(none)', '=> offsetX:', offsetX)
+      } else if (placementMode === 'left') {
+        console.log('Scene left edge:', sceneBounds?.min.x ?? '(none)', '=> offsetX:', offsetX)
       } else {
-        console.log(`\n=== SUBSEQUENT INSTANCE CALCULATION (${placementMode}) ===`)
-        console.log('instanceCount =', instanceCount, 'groupWidth =', groupWidth, '=> offsetX =', offsetX)
+        console.log('Alternate placement using symmetric spacing, offsetX =', offsetX)
       }
 
       // increment placed count (for naming)
       placedCountRef.current[groupId] = (placedCountRef.current[groupId] || 0) + 1
       const idx = placedCountRef.current[groupId]
 
-      // Create a root transform node - offset only on X axis
+      // Create a root transform node positioned at the original group center plus offsetX.
       const newRoot = new TransformNode(`model${groupId}_inst_${idx}`, scene)
-      newRoot.position = new Vector3(offsetX, 0, 0)
+      newRoot.position = new Vector3(groupCenter.x + offsetX, groupCenter.y, groupCenter.z)
       
       console.log('\n=== NEW INSTANCE CREATED ===')
       console.log('Instance name:', `model${groupId}_inst_${idx}`)
@@ -331,8 +363,21 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             if (meta.original) delete meta.original
             meta.modelGroup = groupId
             ;(clone as any).metadata = meta
-            // Position relative to root - keep same relative position as original has from world origin
-            clone.position = orig.position.clone()
+            // Position relative to the new root: compute original absolute position
+            // and convert to a local offset from the group's world center so that
+            // when parented to `newRoot` the clone appears at `origAbs + offsetX`.
+            try {
+              const origAbs = (orig as any).getAbsolutePosition ? (orig as any).getAbsolutePosition() : null
+              if (origAbs) {
+                const local = origAbs.subtract(groupCenter)
+                clone.position = local
+              } else {
+                // fallback to original local position if absolute not available
+                clone.position = orig.position.clone()
+              }
+            } catch (e) {
+              clone.position = orig.position.clone()
+            }
             clone.rotation = orig.rotation.clone()
             clone.scaling = orig.scaling.clone()
             clone.isVisible = true
@@ -437,8 +482,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         console.warn('Failed to create bounding box for cloned instance', err)
       }
 
-      // Update rightmost tracking
-      placedRightmostRef.current[groupId] = offsetX + groupWidth
+      // Update rightmost tracking (world coordinate): original right edge plus offset
+      placedRightmostRef.current[groupId] = originalMaxX + offsetX
       
       // Final summary reflecting the chosen placement mode
       console.log('\n=== SUMMARY ===')
@@ -474,11 +519,23 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     const scene = sceneRef.current
     if (!scene) return
     try {
+      // Only toggle visibility for original source meshes. Instances (clones)
+      // should remain visible so multiple model types can coexist in the scene.
       scene.meshes.forEach(m => {
         // @ts-ignore
         const group = m.metadata?.modelGroup
+        // @ts-ignore
+        const isOriginal = m.metadata?.original
         if (group) {
-          m.isVisible = (activeModel === group)
+          if (isOriginal) {
+            // show original mesh when its group is either the activeModel
+            // or included in the `shownModels` array (if provided).
+            const isShown = Array.isArray(shownModels) ? shownModels.includes(group) : (activeModel === group)
+            m.isVisible = isShown
+          } else {
+            // cloned instances remain visible regardless of which model is active
+            m.isVisible = true
+          }
         } else {
           m.isVisible = false
         }
@@ -573,7 +630,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     } catch (e) {
       console.warn('Failed to toggle activeModel', e)
     }
-  }, [activeModel])
+  }, [activeModel, shownModels])
 
   // Drag + snapping support
   useEffect(() => {

@@ -61,6 +61,8 @@ export default function Page() {
   const [activeModel, setActiveModel] = useState<number | null>(null)
   // Signal to request adding an instance of the active model
   const [addSignal, setAddSignal] = useState(0)
+  // Track if first instance of each model has been shown
+  const [modelsShown, setModelsShown] = useState<Set<number>>(new Set())
 
   // Handle camera ready event
   const handleCameraReady = (camera: ArcRotateCamera) => {
@@ -173,6 +175,7 @@ export default function Page() {
                 onSceneReady={handleSceneReady}
                 showGrid={settings.showGrid}
                 activeModel={activeModel}
+                shownModels={[...modelsShown]}
                 addSignal={addSignal}
                 addModelId={activeModel}
                 snapStep={0}
@@ -223,15 +226,43 @@ export default function Page() {
             <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box style={{ flex: 1, overflow: 'hidden' }}>
                 <ProductCatalog onSelect={(id) => {
-                  // For all products, set the active model
-                  // Model 1 and Model 2 will be used for adding instances
-                  // Other products will be used for viewing
-                  console.log('\n========== MODEL SELECTED ==========\nSelected Model ID:', id)
-                  setActiveModel(id);
+                  console.log('\n========== MODEL CLICKED ==========\nClicked Model ID:', id)
+                  
+                  // For Model 1 and Model 2, handle instance addition
+                  if (id === 1 || id === 2) {
+                    console.log('Handling Model', id, 'click')
+                    
+                    // Check if this model has been shown before
+                    const hasBeenShown = modelsShown.has(id)
+                    
+                    if (!hasBeenShown) {
+                      // First click - just show the original model
+                      console.log('First time showing model', id)
+                      setActiveModel(id)
+                      setModelsShown(prev => new Set([...prev, id]))
+                    } else {
+                      // Subsequent clicks - add instances
+                      console.log('Adding instance of model', id)
+                      if (activeModel !== id) {
+                        // Switch to this model first
+                        setActiveModel(id)
+                        setTimeout(() => {
+                          setAddSignal(s => s + 1)
+                        }, 100)
+                      } else {
+                        // Same model, add instance immediately
+                        setAddSignal(s => s + 1)
+                      }
+                    }
+                  } else {
+                    // For other products, just show them
+                    console.log('Viewing Model', id)
+                    setActiveModel(id);
+                  }
                 }} />
               </Box>
-              {/* Add Instance Button */}
-              {activeModel !== null && (
+              {/* Add Instance Button - only show for non-Model 1/2 */}
+              {activeModel !== null && activeModel !== 1 && activeModel !== 2 && (
                 <Box p="3" style={{ borderTop: '1px solid var(--gray-6)' }}>
                   <Button 
                     size="3" 

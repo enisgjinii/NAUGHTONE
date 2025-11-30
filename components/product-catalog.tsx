@@ -165,14 +165,9 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
                 e.currentTarget.style.boxShadow = 'none';
               }}
               onClick={() => {
-                // For Model 1 and Model 2, set the active model for adding instances
-                if (product.id === 1 || product.id === 2) {
-                  console.log('Model selected for adding:', product.id);
-                  onSelect ? onSelect(product.id) : console.log('Model selected:', product.id);
-                } else {
-                  // For other products, use the default behavior
-                  console.log('Product selected for viewing:', product.id);
-                  onSelect ? onSelect(product.id) : console.log('Product selected:', product);
+                console.log('Product clicked:', product.id, product.name);
+                if (onSelect) {
+                  onSelect(product.id);
                 }
               }}
             >
