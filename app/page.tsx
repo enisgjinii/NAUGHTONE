@@ -217,7 +217,7 @@ export default function Page() {
           </Tabs.List>
 
           {/* Tab Content */}
-          <Box style={{ flex: 1, overflowY: 'auto' }}>
+          <Box style={{ flex: 1, overflowY: 'auto', height: 'calc(100vh - 44px)' }}>
             <Tabs.Content value="0">
               <ProductCatalog onSelect={(id) => {
                 // Simply set the active model to show it - do not create duplicates

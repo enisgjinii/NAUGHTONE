@@ -89,7 +89,7 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
         flex: 1,
         display: "flex",
         flexDirection: "column",
-        overflow: "hidden",
+        overflow: "visible",
       }}
     >
       {/* Filter Section */}
