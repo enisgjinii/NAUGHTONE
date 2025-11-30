@@ -223,9 +223,11 @@ export default function Page() {
             <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box style={{ flex: 1, overflow: 'hidden' }}>
                 <ProductCatalog onSelect={(id) => {
-                  // Simply set the active model to show it - do not create duplicates
+                  // For all products, set the active model
+                  // Model 1 and Model 2 will be used for adding instances
+                  // Other products will be used for viewing
                   console.log('\n========== MODEL SELECTED ==========\nSelected Model ID:', id)
-                  setActiveModel(id)
+                  setActiveModel(id);
                 }} />
               </Box>
               {/* Add Instance Button */}

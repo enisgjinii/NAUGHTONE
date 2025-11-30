@@ -77,6 +77,16 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       const camera = new ArcRotateCamera('camera', Math.PI / 2, Math.PI / 2.5, 10, Vector3.Zero(), scene)
       scene.activeCamera = camera
       camera.attachControl(canvas, true)
+      
+      // Restrict camera movement to external views only
+      camera.lowerBetaLimit = 0.1;
+      camera.upperBetaLimit = Math.PI / 2 - 0.1; // Prevent viewing from below
+      camera.lowerRadiusLimit = 5;
+      camera.checkCollisions = true;
+      camera.collisionRadius = new Vector3(0.1, 0.1, 0.1);
+      
+      // Disable panning to prevent moving inside models
+      camera.panningSensibility = 0;
 
       if (onCameraReady) {
         try { onCameraReady(camera) } catch (e) { /* ignore */ }
@@ -107,27 +117,43 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         // collect meshes (exclude cameras/lights)
         const meshes = scene.meshes.filter(m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
 
-        // hide all meshes initially
-        meshes.forEach(m => m.isVisible = false)
+        // hide all meshes initially and enable collisions
+        meshes.forEach(m => {
+          m.isVisible = false;
+          m.checkCollisions = true;
+        })
 
-        // mark model groups (example: model 1) by mesh name
+        // mark model groups by mesh name
         const model1MeshNames = [
           "Solid074", "Solid073", "Solid072", "Solid080", "Solid081",
           "Solid082", "Solid076", "Solid075", "Solid078", "Solid077", "Solid079"
-        ]
-        const model1Set = new Set(model1MeshNames)
+        ];
+        const model2MeshNames = [
+          "Solid064", "Solid061", "Solid065", "Solid066", "Solid062",
+          "Solid067", "Solid063", "Solid068", "Solid069", "Solid070", "Solid071"
+        ];
+        const model1Set = new Set(model1MeshNames);
+        const model2Set = new Set(model2MeshNames);
 
         meshes.forEach(mesh => {
           if (model1Set.has(mesh.name)) {
             // @ts-ignore
-            mesh.metadata = mesh.metadata || {}
+            mesh.metadata = mesh.metadata || {};
             // @ts-ignore
-            mesh.metadata.modelGroup = 1
+            mesh.metadata.modelGroup = 1;
             // mark original source meshes so clones aren't re-cloned
             // @ts-ignore
-            mesh.metadata.original = true
+            mesh.metadata.original = true;
+          } else if (model2Set.has(mesh.name)) {
+            // @ts-ignore
+            mesh.metadata = mesh.metadata || {};
+            // @ts-ignore
+            mesh.metadata.modelGroup = 2;
+            // mark original source meshes so clones aren't re-cloned
+            // @ts-ignore
+            mesh.metadata.original = true;
           }
-        })
+        });
 
         // store initial placed counts (start at 0)
         // (we rely on placedCountRef when adding clones later)
@@ -480,22 +506,23 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             const radius = size.length() * 0.5
             const distance = radius / Math.tan(camera.fov / 2)
             camera.radius = Math.max(distance * 1.5, 5)
-            camera.lowerRadiusLimit = Math.max(0.1, radius * 0.1)
+            camera.lowerRadiusLimit = Math.max(5, radius * 0.5)
             camera.upperRadiusLimit = radius * 10
-            camera.beta = Math.PI / 2.5
+            camera.beta = Math.min(camera.beta, Math.PI / 2 - 0.1) // Prevent viewing from below
             camera.alpha = Math.PI / 2
+            camera.upperBetaLimit = Math.PI / 2 - 0.1 // Maintain restriction on viewing from below
           }
         } catch (err) {
           console.warn('Failed to reframe camera for visible meshes', err)
         }
       }
 
-      // Handle bounding box for Model 1
+      // Handle bounding box for Model 1 and Model 2
       const bboxRoot = scene.getTransformNodeByName('__bboxRoot') as TransformNode | null
       if (bboxRoot) {
         bboxRoot.dispose()
       }
-      if (activeModel === 1 && visibleMeshes.length > 0) {
+      if ((activeModel === 1 || activeModel === 2) && visibleMeshes.length > 0) {
         try {
           let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let max = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -558,8 +585,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     let planeY = 0
 
     function getInstanceRoots(): TransformNode[] {
-      // Only return model 1 instance roots
-      return scene.transformNodes.filter(t => t.name.startsWith('model1') && t.name.includes('_inst_'))
+      // Return instance roots for both model 1 and model 2
+      return scene.transformNodes.filter(t => 
+        (t.name.startsWith('model1') || t.name.startsWith('model2')) && t.name.includes('_inst_')
+      )
     }
 
     function getBoundingBoxWorld(root: TransformNode) {
@@ -690,15 +719,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         case PointerEventTypes.POINTERDOWN: {
           const pick = scene.pick(scene.pointerX, scene.pointerY)
           if (!pick || !pick.pickedMesh) return
-          // Only allow picking meshes that belong to model group 1
+          // Only allow picking meshes that belong to model group 1 or 2
           const pickedMesh = pick.pickedMesh
           const meshGroup = (pickedMesh as any).metadata?.modelGroup
-          if (meshGroup !== 1) return
-          // find transform root (model1_inst_*) for the picked mesh
+          if (meshGroup !== 1 && meshGroup !== 2) return
+          // find transform root (model1_inst_* or model2_inst_*) for the picked mesh
           let node: any = pickedMesh
           let root: TransformNode | null = null
           while (node) {
-            if (node.name && node.name.startsWith('model1') && node.name.includes('_inst_')) {
+            if (node.name && (node.name.startsWith('model1') || node.name.startsWith('model2')) && node.name.includes('_inst_')) {
               root = node as unknown as TransformNode
               break
             }
@@ -706,7 +735,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             else break
           }
           if (!root) {
-            // not a model 1 instance
+            // not a model instance
             return
           }
           draggingRoot = root

@@ -21,14 +21,15 @@ interface Product {
 
 const PRODUCTS: Product[] = [
   { id: 1, name: "Model 1", dimensions: "Complete furniture set", category: "High" },
-  { id: 2, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 3, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 4, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 5, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
-  { id: 6, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 7, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 8, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
-  { id: 9, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 2, name: "Model 2", dimensions: "Complete furniture set", category: "High" },
+  { id: 3, name: "Rhyme Single", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 4, name: "Rhyme End A", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 5, name: "Rhyme End B", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 6, name: "Rhyme Middle", dimensions: "w1400 d1400 h1350 (mm)", category: "High" },
+  { id: 7, name: "Rhyme Low Single", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 8, name: "Rhyme Low End A", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 9, name: "Rhyme Low End B", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
+  { id: 10, name: "Rhyme Low Middle", dimensions: "w1400 d1400 h850 (mm)", category: "Low" },
 ]
 
 function ProductSketch({ variant }: { variant: string }) {
@@ -163,7 +164,17 @@ export default function ProductCatalog({ onSelect }: { onSelect?: (id: number) =
               onMouseLeave={(e) => {
                 e.currentTarget.style.boxShadow = 'none';
               }}
-              onClick={() => onSelect ? onSelect(product.id) : console.log('Product selected:', product)}
+              onClick={() => {
+                // For Model 1 and Model 2, set the active model for adding instances
+                if (product.id === 1 || product.id === 2) {
+                  console.log('Model selected for adding:', product.id);
+                  onSelect ? onSelect(product.id) : console.log('Model selected:', product.id);
+                } else {
+                  // For other products, use the default behavior
+                  console.log('Product selected for viewing:', product.id);
+                  onSelect ? onSelect(product.id) : console.log('Product selected:', product);
+                }
+              }}
             >
               <Box style={{ width: '100%', minHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <ProductSketch variant={product.name} />
