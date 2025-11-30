@@ -1,13 +1,11 @@
 "use client"
 
+import { useState, useRef, useEffect, useCallback } from "react"
+import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane } from "@babylonjs/core"
+import '@babylonjs/loaders'
 import ProductCatalog from "@/components/product-catalog"
-import BabylonViewer from "@/components/babylon-viewer"
-import { useState, useRef, useEffect } from "react"
-import { ArcRotateCamera, Scene, StandardMaterial } from "@babylonjs/core"
-import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh"
-import { extractModelNodes } from "@/lib/utils"
 import {
-  Box, 
+  Box,
   Text,
   IconButton,
   Button,
@@ -15,28 +13,47 @@ import {
   Tabs,
   Select,
   Switch
-} from '@radix-ui/themes';
-import '@radix-ui/themes/styles.css';
-import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus } from 'lucide-react';
-import * as ScrollArea from '@radix-ui/react-scroll-area';
-import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react';
+} from '@radix-ui/themes'
+import '@radix-ui/themes/styles.css'
+import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus } from 'lucide-react'
+import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react'
+
+interface PlacedModel {
+  id: string
+  modelId: number
+  rootNode: TransformNode
+  meshes: AbstractMesh[]
+  boundingBox: {
+    min: Vector3
+    max: Vector3
+  }
+}
+
+// Store model templates
+const modelTemplates: Map<number, { meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> = new Map()
+
 export default function Page() {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const sceneRef = useRef<Scene | null>(null)
+  const engineRef = useRef<Engine | null>(null)
+  const cameraRef = useRef<ArcRotateCamera | null>(null)
+  const placedModelsRef = useRef<PlacedModel[]>([])
+  const draggingRef = useRef<{
+    root: TransformNode
+    offset: Vector3
+    planeY: number
+  } | null>(null)
+
   const [activeTab, setActiveTab] = useState(0)
-  const [sceneMeshes, setSceneMeshes] = useState<{
-    id: string
-    name: string
-    center: { x: number; y: number; z: number }
-    size: { x: number; y: number; z: number }
-  }[]>([])
-  const [modelNodes, setModelNodes] = useState<any[]>([])
-  const [selectedProducts, setSelectedProducts] = useState([
-    { id: 1, name: "Rhyme End A" },
-    { id: 2, name: "Rhyme End B" },
-  ])
+  const [isLoading, setIsLoading] = useState(false)
+  const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
+  const [previewModelId, setPreviewModelId] = useState<number | null>(null)
+  const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
+  const [placementMode, setPlacementMode] = useState<'right' | 'left' | 'alternate'>('right')
 
   // Settings state
   const [settings, setSettings] = useState({
-    snapItems: false,
+    snapItems: true,
     cameraAutoFraming: true,
     showMeasurements: true,
     showGrid: false,
@@ -44,57 +61,574 @@ export default function Page() {
     lockForEdit: false,
   })
 
-  // Refs for camera and scene
-  const cameraRef = useRef<ArcRotateCamera | null>(null)
-  const sceneRef = useRef<Scene | null>(null)
-  const meshesRef = useRef<AbstractMesh[]>([])
-  const originalMaterialsRef = useRef<Map<string, StandardMaterial>>(new Map())
+  // Initialize Babylon scene
+  useEffect(() => {
+    if (!canvasRef.current) return
 
-  // Calculated dimensions based on selected products
-  const dimensions = {
-    width: 2664,
-    height: 1350,
-    depth: 1926,
-  }
+    const canvas = canvasRef.current
+    const engine = new Engine(canvas, true, {
+      preserveDrawingBuffer: true,
+      stencil: true
+    })
+    engineRef.current = engine
 
-  // Which model is active in the main canvas (null = empty)
-  const [activeModel, setActiveModel] = useState<number | null>(null)
-  // Signal to request adding an instance of the active model
-  const [addSignal, setAddSignal] = useState(0)
-  // Signal to request removing last instance of the active model
-  const [removeSignal, setRemoveSignal] = useState(0)
-  const [removeModelId, setRemoveModelId] = useState<number | null>(null)
-  // Track if first instance of each model has been shown
-  const [modelsShown, setModelsShown] = useState<Set<number>>(new Set())
-  // Track placed counts for each product
-  const [placedCounts, setPlacedCounts] = useState<Record<number, number>>(() => {
-    const initial: Record<number, number> = {}
-    for (const p of [1,2,3,4,5,6,7,8,9,10]) initial[p] = 0
-    return initial
-  })
-  // placement mode for new instances
-  const [placementMode, setPlacementMode] = useState<'right'|'left'|'alternate'>('right')
-
-  // Handle camera ready event
-  const handleCameraReady = (camera: ArcRotateCamera) => {
-    cameraRef.current = camera
-  }
-
-  // Handle scene ready event
-  const handleSceneReady = (scene: Scene) => {
+    const scene = new Scene(engine)
     sceneRef.current = scene
+    scene.clearColor = new Color4(0.98, 0.98, 0.98, 1)
 
-    // Store all meshes for later use
-    const meshes = scene.meshes.filter(m =>
-      m.getClassName() !== "ArcRotateCamera" &&
-      m.getClassName() !== "HemisphericLight"
-    ) as AbstractMesh[]
+    // Camera
+    const camera = new ArcRotateCamera(
+      'camera',
+      Math.PI / 4,
+      Math.PI / 3,
+      25,
+      Vector3.Zero(),
+      scene
+    )
+    camera.attachControl(canvas, true)
+    camera.lowerBetaLimit = 0.1
+    camera.upperBetaLimit = Math.PI / 2 - 0.1
+    camera.lowerRadiusLimit = 3
+    camera.wheelPrecision = 30
+    camera.panningSensibility = 100
+    cameraRef.current = camera
 
-    meshesRef.current = meshes
+    // Lights
+    const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
+    hemiLight.intensity = 0.7
 
-    // Extract and set model nodes
-    const nodes = extractModelNodes(meshes)
-    setModelNodes(nodes)
+    const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
+    dirLight.intensity = 0.5
+
+    // Ground plane (invisible, for picking)
+    const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
+    ground.isVisible = false
+    ground.isPickable = true
+
+    // Pointer events
+    scene.onPointerObservable.add((pointerInfo) => {
+      switch (pointerInfo.type) {
+        case PointerEventTypes.POINTERDOWN:
+          handlePointerDown(pointerInfo, scene, camera, canvas)
+          break
+        case PointerEventTypes.POINTERMOVE:
+          handlePointerMove(scene, camera)
+          break
+        case PointerEventTypes.POINTERUP:
+          handlePointerUp(scene, camera, canvas)
+          break
+      }
+    })
+
+    engine.runRenderLoop(() => scene.render())
+
+    const handleResize = () => engine.resize()
+    window.addEventListener('resize', handleResize)
+
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      engine.dispose()
+      scene.dispose()
+      modelTemplates.clear()
+    }
+  }, [])
+
+  // Handle pointer down
+  const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    const pick = scene.pick(scene.pointerX, scene.pointerY)
+    if (!pick?.pickedMesh) return
+
+    // Find parent root node
+    let node: any = pick.pickedMesh
+    let foundRoot: TransformNode | null = null
+    while (node) {
+      if (node.name?.startsWith('placedModel_')) {
+        foundRoot = node
+        break
+      }
+      node = node.parent
+    }
+
+    if (!foundRoot) return
+
+    const planeY = foundRoot.position.y
+    const ray = pick.ray
+    if (!ray) return
+
+    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+    const intersection = ray.intersectsPlane(plane)
+    if (!intersection) return
+
+    draggingRef.current = {
+      root: foundRoot,
+      offset: foundRoot.position.subtract(intersection),
+      planeY
+    }
+    camera.detachControl()
+  }
+
+  // Handle pointer move
+  const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
+    if (!draggingRef.current) return
+
+    const { root, offset, planeY } = draggingRef.current
+    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, camera)
+    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+    const intersection = ray.intersectsPlane(plane)
+    if (!intersection) return
+
+    const newPos = intersection.add(offset)
+    newPos.y = planeY
+    root.position = newPos
+
+    if (settings.snapItems) {
+      snapToNeighbors(root, scene)
+    }
+  }
+
+  // Handle pointer up
+  const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    if (draggingRef.current) {
+      if (settings.snapItems) {
+        snapToNeighbors(draggingRef.current.root, scene)
+      }
+      draggingRef.current = null
+      camera.attachControl(canvas, true)
+    }
+  }
+
+  // Snap to neighbors
+  const snapToNeighbors = (root: TransformNode, scene: Scene) => {
+    const threshold = 50
+    const currentBounds = getBoundsWorld(root, scene)
+    if (!currentBounds) return
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const neighborBounds = getBoundsWorld(model.rootNode, scene)
+      if (!neighborBounds) continue
+
+      // X-axis snapping
+      const gapRightToLeft = Math.abs(currentBounds.max.x - neighborBounds.min.x)
+      if (gapRightToLeft < threshold) {
+        root.position.x += neighborBounds.min.x - currentBounds.max.x
+        return
+      }
+
+      const gapLeftToRight = Math.abs(currentBounds.min.x - neighborBounds.max.x)
+      if (gapLeftToRight < threshold) {
+        root.position.x += neighborBounds.max.x - currentBounds.min.x
+        return
+      }
+
+      // Z-axis snapping
+      const gapFrontToBack = Math.abs(currentBounds.max.z - neighborBounds.min.z)
+      if (gapFrontToBack < threshold) {
+        root.position.z += neighborBounds.min.z - currentBounds.max.z
+        return
+      }
+
+      const gapBackToFront = Math.abs(currentBounds.min.z - neighborBounds.max.z)
+      if (gapBackToFront < threshold) {
+        root.position.z += neighborBounds.max.z - currentBounds.min.z
+        return
+      }
+    }
+  }
+
+  // Get bounding box in world space
+  const getBoundsWorld = (root: TransformNode, scene: Scene) => {
+    const meshes = scene.meshes.filter(
+      m => (m.parent === root || m.parent?.parent === root) && m.isVisible
+    )
+    if (meshes.length === 0) return null
+
+    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
+    }
+
+    return { min, max }
+  }
+
+  // Grid effect
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    const existingGrid = scene.getTransformNodeByName('__gridRoot')
+    if (existingGrid) {
+      existingGrid.setEnabled(settings.showGrid)
+      return
+    }
+
+    if (settings.showGrid) {
+      const gridRoot = new TransformNode('__gridRoot', scene)
+      const size = 100
+      const divisions = 20
+      const half = size / 2
+      const step = size / divisions
+      const lines: Vector3[][] = []
+
+      for (let i = 0; i <= divisions; i++) {
+        const pos = -half + i * step
+        lines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
+        lines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
+      }
+
+      const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
+      ;(gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+      gridMesh.isPickable = false
+      gridMesh.parent = gridRoot
+    }
+  }, [settings.showGrid])
+
+  // Load model template
+  const loadModelTemplate = async (modelId: number): Promise<{ meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> => {
+    const scene = sceneRef.current
+    if (!scene) throw new Error('Scene not ready')
+
+    if (modelTemplates.has(modelId)) {
+      return modelTemplates.get(modelId)!
+    }
+
+    const modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+    const fullPath = `${window.location.origin}${modelPath}`
+
+    const response = await fetch(fullPath, { method: 'HEAD' })
+    if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
+
+    const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
+    const meshes = result.meshes.filter(m => m.name !== '__root__')
+
+    // Calculate bounds
+    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
+    }
+
+    // Hide templates
+    meshes.forEach(mesh => {
+      mesh.isVisible = false
+      mesh.isPickable = false
+      ;(mesh as any).metadata = { isTemplate: true, modelId }
+    })
+
+    const template = { meshes, bounds: { min, max } }
+    modelTemplates.set(modelId, template)
+    return template
+  }
+
+  // Calculate scene bounds
+  const calculateSceneBounds = () => {
+    const scene = sceneRef.current
+    if (!scene) return null
+
+    const meshes = scene.meshes.filter(
+      m => m.isVisible && (m as any).metadata?.isPlaced
+    )
+    if (meshes.length === 0) return null
+
+    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
+    }
+    return { min, max }
+  }
+
+  // Frame camera
+  const frameCameraToFit = () => {
+    const scene = sceneRef.current
+    const camera = cameraRef.current
+    if (!scene || !camera) return
+
+    const bounds = calculateSceneBounds()
+    if (!bounds) {
+      camera.setTarget(Vector3.Zero())
+      camera.radius = 20
+      return
+    }
+
+    const center = Vector3.Center(bounds.min, bounds.max)
+    const size = bounds.max.subtract(bounds.min)
+    const maxDim = Math.max(size.x, size.y, size.z)
+
+    camera.setTarget(center)
+    camera.radius = Math.max(maxDim * 1.8, 15)
+  }
+
+  // Preview model with bounding box
+  const previewModel = async (modelId: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    // Clear previous preview
+    clearPreview()
+
+    setIsLoading(true)
+    try {
+      const template = await loadModelTemplate(modelId)
+      const { bounds } = template
+
+      // Create preview bounding box
+      const previewRoot = new TransformNode(`preview_${modelId}`, scene)
+      ;(previewRoot as any).metadata = { isPreview: true, modelId }
+
+      const center = Vector3.Center(bounds.min, bounds.max)
+      const width = bounds.max.x - bounds.min.x
+      const height = bounds.max.y - bounds.min.y
+      const depth = bounds.max.z - bounds.min.z
+
+      // Position preview
+      const sceneBounds = calculateSceneBounds()
+      let posX = 0
+      if (sceneBounds) {
+        if (placementMode === 'left') {
+          posX = sceneBounds.min.x - width / 2 - 0.5
+        } else {
+          posX = sceneBounds.max.x + width / 2 + 0.5
+        }
+        previewRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
+      }
+      previewRoot.position.x = posX
+      previewRoot.position.y = center.y
+
+      // Create bounding box wireframe
+      const halfW = width / 2
+      const halfH = height / 2
+      const halfD = depth / 2
+
+      const lines: Vector3[][] = [
+        // Bottom
+        [new Vector3(-halfW, -halfH, -halfD), new Vector3(halfW, -halfH, -halfD)],
+        [new Vector3(halfW, -halfH, -halfD), new Vector3(halfW, -halfH, halfD)],
+        [new Vector3(halfW, -halfH, halfD), new Vector3(-halfW, -halfH, halfD)],
+        [new Vector3(-halfW, -halfH, halfD), new Vector3(-halfW, -halfH, -halfD)],
+        // Top
+        [new Vector3(-halfW, halfH, -halfD), new Vector3(halfW, halfH, -halfD)],
+        [new Vector3(halfW, halfH, -halfD), new Vector3(halfW, halfH, halfD)],
+        [new Vector3(halfW, halfH, halfD), new Vector3(-halfW, halfH, halfD)],
+        [new Vector3(-halfW, halfH, halfD), new Vector3(-halfW, halfH, -halfD)],
+        // Verticals
+        [new Vector3(-halfW, -halfH, -halfD), new Vector3(-halfW, halfH, -halfD)],
+        [new Vector3(halfW, -halfH, -halfD), new Vector3(halfW, halfH, -halfD)],
+        [new Vector3(halfW, -halfH, halfD), new Vector3(halfW, halfH, halfD)],
+        [new Vector3(-halfW, -halfH, halfD), new Vector3(-halfW, halfH, halfD)]
+      ]
+
+      const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
+      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+      bboxMesh.isPickable = false
+      bboxMesh.parent = previewRoot
+
+      // Add dimension labels
+      const dimensionText = `${(width * 100).toFixed(0)} × ${(height * 100).toFixed(0)} × ${(depth * 100).toFixed(0)} mm`
+
+      setPreviewModelId(modelId)
+      setSelectedModelId(modelId)
+
+      if (settings.cameraAutoFraming) {
+        frameCameraToFit()
+      }
+    } catch (err) {
+      console.error('Error previewing model:', err)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // Clear preview
+  const clearPreview = () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    const previews = scene.transformNodes.filter(n => (n as any).metadata?.isPreview)
+    previews.forEach(p => p.dispose())
+    setPreviewModelId(null)
+  }
+
+  // Add model to canvas
+  const addModel = async (modelId: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    setIsLoading(true)
+    try {
+      const template = await loadModelTemplate(modelId)
+      const { meshes: templateMeshes, bounds } = template
+
+      const center = Vector3.Center(bounds.min, bounds.max)
+      const width = bounds.max.x - bounds.min.x
+
+      // Create instance
+      const count = (placedCounts[modelId] || 0) + 1
+      const instanceId = `placedModel_${modelId}_${count}`
+      const instanceRoot = new TransformNode(instanceId, scene)
+      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+
+      // Calculate position
+      const sceneBounds = calculateSceneBounds()
+      let posX = 0
+      if (sceneBounds) {
+        const placedCount = placedModelsRef.current.filter(m => m.modelId === modelId).length
+        if (placementMode === 'left') {
+          posX = sceneBounds.min.x - width / 2 - 0.1
+        } else if (placementMode === 'alternate') {
+          if (placedCount % 2 === 0) {
+            posX = sceneBounds.max.x + width / 2 + 0.1
+          } else {
+            posX = sceneBounds.min.x - width / 2 - 0.1
+          }
+        } else {
+          posX = sceneBounds.max.x + width / 2 + 0.1
+        }
+        instanceRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
+      }
+      instanceRoot.position.x = posX
+      instanceRoot.position.y = 0
+
+      // Clone meshes
+      const clonedMeshes: AbstractMesh[] = []
+      templateMeshes.forEach((templateMesh, idx) => {
+        const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+        if (clone) {
+          const offset = templateMesh.getAbsolutePosition().subtract(center)
+          clone.position = offset
+          clone.position.y += center.y
+          clone.isVisible = true
+          clone.isPickable = true
+          ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+          clonedMeshes.push(clone)
+        }
+      })
+
+      // Calculate new bounds
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+      let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+        newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+        newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+      }
+
+      // Create bounding box
+      const bboxLines: Vector3[][] = [
+        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMax.z)],
+        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMax.z)],
+        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMin.z)],
+        [new Vector3(newMin.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+        [new Vector3(newMax.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
+        [new Vector3(newMin.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)]
+      ]
+
+      const bboxMesh = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
+      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3)
+      bboxMesh.isPickable = false
+
+      // Store placed model
+      const placedModel: PlacedModel = {
+        id: instanceId,
+        modelId,
+        rootNode: instanceRoot,
+        meshes: clonedMeshes,
+        boundingBox: { min: newMin, max: newMax }
+      }
+
+      placedModelsRef.current = [...placedModelsRef.current, placedModel]
+      setPlacedCounts(prev => ({ ...prev, [modelId]: count }))
+
+      // Clear preview
+      clearPreview()
+
+      if (settings.cameraAutoFraming) {
+        frameCameraToFit()
+      }
+    } catch (err) {
+      console.error('Error adding model:', err)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // Remove model
+  const removeModel = (modelId: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
+    if (instances.length === 0) return
+
+    const lastInstance = instances[instances.length - 1]
+
+    // Remove bounding box mesh
+    const bboxMesh = scene.getMeshByName(`${lastInstance.id}_bbox`)
+    if (bboxMesh) bboxMesh.dispose()
+
+    lastInstance.rootNode.dispose()
+
+    placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== lastInstance.id)
+    setPlacedCounts(prev => ({
+      ...prev,
+      [modelId]: Math.max(0, (prev[modelId] || 0) - 1)
+    }))
+
+    if (settings.cameraAutoFraming) {
+      frameCameraToFit()
+    }
+  }
+
+  // Clear all
+  const clearAll = () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    placedModelsRef.current.forEach(model => {
+      const bboxMesh = scene.getMeshByName(`${model.id}_bbox`)
+      if (bboxMesh) bboxMesh.dispose()
+      model.rootNode.dispose()
+    })
+
+    placedModelsRef.current = []
+    setPlacedCounts({})
+    clearPreview()
+    frameCameraToFit()
+  }
+
+  // Handle catalog selection
+  const handleCatalogSelect = (modelId: number) => {
+    console.log('Model selected:', modelId)
+    previewModel(modelId)
+  }
+
+  // Handle add instance
+  const handleAddInstance = (modelId: number) => {
+    console.log('Add instance:', modelId)
+    addModel(modelId)
+  }
+
+  // Handle remove instance
+  const handleRemoveInstance = (modelId: number) => {
+    if ((placedCounts[modelId] || 0) <= 0) return
+    console.log('Remove instance:', modelId)
+    removeModel(modelId)
   }
 
   return (
@@ -114,37 +648,32 @@ export default function Page() {
         }}
       >
         {[
-          { label: "Undo" },
-          { label: "Grid" },
-          { label: "Camera" },
-          { label: "Image" },
-          { label: "Download" },
+          { label: "Undo", icon: <RotateCcw size={16} /> },
+          { label: "Grid", icon: <Grid size={16} />, action: () => setSettings(s => ({ ...s, showGrid: !s.showGrid })) },
+          { label: "Camera", icon: <Camera size={16} />, action: frameCameraToFit },
+          { label: "Image", icon: <ImageIcon size={16} /> },
+          { label: "Download", icon: <Download size={16} /> },
         ].map((item, index) => (
           <IconButton
             key={index}
+            onClick={item.action}
             style={{
               width: 40,
               height: 40,
-              backgroundColor: "black",
+              backgroundColor: item.label === "Grid" && settings.showGrid ? "#4c8bf5" : "black",
               color: "white",
               borderRadius: "8px",
               border: "1px solid white",
             }}
             variant="solid"
           >
-            {/* Use Lucide icons here (Radix-compatible primitives) */}
-            {item.label === 'Undo' && <RotateCcw size={16} />}
-            {item.label === 'Grid' && <Grid size={16} />}
-            {item.label === 'Camera' && <Camera size={16} />}
-            {item.label === 'Image' && <ImageIcon size={16} />}
-            {item.label === 'Download' && <Download size={16} />}
+            {item.icon}
           </IconButton>
         ))}
       </Box>
 
       {/* Main Content Area */}
       <Box style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        {/* Canvas Area */}
         <Box
           style={{
             flex: 1,
@@ -153,52 +682,80 @@ export default function Page() {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            border: "1px solid black",
+            border: "1px solid #e0e0e0",
           }}
         >
-
-          {/* Furniture Display with Dimensions */}
-          <Box
+          <canvas
+            ref={canvasRef}
             style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "flex-end",
               width: '100%',
               height: '100%',
+              display: 'block',
+              outline: 'none'
             }}
-          >
-            {/* 3D Model Viewer (default) - larger and responsive */}
+            onContextMenu={(e) => e.preventDefault()}
+          />
+
+          {isLoading && (
             <Box
+              position="absolute"
               style={{
-                width: '100%',
-                height: '100%',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: 16,
-                boxSizing: 'border-box',
+                backgroundColor: 'rgba(255,255,255,0.7)',
+                zIndex: 5
               }}
             >
-              <BabylonViewer
-                modelPath="/EnisGjini/P4-Models.glb"
-                onMeshes={setSceneMeshes}
-                onCameraReady={handleCameraReady}
-                onSceneReady={handleSceneReady}
-                showGrid={settings.showGrid}
-                activeModel={activeModel}
-                addSignal={addSignal}
-                addModelId={activeModel}
-                removeSignal={removeSignal}
-                removeModelId={removeModelId}
-                placementMode={placementMode}
-                snapStep={settings.snapItems ? 100 : 0}
-              />
+              <Text>Loading...</Text>
             </Box>
-          </Box>
+          )}
+
+          {/* Bottom action bar */}
+          {(previewModelId || placedModelsRef.current.length > 0) && (
+            <Box
+              position="absolute"
+              style={{
+                bottom: 16,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                display: 'flex',
+                gap: 8,
+                backgroundColor: 'white',
+                padding: '8px 16px',
+                borderRadius: 8,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                zIndex: 10
+              }}
+            >
+              {previewModelId && (
+                <Button
+                  onClick={() => addModel(previewModelId)}
+                  style={{ backgroundColor: '#4c8bf5' }}
+                >
+                  <Plus size={14} style={{ marginRight: 4 }} />
+                  Add Model {previewModelId}
+                </Button>
+              )}
+              {placedModelsRef.current.length > 0 && (
+                <Button
+                  onClick={clearAll}
+                  variant="outline"
+                  color="red"
+                >
+                  Clear All
+                </Button>
+              )}
+            </Box>
+          )}
         </Box>
       </Box>
 
-      {/* Right Panel - Floating */}
+      {/* Right Panel */}
       <Box
         style={{
           position: "fixed",
@@ -217,390 +774,177 @@ export default function Page() {
           flexDirection: "column"
         }}
       >
-        {/* Tabs Header */}
         <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
           <Tabs.List style={{ width: '100%', display: 'flex' }}>
-            <Tabs.Trigger value="0" style={{ flex: 1, height: '44px' }}>
-              DESIGN
-            </Tabs.Trigger>
-            <Tabs.Trigger value="1" style={{ flex: 1, height: '44px' }}>
-              SUMMARY
-            </Tabs.Trigger>
-            <Tabs.Trigger value="2" style={{ flex: 1, height: '44px' }}>
-              NEXT STEP
-            </Tabs.Trigger>
+            <Tabs.Trigger value="0" style={{ flex: 1, height: '44px' }}>DESIGN</Tabs.Trigger>
+            <Tabs.Trigger value="1" style={{ flex: 1, height: '44px' }}>SUMMARY</Tabs.Trigger>
+            <Tabs.Trigger value="2" style={{ flex: 1, height: '44px' }}>NEXT STEP</Tabs.Trigger>
             <Tabs.Trigger value="3" style={{ flex: 1, height: '44px', justifyContent: 'center' }}>
               <Settings size={16} />
             </Tabs.Trigger>
           </Tabs.List>
 
-          {/* Tab Content */}
           <Box style={{ flex: 1, overflowY: 'auto', maxHeight: 'calc(100vh - 44px - 32px)' }}>
             <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box style={{ flex: 1, overflow: 'hidden' }}>
                 <ProductCatalog
                   counts={placedCounts}
-                  selectedId={activeModel}
-                  onAddInstance={(id) => {
-                    // emulate click behavior: show or add instance
-                    if (id === 1 || id === 2) {
-                      const hasBeenShown = modelsShown.has(id)
-                      if (!hasBeenShown) {
-                        setActiveModel(id)
-                        setModelsShown(prev => new Set([...prev, id]))
-                        setTimeout(() => {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }, 50)
-                      } else {
-                        if (activeModel !== id) {
-                          setActiveModel(id)
-                          setTimeout(() => {
-                            setAddSignal(s => s + 1)
-                            setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                          }, 100)
-                        } else {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }
-                      }
-                    } else {
-                      setActiveModel(id)
-                      setAddSignal(s => s + 1)
-                      setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                    }
-                  }}
-                  onRemoveInstance={(id) => {
-                    if ((placedCounts[id] || 0) <= 0) return
-                    // request removal in viewer
-                    setRemoveModelId(id)
-                    setRemoveSignal(s => s + 1)
-                    setPlacedCounts(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) }))
-                  }}
-                  onSelect={(id) => {
-                  console.log('\n========== MODEL CLICKED ==========\nClicked Model ID:', id)
-                  
-                  // For Model 1 and Model 2, handle instance addition
-                  if (id === 1 || id === 2) {
-                    console.log('Handling Model', id, 'click')
-                    
-                    // Check if this model has been shown before
-                    const hasBeenShown = modelsShown.has(id)
-                    
-                    if (!hasBeenShown) {
-                      // First click - just show the original model
-                      console.log('First time showing model', id, '=> spawning initial instance')
-                      setActiveModel(id)
-                      setModelsShown(prev => new Set([...prev, id]))
-                      setTimeout(() => {
-                        setAddSignal(s => s + 1)
-                        setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                      }, 50)
-                    } else {
-                      // Subsequent clicks - add instances
-                      console.log('Adding instance of model', id)
-                      if (activeModel !== id) {
-                        // Switch to this model first
-                        setActiveModel(id)
-                        setTimeout(() => {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }, 100)
-                      } else {
-                        // Same model, add instance immediately
-                        setAddSignal(s => s + 1)
-                        setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                      }
-                    }
-                  } else {
-                    // For other products, just show them
-                    console.log('Viewing Model', id)
-                    setActiveModel(id);
-                  }
-                }} />
-              </Box>
-              {/* Add Instance Button - only show for non-Model 1/2 */}
-              {activeModel !== null && activeModel !== 1 && activeModel !== 2 && (
-                <Box p="3" style={{ borderTop: '1px solid var(--gray-6)' }}>
-                  <Flex gap="2">
-                  <Button 
-                    size="3" 
-                    variant="solid" 
-                    style={{ 
-                      width: '100%', 
-                      height: "44px", 
-                      justifyContent: "center", 
-                      borderRadius: "8px" 
-                    }}
-                    onClick={() => {
-                      console.log('\n========== ADD INSTANCE CLICKED ==========\nActive Model:', activeModel, '\nIncrementing addSignal...')
-                      setAddSignal(s => {
-                        const newSignal = s + 1
-                        console.log('AddSignal changed from', s, 'to', newSignal)
-                        return newSignal
-                      })
-                      if (activeModel) setPlacedCounts(prev => ({ ...prev, [activeModel]: (prev[activeModel] || 0) + 1 }))
-                    }}
-                  >
-                    <Flex align="center" gap="2">
-                      <Plus size={16} />
-                      <Text>Add Instance</Text>
-                    </Flex>
-                  </Button>
-                  <Button size="3" variant="outline" style={{ height: 44, marginLeft: 8 }} onClick={() => {
-                    if (!activeModel) return
-                    if ((placedCounts[activeModel] || 0) <= 0) return
-                    setRemoveModelId(activeModel)
-                    setRemoveSignal(s => s + 1)
-                    setPlacedCounts(prev => ({ ...prev, [activeModel]: Math.max(0, (prev[activeModel] || 0) - 1) }))
-                  }}>Remove</Button>
-                  </Flex>
-                </Box>
-              )}
-            </Tabs.Content>
-
-            <Tabs.Content value="2" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <Box p="5" style={{ flex: 1 }}>
-                {/* Download Section */}
-                <Box mb="7">
-                  <Text size="5" weight="bold" mb="2" as="div">
-                    Download
-                  </Text>
-                  <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
-                    Secure a digital version of your design in the form that suits your decision flow the best:
-                  </Text>
-
-                  <Flex direction="column" gap="3">
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <FileText size={16} />
-                        <Text>Generate PDF</Text>
-                      </Flex>
-                    </Button>
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <Image size={16} />
-                        <Text>High-res Image</Text>
-                      </Flex>
-                    </Button>
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <BoxIcon size={16} />
-                        <Text>GLB 3D Model</Text>
-                      </Flex>
-                    </Button>
-                  </Flex>
-                </Box>
-
-                {/* Share Section */}
-                <Box>
-                  <Text size="5" weight="bold" mb="2" as="div">
-                    Share
-                  </Text>
-
-                  <Flex direction="column" gap="3">
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <Mail size={16} />
-                        <Text>Share by Email</Text>
-                      </Flex>
-                    </Button>
-                    <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <QrCode size={16} />
-                        <Text>Generate QR Code</Text>
-                      </Flex>
-                    </Button>
-                  </Flex>
-                </Box>
+                  selectedId={selectedModelId}
+                  onSelect={handleCatalogSelect}
+                  onAddInstance={handleAddInstance}
+                  onRemoveInstance={handleRemoveInstance}
+                />
               </Box>
             </Tabs.Content>
 
             <Tabs.Content value="1" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <Text size="5" weight="bold" mb="4" as="div">
-                  Summary
+                <Text size="5" weight="bold" mb="4" as="div">Summary</Text>
+
+                <Box mb="6">
+                  <Text size="3" weight="medium" mb="3" as="div">Placed Models</Text>
+                  <Flex direction="column" gap="2">
+                    {Object.entries(placedCounts).filter(([, count]) => count > 0).map(([id, count]) => (
+                      <Box key={id} p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
+                        <Flex justify="between" align="center">
+                          <Text size="2">Model {id}</Text>
+                          <Flex gap="2" align="center">
+                            <Text size="2" weight="medium">×{count}</Text>
+                            <IconButton
+                              size="1"
+                              variant="soft"
+                              onClick={() => handleRemoveInstance(parseInt(id))}
+                            >
+                              <Minus size={12} />
+                            </IconButton>
+                            <IconButton
+                              size="1"
+                              variant="soft"
+                              onClick={() => handleAddInstance(parseInt(id))}
+                            >
+                              <Plus size={12} />
+                            </IconButton>
+                          </Flex>
+                        </Flex>
+                      </Box>
+                    ))}
+                    {Object.values(placedCounts).every(c => c === 0) && (
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>No models placed yet</Text>
+                    )}
+                  </Flex>
+                </Box>
+
+                <Box style={{ marginTop: 'auto' }}>
+                  <Button onClick={clearAll} variant="outline" style={{ width: '100%' }}>
+                    <RotateCcw size={14} style={{ marginRight: 8 }} />
+                    Clear All
+                  </Button>
+                </Box>
+              </Box>
+            </Tabs.Content>
+
+            <Tabs.Content value="2" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <Box p="5" style={{ flex: 1 }}>
+                <Text size="5" weight="bold" mb="2" as="div">Download</Text>
+                <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
+                  Export your design in various formats
                 </Text>
 
-                {/* Design Specifications */}
-                <Box mb="6">
-                  <Text size="3" weight="medium" mb="3" as="div">
-                    Design Specifications
-                  </Text>
+                <Flex direction="column" gap="3">
+                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                    <FileText size={16} style={{ marginRight: 8 }} />
+                    Generate PDF
+                  </Button>
+                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                    <Image size={16} style={{ marginRight: 8 }} />
+                    High-res Image
+                  </Button>
+                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                    <BoxIcon size={16} style={{ marginRight: 8 }} />
+                    GLB 3D Model
+                  </Button>
+                </Flex>
 
-                  <Flex direction="column" gap="3">
-                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
-                      <Text size="2" weight="medium" mb="1" as="div">Total Size of Design</Text>
-                      <Text size="3" style={{ color: 'var(--gray-12)' }} as="div">2.8 m³</Text>
-                    </Box>
-
-                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
-                      <Text size="2" weight="medium" mb="1" as="div">Dimensions</Text>
-                      <Flex gap="4">
-                        <Box>
-                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Width</Text>
-                          <Text size="2" weight="medium" as="div">2,664 mm</Text>
-                        </Box>
-                        <Box>
-                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Height</Text>
-                          <Text size="2" weight="medium" as="div">1,350 mm</Text>
-                        </Box>
-                        <Box>
-                          <Text size="1" style={{ color: 'var(--gray-11)' }} as="div">Depth</Text>
-                          <Text size="2" weight="medium" as="div">1,926 mm</Text>
-                        </Box>
-                      </Flex>
-                    </Box>
-
-                    <Box p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
-                      <Text size="2" weight="medium" mb="2" as="div">Modules Used</Text>
-                      <Flex direction="column" gap="2">
-                        {Object.entries(placedCounts).filter(([id, count]) => count > 0).map(([id, count]) => {
-                          // Find product name
-                          const product = ({ 1: 'Model 1', 2: 'Model 2', 3: 'Rhyme Single', 4: 'Rhyme End A', 5: 'Rhyme End B', 6: 'Rhyme Middle', 7: 'Rhyme Low Single', 8: 'Rhyme Low End A', 9: 'Rhyme Low End B', 10: 'Rhyme Low Middle' } as any)[parseInt(id)]
-                          return (<Text key={id} size="2" as="div">• {product} (x{count})</Text>)
-                        })}
-                        {Object.values(placedCounts).every(x => x === 0) && <Text size="2" as="div">No modules placed yet</Text>}
-                      </Flex>
-                    </Box>
-                  </Flex>
-                </Box>
-
-                {/* Footer Actions */}
-                <Box style={{ marginTop: 'auto', borderTop: '1px solid var(--gray-6)', paddingTop: '4' }}>
-                  <Flex gap="3">
-                    <Button size="3" variant="outline" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <RotateCcw size={16} />
-                        <Text>Reset</Text>
-                      </Flex>
-                    </Button>
-                    <Button size="3" variant="outline" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }} onClick={() => {
-                      // clear all placed instances
-                      Object.entries(placedCounts).forEach(([id, count]) => {
-                        for (let i = 0; i < (count || 0); i++) {
-                          setRemoveModelId(Number(id))
-                          setRemoveSignal(s => s + 1)
-                        }
-                      })
-                      setPlacedCounts(prev => {
-                        const cleared: Record<number, number> = {}
-                        Object.keys(prev).forEach(k => cleared[Number(k)] = 0)
-                        return cleared
-                      })
-                    }}>
-                      <Flex align="center" gap="2">
-                        <Text>Clear All</Text>
-                      </Flex>
-                    </Button>
-                    <Button size="3" variant="solid" style={{ flex: 1, height: "44px", justifyContent: "center", borderRadius: "8px" }}>
-                      <Flex align="center" gap="2">
-                        <Settings size={16} />
-                        <Text>Open Configuration</Text>
-                      </Flex>
-                    </Button>
-                  </Flex>
-                </Box>
+                <Text size="5" weight="bold" mt="6" mb="2" as="div">Share</Text>
+                <Flex direction="column" gap="3">
+                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                    <Mail size={16} style={{ marginRight: 8 }} />
+                    Share by Email
+                  </Button>
+                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                    <QrCode size={16} style={{ marginRight: 8 }} />
+                    Generate QR Code
+                  </Button>
+                </Flex>
               </Box>
             </Tabs.Content>
 
             <Tabs.Content value="3" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <Text size="5" weight="bold" mb="4" as="div">
-                  Settings
-                </Text>
+                <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
 
                 <Flex direction="column" gap="4">
                   <Box>
                     <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Snap Items</Text>
+                      <Text size="3" weight="medium">Snap Items</Text>
                       <Switch
                         checked={settings.snapItems}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
                       />
                     </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
-                      Automatically snap items to grid when placing
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                      Automatically snap items together when placing
                     </Text>
                   </Box>
 
                   <Box>
-                    <Text size="3" weight="medium" mb="2" as="div">Placement Mode</Text>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">Choose how new instances should be placed</Text>
-                    <div style={{ marginTop: 8 }}>
-                      <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as 'right' | 'left' | 'alternate')}>
-                        <Select.Trigger style={{ width: '100%', borderRadius: 6 }} />
-                        <Select.Content>
-                          <Select.Item value="right">Right</Select.Item>
-                          <Select.Item value="left">Left</Select.Item>
-                          <Select.Item value="alternate">Alternate</Select.Item>
-                        </Select.Content>
-                      </Select.Root>
-                    </div>
+                    <Text size="3" weight="medium" mb="2">Placement Mode</Text>
+                    <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as any)}>
+                      <Select.Trigger style={{ width: '100%' }} />
+                      <Select.Content>
+                        <Select.Item value="right">Right</Select.Item>
+                        <Select.Item value="left">Left</Select.Item>
+                        <Select.Item value="alternate">Alternate</Select.Item>
+                      </Select.Content>
+                    </Select.Root>
                   </Box>
 
                   <Box>
                     <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Camera Auto Framing</Text>
+                      <Text size="3" weight="medium">Camera Auto Framing</Text>
                       <Switch
                         checked={settings.cameraAutoFraming}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
                       />
                     </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
                       Automatically adjust camera to frame the design
                     </Text>
                   </Box>
 
                   <Box>
                     <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Show Measurements</Text>
-                      <Switch
-                        checked={settings.showMeasurements}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
-                      Display dimensions and measurements on screen
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Show Grid</Text>
+                      <Text size="3" weight="medium">Show Grid</Text>
                       <Switch
                         checked={settings.showGrid}
                         onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
                       />
                     </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
                       Display reference grid in the 3D view
                     </Text>
                   </Box>
 
                   <Box>
                     <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Use Imperial Units</Text>
+                      <Text size="3" weight="medium">Show Measurements</Text>
                       <Switch
-                        checked={settings.useImperialUnits}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
+                        checked={settings.showMeasurements}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
                       />
                     </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
-                      Display measurements in feet and inches
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium" as="div">Lock for Edit - View Only Mode</Text>
-                      <Switch
-                        checked={settings.lockForEdit}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }} as="div">
-                      Prevent modifications and enable view-only mode
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                      Display dimensions on screen
                     </Text>
                   </Box>
                 </Flex>
