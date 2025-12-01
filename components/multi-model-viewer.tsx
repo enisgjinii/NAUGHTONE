@@ -403,15 +403,16 @@ export default function MultiModelViewer({
       // Create preview root
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
 
-      // Calculate placement position
-      const sceneBounds = calculateSceneBounds()
-      if (sceneBounds) {
-        // Place next to existing models
-        previewRoot.position.x = sceneBounds.max.x + (max.x - min.x) / 2 + 0.5
-      } else {
-        // Center at origin
-        previewRoot.position = Vector3.Zero()
-      }
+      // Calculate preview position in circular arrangement
+      const totalModels = placedModelsRef.current.length + 1
+      const radius = Math.max(5, totalModels * 0.8)
+      const angleStep = (2 * Math.PI) / Math.max(totalModels, 8)
+      const currentIndex = placedModelsRef.current.length
+      const angle = currentIndex * angleStep - Math.PI / 2
+      
+      previewRoot.position.x = Math.cos(angle) * radius
+      previewRoot.position.z = Math.sin(angle) * radius
+      previewRoot.rotation.y = angle + Math.PI / 2
 
       // Create bounding box visualization
       const boxWidth = max.x - min.x
@@ -506,13 +507,19 @@ export default function MultiModelViewer({
       const instanceId = `placedModel_${modelId}_${instanceCount}`
       const instanceRoot = new TransformNode(instanceId, scene)
 
-      // Calculate placement position
-      const sceneBounds = calculateSceneBounds()
-      if (sceneBounds) {
-        // Place next to existing models (snapped to right edge)
-        instanceRoot.position.x = sceneBounds.max.x + modelWidth / 2 + 0.1
-        instanceRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
-      }
+      // Calculate placement position in a circular arrangement
+      const totalModels = placedModelsRef.current.length + 1
+      const radius = Math.max(5, totalModels * 0.8) // Dynamic radius based on model count
+      const angleStep = (2 * Math.PI) / Math.max(totalModels, 8) // Divide circle evenly
+      const currentIndex = placedModelsRef.current.length
+      const angle = currentIndex * angleStep - Math.PI / 2 // Start from top
+      
+      // Position on circle
+      instanceRoot.position.x = Math.cos(angle) * radius
+      instanceRoot.position.z = Math.sin(angle) * radius
+      
+      // Rotate model to face center of circle
+      instanceRoot.rotation.y = angle + Math.PI / 2
 
       // Clone meshes
       const clonedMeshes: AbstractMesh[] = []

@@ -6,6 +6,7 @@ import {
   Scene,
   ArcRotateCamera,
   HemisphericLight,
+  DirectionalLight,
   PointerEventTypes,
   Vector3,
   SceneLoader,
@@ -13,7 +14,14 @@ import {
   MeshBuilder,
   Color3,
   Plane,
-  TransformNode
+  TransformNode,
+  CubeTexture,
+  PBRMaterial,
+  Texture,
+  GlowLayer,
+  DefaultRenderingPipeline,
+  ImageProcessingConfiguration,
+  ShadowGenerator
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box } from '@radix-ui/themes';
@@ -97,9 +105,69 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         try { onCameraReady(camera) } catch (e) { /* ignore */ }
       }
 
-      // Light
-      const light = new HemisphericLight('light', new Vector3(0, 1, 0), scene)
-      light.intensity = 0.7
+      // === ENHANCED PBR LIGHTING SETUP ===
+      
+      // 1. Ambient/Fill light (softer)
+      const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
+      hemiLight.intensity = 0.3
+      hemiLight.groundColor = new Color3(0.2, 0.2, 0.25) // Subtle cool bounce from ground
+      
+      // 2. Main directional light (key light) with shadows
+      const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
+      dirLight.position = new Vector3(10, 20, 10)
+      dirLight.intensity = 1.2
+      dirLight.shadowEnabled = true
+      
+      // 3. Shadow generator for realistic shadows
+      const shadowGenerator = new ShadowGenerator(1024, dirLight)
+      shadowGenerator.useBlurExponentialShadowMap = true
+      shadowGenerator.blurKernel = 32
+      shadowGenerator.darkness = 0.4
+      
+      // 4. Environment texture for realistic reflections (using Babylon's built-in)
+      const envTexture = CubeTexture.CreateFromPrefilteredData(
+        'https://assets.babylonjs.com/environments/environmentSpecular.env',
+        scene
+      )
+      scene.environmentTexture = envTexture
+      scene.environmentIntensity = 0.8
+      
+      // 5. Image processing for tone mapping and better color
+      scene.imageProcessingConfiguration.toneMappingEnabled = true
+      scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES
+      scene.imageProcessingConfiguration.exposure = 1.1
+      scene.imageProcessingConfiguration.contrast = 1.1
+      
+      // 6. Default rendering pipeline for post-processing effects
+      if (!isThumbnail) {
+        const pipeline = new DefaultRenderingPipeline('defaultPipeline', true, scene, [camera])
+        pipeline.bloomEnabled = true
+        pipeline.bloomThreshold = 0.8
+        pipeline.bloomWeight = 0.3
+        pipeline.bloomKernel = 64
+        pipeline.bloomScale = 0.5
+        
+        // Anti-aliasing
+        pipeline.fxaaEnabled = true
+        pipeline.samples = 4
+        
+        // Subtle vignette for depth
+        pipeline.imageProcessingEnabled = true
+        pipeline.imageProcessing.vignetteEnabled = true
+        pipeline.imageProcessing.vignetteWeight = 1.5
+        pipeline.imageProcessing.vignetteCameraFov = 0.5
+        
+        // Sharpen for crisp details
+        pipeline.sharpenEnabled = true
+        pipeline.sharpen.edgeAmount = 0.2
+      }
+      
+      // 7. Glow layer for subtle material highlights
+      const glowLayer = new GlowLayer('glow', scene, {
+        mainTextureFixedSize: 512,
+        blurKernelSize: 32
+      })
+      glowLayer.intensity = 0.3
 
       try {
         const modelPathUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
@@ -118,6 +186,45 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
         await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
         setIsLoading(false)
+        
+        // === ENHANCE MATERIALS FOR PBR ===
+        scene.meshes.forEach(mesh => {
+          // Add mesh to shadow generator
+          if (mesh.getClassName() !== 'LinesMesh') {
+            shadowGenerator.addShadowCaster(mesh)
+            mesh.receiveShadows = true
+          }
+          
+          // Upgrade standard materials to PBR if needed
+          if (mesh.material && mesh.material.getClassName() === 'StandardMaterial') {
+            const stdMat = mesh.material as any
+            const pbrMat = new PBRMaterial(`${mesh.material.name}_pbr`, scene)
+            
+            // Transfer properties
+            if (stdMat.diffuseColor) pbrMat.albedoColor = stdMat.diffuseColor
+            if (stdMat.diffuseTexture) pbrMat.albedoTexture = stdMat.diffuseTexture
+            if (stdMat.bumpTexture) pbrMat.bumpTexture = stdMat.bumpTexture
+            
+            // PBR defaults for furniture (slightly rough, non-metallic)
+            pbrMat.metallic = 0.0
+            pbrMat.roughness = 0.5
+            pbrMat.environmentIntensity = 1.0
+            
+            // Enable micro-surface for better light interaction
+            pbrMat.useRadianceOcclusion = true
+            pbrMat.useHorizonOcclusion = true
+            
+            mesh.material = pbrMat
+          }
+          
+          // If already PBR, ensure environment is used
+          if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
+            const pbrMat = mesh.material as PBRMaterial
+            pbrMat.environmentIntensity = 1.0
+            pbrMat.useRadianceOcclusion = true
+            pbrMat.useHorizonOcclusion = true
+          }
+        })
 
         // collect meshes (exclude cameras/lights)
         const meshes = scene.meshes.filter(m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
