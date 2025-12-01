@@ -604,11 +604,20 @@ export default function Page() {
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
-    const meshes = result.meshes.filter(m => m.name !== '__root__')
+    const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
+
+    console.log(`Loaded model ${modelId}:`, {
+      totalMeshes: result.meshes.length,
+      filteredMeshes: meshes.length,
+      meshNames: meshes.map(m => m.name)
+    })
 
     if (meshes.length === 0) {
       throw new Error(`No meshes found in model: ${modelPath}`)
     }
+
+    // Force compute world matrices before getting bounds
+    meshes.forEach(m => m.computeWorldMatrix(true))
 
     // Calculate bounds
     let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -785,19 +794,29 @@ export default function Page() {
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
+      console.log(`Cloning ${templateMeshes.length} meshes for model ${modelId}`)
+      
       templateMeshes.forEach((templateMesh, idx) => {
-        const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
-        if (clone) {
-          // Keep original position relative to parent
-          clone.position = templateMesh.position.clone()
-          clone.rotation = templateMesh.rotation.clone()
-          clone.scaling = templateMesh.scaling.clone()
-          clone.isVisible = true
-          clone.isPickable = !settings.snapItems
-          ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
-          clonedMeshes.push(clone)
+        try {
+          const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+          if (clone) {
+            // Keep original position relative to parent
+            clone.position = templateMesh.position.clone()
+            clone.rotation = templateMesh.rotation.clone()
+            clone.scaling = templateMesh.scaling.clone()
+            clone.isVisible = true
+            clone.isPickable = !settings.snapItems
+            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            clonedMeshes.push(clone)
+          } else {
+            console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
+          }
+        } catch (err) {
+          console.error(`Error cloning mesh ${idx}:`, err)
         }
       })
+      
+      console.log(`Successfully cloned ${clonedMeshes.length} meshes`)
 
       // Check if we have any cloned meshes
       if (clonedMeshes.length === 0) {
@@ -1090,35 +1109,24 @@ export default function Page() {
             </Box>
           )}
 
-          {/* Bottom action bar - only show Clear All when models are placed */}
-          {placedModelsRef.current.length > 0 && (
+          {/* Drag hint - show when snap is disabled */}
+          {!settings.snapItems && placedModelsRef.current.length > 0 && (
             <Box
               position="absolute"
               style={{
                 bottom: 16,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                display: 'flex',
-                gap: 8,
-                backgroundColor: 'white',
+                backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                color: 'white',
                 padding: '8px 16px',
                 borderRadius: 8,
-                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
                 zIndex: 10
               }}
             >
-              <Button
-                onClick={clearAll}
-                variant="outline"
-                color="red"
-              >
-                Clear All
-              </Button>
-              {!settings.snapItems && (
-                <Text size="1" style={{ color: '#666', alignSelf: 'center' }}>
-                  Drag models to reposition
-                </Text>
-              )}
+              <Text size="1">
+                💡 Drag models to reposition
+              </Text>
             </Box>
           )}
         </Box>
