@@ -606,6 +606,10 @@ export default function Page() {
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
     const meshes = result.meshes.filter(m => m.name !== '__root__')
 
+    if (meshes.length === 0) {
+      throw new Error(`No meshes found in model: ${modelPath}`)
+    }
+
     // Calculate bounds
     let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
     let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -795,6 +799,12 @@ export default function Page() {
         }
       })
 
+      // Check if we have any cloned meshes
+      if (clonedMeshes.length === 0) {
+        console.error('No meshes were cloned for model', modelId)
+        return
+      }
+
       // Force compute world matrix
       instanceRoot.computeWorldMatrix(true)
       clonedMeshes.forEach(m => m.computeWorldMatrix(true))
@@ -867,6 +877,11 @@ export default function Page() {
       // Recompute bounds after positioning
       instanceRoot.computeWorldMatrix(true)
       clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+      if (clonedMeshes.length === 0) {
+        console.error('No meshes available after positioning')
+        return
+      }
 
       let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
       let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()

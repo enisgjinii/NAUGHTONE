@@ -381,19 +381,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       try {
         await new Promise(res => setTimeout(res, 0))
         const scene = await createScene()
-        if (scene) {
-          const renderFunction = () => {
-            if (sceneRef.current) sceneRef.current.render()
-          }
-          if (typeof renderFunction === 'function') {
-            try {
-              engine.runRenderLoop(renderFunction)
-            } catch (e) {
-              console.error('Failed to start render loop', e)
+        if (scene && engineRef.current) {
+          engineRef.current.runRenderLoop(() => {
+            if (sceneRef.current) {
+              sceneRef.current.render()
             }
-          } else {
-            console.error('Render function is not a function', renderFunction)
-          }
+          })
         }
       } catch (e) {
         console.error('Error initializing scene', e)
