@@ -167,8 +167,11 @@ body {
 
 .right-panel-tabs {
   flex: 1;
-  overflow-y: auto;
+  overflow: hidden;
   -webkit-overflow-scrolling: touch;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Tablet styles (768px+) */
@@ -365,6 +368,16 @@ body {
 .right-panel-tabs {
   scroll-behavior: smooth;
   overscroll-behavior: contain;
+}
+
+/* Ensure tab content fills and scrolls properly */
+.right-panel-tabs > div[data-state="active"] {
+  flex: 1;
+  min-height: 0;
+  display: flex !important;
+  flex-direction: column;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Prevent text selection during drag */

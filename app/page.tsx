@@ -1111,20 +1111,18 @@ export default function Page() {
           </Tabs.List>
 
           <Box className="right-panel-tabs">
-            <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <Box style={{ flex: 1, overflow: 'hidden' }}>
-                <ProductCatalog
-                  counts={placedCounts}
-                  selectedId={selectedModelId}
-                  onSelect={handleCatalogSelect}
-                  onAddInstance={handleAddInstance}
-                  onRemoveInstance={handleRemoveInstance}
-                />
-              </Box>
+            <Tabs.Content value="0">
+              <ProductCatalog
+                counts={placedCounts}
+                selectedId={selectedModelId}
+                onSelect={handleCatalogSelect}
+                onAddInstance={handleAddInstance}
+                onRemoveInstance={handleRemoveInstance}
+              />
             </Tabs.Content>
 
-            <Tabs.Content value="1" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <Tabs.Content value="1">
+              <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                 <Text size="5" weight="bold" mb="4" as="div">Summary</Text>
 
                 <Box mb="6">
@@ -1169,8 +1167,8 @@ export default function Page() {
               </Box>
             </Tabs.Content>
 
-            <Tabs.Content value="2" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <Box p="5" style={{ flex: 1 }}>
+            <Tabs.Content value="2">
+              <Box p="5" style={{ height: '100%' }}>
                 <Text size="5" weight="bold" mb="2" as="div">Download</Text>
                 <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
                   Export your design in various formats
@@ -1205,8 +1203,8 @@ export default function Page() {
               </Box>
             </Tabs.Content>
 
-            <Tabs.Content value="3" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <Box p="5" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <Tabs.Content value="3">
+              <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                 <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
 
                 <Flex direction="column" gap="4">

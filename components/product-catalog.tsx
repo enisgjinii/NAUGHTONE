@@ -110,7 +110,8 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
         flex: 1,
         display: "flex",
         flexDirection: "column",
-        overflow: "visible",
+        minHeight: 0,
+        height: "100%",
       }}
     >
       {/* Filter Section */}
@@ -148,7 +149,8 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px'
+          padding: '12px',
+          minHeight: 0
         }}
       >
         {loading ? (
