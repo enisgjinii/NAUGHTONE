@@ -4,6 +4,9 @@ import { useState, useRef, useEffect, useCallback } from "react"
 import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane } from "@babylonjs/core"
 import '@babylonjs/loaders'
 import ProductCatalog from "@/components/product-catalog"
+import EmailDialog from "@/components/email-dialog"
+import QRDialog from "@/components/qr-dialog"
+import ToastNotification from "@/components/toast-notification"
 import {
   Box,
   Text,
@@ -17,6 +20,7 @@ import {
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus } from 'lucide-react'
 import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react'
+import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 
 interface PlacedModel {
   id: string
@@ -1026,9 +1030,143 @@ export default function Page() {
   }
 
   const [panelExpanded, setPanelExpanded] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [toast, setToast] = useState<{ open: boolean; title: string; description?: string; type?: 'success' | 'error' | 'info' }>({
+    open: false,
+    title: ''
+  })
+
+  // Export handlers
+  const handleGeneratePDF = async () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    setIsExporting(true)
+    try {
+      const modelsSummary = Object.entries(placedCounts)
+        .filter(([, count]) => count > 0)
+        .map(([id, count]) => ({ modelId: parseInt(id), count }))
+
+      const pdfBlob = await generatePDF(scene, modelsSummary)
+      downloadBlob(pdfBlob, `design-${Date.now()}.pdf`)
+      setToast({ open: true, title: 'PDF Generated!', description: 'Your design has been downloaded.', type: 'success' })
+    } catch (error) {
+      console.error('Error generating PDF:', error)
+      setToast({ open: true, title: 'Export Failed', description: 'Failed to generate PDF. Please try again.', type: 'error' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleExportImage = async () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    setIsExporting(true)
+    try {
+      const imageBlob = await generateHighResImage(scene, 3840, 2160)
+      downloadBlob(imageBlob, `design-${Date.now()}.png`)
+      setToast({ open: true, title: 'Image Exported!', description: 'High-resolution image downloaded.', type: 'success' })
+    } catch (error) {
+      console.error('Error exporting image:', error)
+      setToast({ open: true, title: 'Export Failed', description: 'Failed to export image. Please try again.', type: 'error' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleExportGLB = async () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    if (placedModelsRef.current.length === 0) {
+      setToast({ open: true, title: 'No Models', description: 'Please add some models before exporting.', type: 'info' })
+      return
+    }
+
+    setIsExporting(true)
+    try {
+      const glbBlob = await exportGLB(scene)
+      downloadBlob(glbBlob, `design-${Date.now()}.glb`)
+      setToast({ open: true, title: '3D Model Exported!', description: 'GLB file downloaded successfully.', type: 'success' })
+    } catch (error) {
+      console.error('Error exporting GLB:', error)
+      setToast({ open: true, title: 'Export Failed', description: 'Failed to export 3D model. Please try again.', type: 'error' })
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleSendEmail = async (email: string, message: string) => {
+    const scene = sceneRef.current
+    if (!scene) throw new Error('Scene not ready')
+
+    try {
+      // Generate PDF and image
+      const modelsSummary = Object.entries(placedCounts)
+        .filter(([, count]) => count > 0)
+        .map(([id, count]) => ({ modelId: parseInt(id), count }))
+
+      const pdfBlob = await generatePDF(scene, modelsSummary)
+      const imageBlob = await generateHighResImage(scene, 1920, 1080)
+
+      // Convert blobs to base64
+      const pdfBase64 = await blobToBase64(pdfBlob)
+      const imageBase64 = await blobToBase64(imageBlob)
+
+      // Send email
+      const response = await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: email,
+          subject: '3D Design - Shared with you',
+          message: message || 'Please find your 3D design attached.',
+          attachments: [
+            {
+              filename: `design-${Date.now()}.pdf`,
+              content: pdfBase64.split(',')[1],
+            },
+            {
+              filename: `design-${Date.now()}.png`,
+              content: imageBase64.split(',')[1],
+            },
+          ],
+        }),
+      })
+
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.details || 'Failed to send email')
+      }
+
+      setToast({ open: true, title: 'Email Sent!', description: 'Your design has been shared successfully.', type: 'success' })
+    } catch (error) {
+      console.error('Error sending email:', error)
+      setToast({ open: true, title: 'Send Failed', description: error instanceof Error ? error.message : 'Failed to send email', type: 'error' })
+      throw error
+    }
+  }
+
+  const blobToBase64 = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(reader.result as string)
+      reader.onerror = reject
+      reader.readAsDataURL(blob)
+    })
+  }
 
   return (
-    <Box className="app-container">
+    <>
+      <ToastNotification
+        open={toast.open}
+        onOpenChange={(open) => setToast({ ...toast, open })}
+        title={toast.title}
+        description={toast.description}
+        type={toast.type}
+      />
+      <Box className="app-container">
 
       {/* Left Sidebar - Action Buttons */}
       <Box className="left-sidebar">
@@ -1175,30 +1313,45 @@ export default function Page() {
                 </Text>
 
                 <Flex direction="column" gap="3">
-                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                  <Button 
+                    size="3" 
+                    variant="outline" 
+                    style={{ height: "44px", justifyContent: "flex-start" }}
+                    onClick={handleGeneratePDF}
+                    disabled={isExporting || placedModelsRef.current.length === 0}
+                  >
                     <FileText size={16} style={{ marginRight: 8 }} />
-                    Generate PDF
+                    {isExporting ? 'Generating...' : 'Generate PDF'}
                   </Button>
-                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                  <Button 
+                    size="3" 
+                    variant="outline" 
+                    style={{ height: "44px", justifyContent: "flex-start" }}
+                    onClick={handleExportImage}
+                    disabled={isExporting || placedModelsRef.current.length === 0}
+                  >
                     <Image size={16} style={{ marginRight: 8 }} />
-                    High-res Image
+                    {isExporting ? 'Exporting...' : 'High-res Image'}
                   </Button>
-                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
+                  <Button 
+                    size="3" 
+                    variant="outline" 
+                    style={{ height: "44px", justifyContent: "flex-start" }}
+                    onClick={handleExportGLB}
+                    disabled={isExporting || placedModelsRef.current.length === 0}
+                  >
                     <BoxIcon size={16} style={{ marginRight: 8 }} />
-                    GLB 3D Model
+                    {isExporting ? 'Exporting...' : 'GLB 3D Model'}
                   </Button>
                 </Flex>
 
                 <Text size="5" weight="bold" mt="6" mb="2" as="div">Share</Text>
+                <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
+                  Share your design with others
+                </Text>
                 <Flex direction="column" gap="3">
-                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
-                    <Mail size={16} style={{ marginRight: 8 }} />
-                    Share by Email
-                  </Button>
-                  <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start" }}>
-                    <QrCode size={16} style={{ marginRight: 8 }} />
-                    Generate QR Code
-                  </Button>
+                  <EmailDialog onSend={handleSendEmail} />
+                  <QRDialog />
                 </Flex>
               </Box>
             </Tabs.Content>
@@ -1291,5 +1444,6 @@ export default function Page() {
         </Tabs.Root>
       </Box>
     </Box>
+    </>
   )
 }
