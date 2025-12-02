@@ -1025,22 +1025,13 @@ export default function Page() {
     removeModel(modelId)
   }
 
+  const [panelExpanded, setPanelExpanded] = useState(false)
+
   return (
-    <Box style={{ display: "flex", height: "100vh", overflow: "hidden", position: 'relative' }}>
+    <Box className="app-container">
 
       {/* Left Sidebar - Action Buttons */}
-      <Box
-        style={{
-          position: "fixed",
-          left: 16,
-          top: "50%",
-          transform: "translateY(-50%)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          zIndex: 10,
-        }}
-      >
+      <Box className="left-sidebar">
         {[
           { label: "Undo", icon: <RotateCcw size={16} /> },
           { label: "Grid", icon: <Grid size={16} />, action: () => setSettings(s => ({ ...s, showGrid: !s.showGrid })) },
@@ -1051,12 +1042,10 @@ export default function Page() {
           <IconButton
             key={index}
             onClick={item.action}
+            className="action-btn"
             style={{
-              width: 40,
-              height: 40,
               backgroundColor: item.label === "Grid" && settings.showGrid ? "#4c8bf5" : "black",
               color: "white",
-              borderRadius: "8px",
               border: "1px solid white",
             }}
             variant="solid"
@@ -1067,63 +1056,29 @@ export default function Page() {
       </Box>
 
       {/* Main Content Area */}
-      <Box style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <Box
-          style={{
-            flex: 1,
-            backgroundColor: "white",
-            position: "relative",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            border: "1px solid #e0e0e0",
-          }}
-        >
+      <Box className="main-canvas-area">
+        <Box className="canvas-container">
           <canvas
             ref={canvasRef}
             style={{
               width: '100%',
               height: '100%',
               display: 'block',
-              outline: 'none'
+              outline: 'none',
+              touchAction: 'none'
             }}
             onContextMenu={(e) => e.preventDefault()}
           />
 
           {isLoading && (
-            <Box
-              position="absolute"
-              style={{
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: 'rgba(255,255,255,0.7)',
-                zIndex: 5
-              }}
-            >
+            <Box className="loading-overlay">
               <Text>Loading...</Text>
             </Box>
           )}
 
           {/* Drag hint - show when snap is disabled */}
           {!settings.snapItems && placedModelsRef.current.length > 0 && (
-            <Box
-              position="absolute"
-              style={{
-                bottom: 16,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                backgroundColor: 'rgba(0, 0, 0, 0.7)',
-                color: 'white',
-                padding: '8px 16px',
-                borderRadius: 8,
-                zIndex: 10
-              }}
-            >
+            <Box className="drag-hint">
               <Text size="1">
                 💡 Drag models to reposition
               </Text>
@@ -1134,34 +1089,28 @@ export default function Page() {
 
       {/* Right Panel */}
       <Box
-        style={{
-          position: "fixed",
-          right: 16,
-          top: 16,
-          width: "360px",
-          height: "auto",
-          maxHeight: "calc(100vh - 32px)",
-          backgroundColor: "white",
-          border: "1px solid var(--gray-6)",
-          borderRadius: "12px",
-          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
-          zIndex: 5,
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column"
-        }}
+        className={`right-panel ${panelExpanded ? 'expanded' : ''}`}
+        onClick={() => !panelExpanded && setPanelExpanded(true)}
       >
+        {/* Mobile drag handle */}
+        <Box 
+          className="right-panel-handle"
+          onClick={(e) => {
+            e.stopPropagation()
+            setPanelExpanded(!panelExpanded)
+          }}
+        />
         <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
           <Tabs.List style={{ width: '100%', display: 'flex' }}>
-            <Tabs.Trigger value="0" style={{ flex: 1, height: '44px' }}>DESIGN</Tabs.Trigger>
-            <Tabs.Trigger value="1" style={{ flex: 1, height: '44px' }}>SUMMARY</Tabs.Trigger>
-            <Tabs.Trigger value="2" style={{ flex: 1, height: '44px' }}>NEXT STEP</Tabs.Trigger>
-            <Tabs.Trigger value="3" style={{ flex: 1, height: '44px', justifyContent: 'center' }}>
+            <Tabs.Trigger value="0" className="tab-trigger">DESIGN</Tabs.Trigger>
+            <Tabs.Trigger value="1" className="tab-trigger">SUMMARY</Tabs.Trigger>
+            <Tabs.Trigger value="2" className="tab-trigger">NEXT</Tabs.Trigger>
+            <Tabs.Trigger value="3" className="tab-trigger" style={{ justifyContent: 'center' }}>
               <Settings size={16} />
             </Tabs.Trigger>
           </Tabs.List>
 
-          <Box style={{ flex: 1, overflowY: 'auto', maxHeight: 'calc(100vh - 44px - 32px)' }}>
+          <Box className="right-panel-tabs">
             <Tabs.Content value="0" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <Box style={{ flex: 1, overflow: 'hidden' }}>
                 <ProductCatalog

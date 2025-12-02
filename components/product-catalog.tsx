@@ -130,7 +130,15 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search models..."
-            style={{ width: '100%', borderRadius: 4, border: '1px solid #d0d0d0', padding: '8px 10px', fontSize: 14 }}
+            style={{ 
+              width: '100%', 
+              borderRadius: 4, 
+              border: '1px solid #d0d0d0', 
+              padding: '10px 12px', 
+              fontSize: 16, /* Prevents iOS zoom on focus */
+              WebkitAppearance: 'none',
+              appearance: 'none'
+            }}
           />
         </Flex>
       </Box>
@@ -148,16 +156,11 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
             <Text>Loading models...</Text>
           </Box>
         ) : (
-          <Grid
-            columns="2"
-            gap="3"
-            style={{
-              gridTemplateColumns: 'repeat(2, 1fr)',
-            }}
-          >
+          <Box className="product-grid">
             {filteredProducts.map((product) => (
               <Card
                 key={product.id}
+                className="product-card"
                 style={{
                   cursor: "pointer",
                   display: 'flex',
@@ -169,14 +172,14 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   borderRadius: '4px',
                   padding: 0,
                   backgroundColor: 'white',
-                  transition: 'box-shadow 0.2s ease',
+                  transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
                   ...(selectedId === product.id ? { boxShadow: '0 8px 16px rgba(0,0,0,0.12)', borderColor: '#4c8bf5' } : {})
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.boxShadow = 'none';
+                  e.currentTarget.style.boxShadow = selectedId === product.id ? '0 8px 16px rgba(0,0,0,0.12)' : 'none';
                 }}
                 onClick={() => {
                   console.log('Product clicked:', product.id, product.name);
@@ -185,28 +188,57 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   }
                 }}
               >
-                <Box style={{ width: '100%', minHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Box style={{ width: '100%', minHeight: '80px', maxHeight: '100px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <ProductThumbnail productId={product.id} />
                 </Box>
                 <Box p="2" style={{ borderTop: '1px solid #d0d0d0' }}>
-                  <Text size="1" weight="medium" mb="1" as="div">{product.name}</Text>
-                  <Flex gap="3" align="center" style={{ marginTop: 8, justifyContent: 'space-between' }}>
-                    <div style={{ color: '#666', fontSize: 13 }}>Count: {counts?.[product.id] ?? 0}</div>
-                    <Flex gap="2">
+                  <Text size="1" weight="medium" mb="1" as="div" style={{ 
+                    overflow: 'hidden', 
+                    textOverflow: 'ellipsis', 
+                    whiteSpace: 'nowrap',
+                    fontSize: '11px'
+                  }}>{product.name}</Text>
+                  <Flex gap="2" align="center" style={{ marginTop: 6, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <div style={{ color: '#666', fontSize: 11 }}>×{counts?.[product.id] ?? 0}</div>
+                    <Flex gap="1">
                       <button
                         onClick={(e) => { e.stopPropagation(); onRemoveInstance?.(product.id) }}
-                        style={{ border: '1px solid #d0d0d0', background: 'white', borderRadius: 6, height: 32, width: 32, cursor: 'pointer' }}
+                        style={{ 
+                          border: '1px solid #d0d0d0', 
+                          background: 'white', 
+                          borderRadius: 4, 
+                          height: 28, 
+                          width: 28, 
+                          minWidth: 28,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 14
+                        }}
                       >-</button>
                       <button
                         onClick={(e) => { e.stopPropagation(); onAddInstance?.(product.id) }}
-                        style={{ border: '1px solid #d0d0d0', background: 'white', borderRadius: 6, height: 32, width: 32, cursor: 'pointer' }}
+                        style={{ 
+                          border: '1px solid #d0d0d0', 
+                          background: 'white', 
+                          borderRadius: 4, 
+                          height: 28, 
+                          width: 28, 
+                          minWidth: 28,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 14
+                        }}
                       >+</button>
                     </Flex>
                   </Flex>
                 </Box>
               </Card>
             ))}
-          </Grid>
+          </Box>
         )}
       </Box>
     </Box>
