@@ -655,7 +655,7 @@ export default function Page() {
     // Helper to create text label
     const createLabel = (text: string, position: Vector3, opts?: { flat?: boolean }) => {
       const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.6, height: 0.5 }, scene)
+      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.0, height: 0.3 }, scene)
       labelPlane.position = position
 
       // Optionally render flat on the ground (no billboard) or billboard to face camera
@@ -691,8 +691,8 @@ export default function Page() {
       // Create a small semi-transparent background behind the label so lines don't cut through it.
       // Use smaller sizes so the bg doesn't block too much of the scene.
       // Background sized to match the smaller label plane
-      const bgWidth = opts?.flat ? 1.4 : 1.2
-      const bgHeight = opts?.flat ? 0.45 : 0.4
+      const bgWidth = opts?.flat ? 0.9 : 0.8
+      const bgHeight = opts?.flat ? 0.28 : 0.25
       const bgPlane = MeshBuilder.CreatePlane(`label_bg_${uid}`, { width: bgWidth, height: bgHeight }, scene)
       // Position background slightly behind the label relative to camera to avoid z-fighting.
       const camForBg = scene.activeCamera
@@ -736,6 +736,7 @@ export default function Page() {
       
       // If flat, keep the label and its background rotated to face the camera around Y
       if (opts?.flat) {
+        const rotationOffset = 0
         const observer = scene.onBeforeRenderObservable.add(() => {
           // Clean up observer if the plane was disposed
           if (labelPlane.isDisposed()) {
@@ -747,7 +748,7 @@ export default function Page() {
           const dx = cam.position.x - labelPlane.position.x
           const dz = cam.position.z - labelPlane.position.z
           // Compute angle so the front of the plane faces the camera
-          const angleY = Math.atan2(dx, dz)
+          const angleY = Math.atan2(dx, dz) + rotationOffset
           labelPlane.rotation.y = angleY
           // Keep background aligned with the label
           if (!bgPlane.isDisposed()) bgPlane.rotation.y = angleY
@@ -757,7 +758,7 @@ export default function Page() {
         if (camInit) {
           const dx = camInit.position.x - labelPlane.position.x
           const dz = camInit.position.z - labelPlane.position.z
-          labelPlane.rotation.y = Math.atan2(dx, dz)
+          labelPlane.rotation.y = Math.atan2(dx, dz) + rotationOffset
           if (!bgPlane.isDisposed()) bgPlane.rotation.y = labelPlane.rotation.y
         }
       }
