@@ -655,18 +655,19 @@ export default function Page() {
     // Helper to create text label
     const createLabel = (text: string, position: Vector3, opts?: { flat?: boolean }) => {
       const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 3, height: 1 }, scene)
+      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.6, height: 0.5 }, scene)
       labelPlane.position = position
 
       // Optionally render flat on the ground (no billboard) or billboard to face camera
       if (opts?.flat) {
+        // Flat: lie on the ground but rotate around Y each frame to face the camera
         labelPlane.billboardMode = 0
-        // rotate to lie flat on ground
         labelPlane.rotation.x = Math.PI / 2
         // small lift to avoid z-fighting with ground
         labelPlane.position.y = Math.max(position.y, min.y + 0.01)
       } else {
-        labelPlane.billboardMode = 7 // BillboardMode.ALL
+        // Upright billboard that only rotates around Y so text stays readable (no upside-down flipping)
+        labelPlane.billboardMode = 2 // BillboardMode.Y
       }
 
       // Ensure labels render on top of geometry so they don't get occluded
@@ -674,27 +675,93 @@ export default function Page() {
       labelPlane.isPickable = false
       labelPlane.parent = totalRoot
 
+      // Use a smaller dynamic texture (still high enough res for crisp text)
       const texture = new DynamicTexture(`label_tex_${uid}`, { width: 512, height: 128 }, scene)
       texture.hasAlpha = true
       const ctx = texture.getContext()
       ctx.clearRect(0, 0, 512, 128)
-      ctx.font = 'bold 40px Arial'
+      // Use the project's UI font (Montserrat) and smaller size for compact labels
+      ctx.font = '600 26px "Montserrat", sans-serif'
       ctx.fillStyle = '#000000'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(text, 256, 64)
       texture.update()
 
+      // Create a small semi-transparent background behind the label so lines don't cut through it.
+      // Use smaller sizes so the bg doesn't block too much of the scene.
+      // Background sized to match the smaller label plane
+      const bgWidth = opts?.flat ? 1.4 : 1.2
+      const bgHeight = opts?.flat ? 0.45 : 0.4
+      const bgPlane = MeshBuilder.CreatePlane(`label_bg_${uid}`, { width: bgWidth, height: bgHeight }, scene)
+      // Position background slightly behind the label relative to camera to avoid z-fighting.
+      const camForBg = scene.activeCamera
+      if (opts?.flat) {
+        // Flat background lies on ground and follows label rotation on Y
+        bgPlane.rotation.x = Math.PI / 2
+        bgPlane.position = labelPlane.position.clone()
+        bgPlane.position.y = Math.max(labelPlane.position.y, min.y + 0.005)
+      } else {
+        // For billboarded labels, offset background slightly along camera direction
+        if (camForBg) {
+          const dir = labelPlane.position.subtract(camForBg.position).normalize()
+          bgPlane.position = labelPlane.position.add(dir.scale(-0.02))
+        } else {
+          bgPlane.position = labelPlane.position.add(new Vector3(0, 0, -0.02))
+        }
+      }
+      bgPlane.isPickable = false
+      // Draw background in earlier rendering group so label (group 2) sits above it
+      bgPlane.renderingGroupId = 1
+      bgPlane.parent = totalRoot
+
+      const bgMat = new StandardMaterial(`label_bg_mat_${uid}`, scene)
+      bgMat.diffuseColor = new Color3(1, 1, 1)
+      bgMat.emissiveColor = new Color3(1, 1, 1)
+      bgMat.alpha = 0.95
+      bgMat.disableLighting = true
+      bgMat.backFaceCulling = false
+      bgPlane.material = bgMat
+
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-      mat.opacityTexture = texture
-      mat.emissiveColor = new Color3(0.1, 0.1, 0.1) // Slight emission to be visible
+      // Use the alpha channel of the diffuse texture for transparency
+      ;(mat as any).useAlphaFromDiffuseTexture = true
+      mat.emissiveColor = new Color3(0.0, 0.0, 0.0)
       mat.disableLighting = true
+      mat.backFaceCulling = false
       // Draw labels on top of the scene by disabling depth write
-      // so they aren't cut off by geometry outlines
       ;(mat as any).disableDepthWrite = true
       labelPlane.material = mat
       
+      // If flat, keep the label and its background rotated to face the camera around Y
+      if (opts?.flat) {
+        const observer = scene.onBeforeRenderObservable.add(() => {
+          // Clean up observer if the plane was disposed
+          if (labelPlane.isDisposed()) {
+            scene.onBeforeRenderObservable.remove(observer)
+            return
+          }
+          const cam = scene.activeCamera
+          if (!cam) return
+          const dx = cam.position.x - labelPlane.position.x
+          const dz = cam.position.z - labelPlane.position.z
+          // Compute angle so the front of the plane faces the camera
+          const angleY = Math.atan2(dx, dz)
+          labelPlane.rotation.y = angleY
+          // Keep background aligned with the label
+          if (!bgPlane.isDisposed()) bgPlane.rotation.y = angleY
+        })
+        // Initialize orientation immediately
+        const camInit = scene.activeCamera
+        if (camInit) {
+          const dx = camInit.position.x - labelPlane.position.x
+          const dz = camInit.position.z - labelPlane.position.z
+          labelPlane.rotation.y = Math.atan2(dx, dz)
+          if (!bgPlane.isDisposed()) bgPlane.rotation.y = labelPlane.rotation.y
+        }
+      }
+
       return labelPlane
     }
 
@@ -705,11 +772,9 @@ export default function Page() {
     const centerZ = (min.z + max.z) / 2
     const camera = scene.activeCamera
     if (camera) {
-      // Choose the Z side (min or max) that is closest to the camera so the width
-      // line appears on the camera-facing side regardless of camera orientation.
-      const dMin = Math.abs(camera.position.z - min.z)
-      const dMax = Math.abs(camera.position.z - max.z)
-      widthZ = dMin <= dMax ? min.z - offset : max.z + offset
+      // Use camera relative position to the center (consistent with height logic)
+      // so the width line appears on the camera-facing Z side.
+      widthZ = camera.position.z <= centerZ ? min.z - offset : max.z + offset
     } else {
       // Fallback to previous behavior — front-facing
       widthZ = min.z - offset
@@ -805,7 +870,9 @@ export default function Page() {
     let depthX: number
     const depthY = min.y
     if (cam) {
-      depthX = cam.position.x <= centerX ? max.x + offset : min.x - offset
+      // Mirror the same center-based logic used for height: choose the X side
+      // relative to the center so the depth line sits on the camera-facing side.
+      depthX = cam.position.x <= centerX ? min.x - offset : max.x + offset
     } else {
       depthX = max.x + offset
     }
