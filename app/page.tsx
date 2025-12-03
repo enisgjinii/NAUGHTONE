@@ -52,6 +52,9 @@ export default function Page() {
   const snapGuidesRef = useRef<AbstractMesh[]>([])
   const dragTargetRef = useRef<Vector3 | null>(null)
   const isDraggingRef = useRef(false)
+  const axisHelperRef = useRef<TransformNode | null>(null)
+  const shadowGeneratorRef = useRef<any>(null)
+  const directionalLightRef = useRef<DirectionalLight | null>(null)
 
   const [activeTab, setActiveTab] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
@@ -68,6 +71,11 @@ export default function Page() {
     showGrid: false,
     useImperialUnits: false,
     lockForEdit: false,
+    showShadows: true,
+    shadowIntensity: 0.4,
+    dimEnvironment: false,
+    environmentIntensity: 0.8,
+    showXYZAxis: false,
   })
 
   // Initialize Babylon scene
@@ -107,12 +115,35 @@ export default function Page() {
     hemiLight.intensity = 0.7
 
     const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
-    dirLight.intensity = 0.5
+    dirLight.position = new Vector3(20, 40, 20)
+    dirLight.intensity = 1.0
+    dirLight.shadowEnabled = true
+    directionalLightRef.current = dirLight
 
-    // Ground plane (invisible, for picking)
+    // Shadow generator
+    const { ShadowGenerator } = require('@babylonjs/core')
+    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    shadowGenerator.useBlurExponentialShadowMap = true
+    shadowGenerator.blurKernel = 64
+    shadowGenerator.darkness = settings.shadowIntensity
+    shadowGenerator.setDarkness(settings.shadowIntensity)
+    shadowGeneratorRef.current = shadowGenerator
+
+    // Environment intensity
+    scene.environmentIntensity = settings.environmentIntensity
+
+    // Ground plane (for picking and shadows)
     const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
-    ground.isVisible = false
+    ground.isVisible = !settings.showGrid // Show when grid is off
     ground.isPickable = true
+    ground.receiveShadows = true
+    
+    // Create subtle ground material
+    const { StandardMaterial } = require('@babylonjs/core')
+    const groundMat = new StandardMaterial('groundMat', scene)
+    groundMat.diffuseColor = new Color3(0.95, 0.95, 0.95)
+    groundMat.specularColor = new Color3(0.1, 0.1, 0.1)
+    ground.material = groundMat
 
     // Pointer events
     scene.onPointerObservable.add((pointerInfo) => {
@@ -592,6 +623,218 @@ export default function Page() {
     })
   }, [settings.snapItems])
 
+  // Shadow control effect
+  useEffect(() => {
+    const shadowGen = shadowGeneratorRef.current
+    if (!shadowGen) return
+
+    if (settings.showShadows) {
+      shadowGen.setDarkness(settings.shadowIntensity)
+    } else {
+      shadowGen.setDarkness(0)
+    }
+  }, [settings.showShadows, settings.shadowIntensity])
+
+  // Dimming effect
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    if (settings.dimEnvironment) {
+      scene.environmentIntensity = 0.3
+      const hemiLight = scene.getLightByName('hemiLight')
+      if (hemiLight) hemiLight.intensity = 0.3
+    } else {
+      scene.environmentIntensity = settings.environmentIntensity
+      const hemiLight = scene.getLightByName('hemiLight')
+      if (hemiLight) hemiLight.intensity = 0.7
+    }
+  }, [settings.dimEnvironment, settings.environmentIntensity])
+
+  // XYZ Axis helper effect
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    // Remove existing axis helper
+    const existingAxis = scene.getTransformNodeByName('__xyzAxis')
+    if (existingAxis) {
+      existingAxis.getChildMeshes().forEach(m => m.dispose())
+      existingAxis.dispose()
+    }
+
+    if (!settings.showXYZAxis) return
+
+    // Create XYZ axis helper at origin
+    const axisRoot = new TransformNode('__xyzAxis', scene)
+    axisHelperRef.current = axisRoot
+    
+    // Position at origin (where models appear)
+    axisRoot.position = new Vector3(0, 0, 0)
+    
+    const axisSize = 3
+    const axisThickness = 0.08
+
+    // X Axis (Red) - pointing right
+    const xAxis = MeshBuilder.CreateCylinder('xAxis', {
+      height: axisSize,
+      diameter: axisThickness
+    }, scene)
+    xAxis.position.x = axisSize / 2
+    xAxis.rotation.z = -Math.PI / 2
+    xAxis.parent = axisRoot
+    const { StandardMaterial } = require('@babylonjs/core')
+    const xMat = new StandardMaterial('xAxisMat', scene)
+    xMat.diffuseColor = new Color3(1, 0, 0)
+    xMat.emissiveColor = new Color3(0.5, 0, 0)
+    xAxis.material = xMat
+    xAxis.isPickable = false
+
+    // X Arrow
+    const xArrow = MeshBuilder.CreateCylinder('xArrow', {
+      diameterTop: 0,
+      diameterBottom: axisThickness * 4,
+      height: axisThickness * 8
+    }, scene)
+    xArrow.position.x = axisSize + 0.16
+    xArrow.rotation.z = -Math.PI / 2
+    xArrow.parent = axisRoot
+    xArrow.material = xMat
+    xArrow.isPickable = false
+
+    // X Label
+    const xLabel = MeshBuilder.CreatePlane('xLabel', { size: 0.5 }, scene)
+    xLabel.position = new Vector3(axisSize + 0.8, 0, 0)
+    xLabel.billboardMode = 7 // Full billboard
+    xLabel.parent = axisRoot
+    xLabel.isPickable = false
+    const xLabelMat = new StandardMaterial('xLabelMat', scene)
+    xLabelMat.diffuseColor = new Color3(1, 0, 0)
+    xLabelMat.emissiveColor = new Color3(0.8, 0, 0)
+    xLabel.material = xLabelMat
+
+    // Y Axis (Green) - pointing up
+    const yAxis = MeshBuilder.CreateCylinder('yAxis', {
+      height: axisSize,
+      diameter: axisThickness
+    }, scene)
+    yAxis.position.y = axisSize / 2
+    yAxis.parent = axisRoot
+    const yMat = new StandardMaterial('yAxisMat', scene)
+    yMat.diffuseColor = new Color3(0, 1, 0)
+    yMat.emissiveColor = new Color3(0, 0.5, 0)
+    yAxis.material = yMat
+    yAxis.isPickable = false
+
+    // Y Arrow
+    const yArrow = MeshBuilder.CreateCylinder('yArrow', {
+      diameterTop: 0,
+      diameterBottom: axisThickness * 4,
+      height: axisThickness * 8
+    }, scene)
+    yArrow.position.y = axisSize + 0.16
+    yArrow.parent = axisRoot
+    yArrow.material = yMat
+    yArrow.isPickable = false
+
+    // Y Label
+    const yLabel = MeshBuilder.CreatePlane('yLabel', { size: 0.5 }, scene)
+    yLabel.position = new Vector3(0, axisSize + 0.8, 0)
+    yLabel.billboardMode = 7 // Full billboard
+    yLabel.parent = axisRoot
+    yLabel.isPickable = false
+    const yLabelMat = new StandardMaterial('yLabelMat', scene)
+    yLabelMat.diffuseColor = new Color3(0, 1, 0)
+    yLabelMat.emissiveColor = new Color3(0, 0.8, 0)
+    yLabel.material = yLabelMat
+
+    // Z Axis (Blue) - pointing forward
+    const zAxis = MeshBuilder.CreateCylinder('zAxis', {
+      height: axisSize,
+      diameter: axisThickness
+    }, scene)
+    zAxis.position.z = axisSize / 2
+    zAxis.rotation.x = Math.PI / 2
+    zAxis.parent = axisRoot
+    const zMat = new StandardMaterial('zAxisMat', scene)
+    zMat.diffuseColor = new Color3(0, 0.4, 1)
+    zMat.emissiveColor = new Color3(0, 0.2, 0.5)
+    zAxis.material = zMat
+    zAxis.isPickable = false
+
+    // Z Arrow
+    const zArrow = MeshBuilder.CreateCylinder('zArrow', {
+      diameterTop: 0,
+      diameterBottom: axisThickness * 4,
+      height: axisThickness * 8
+    }, scene)
+    zArrow.position.z = axisSize + 0.16
+    zArrow.rotation.x = Math.PI / 2
+    zArrow.parent = axisRoot
+    zArrow.material = zMat
+    zArrow.isPickable = false
+
+    // Z Label
+    const zLabel = MeshBuilder.CreatePlane('zLabel', { size: 0.5 }, scene)
+    zLabel.position = new Vector3(0, 0, axisSize + 0.8)
+    zLabel.billboardMode = 7 // Full billboard
+    zLabel.parent = axisRoot
+    zLabel.isPickable = false
+    const zLabelMat = new StandardMaterial('zLabelMat', scene)
+    zLabelMat.diffuseColor = new Color3(0, 0.4, 1)
+    zLabelMat.emissiveColor = new Color3(0, 0.4, 0.8)
+    zLabel.material = zLabelMat
+
+    // Create text textures for labels using dynamic texture
+    const { DynamicTexture } = require('@babylonjs/core')
+    
+    // X Label Text
+    const xTextTexture = new DynamicTexture('xText', { width: 256, height: 256 }, scene)
+    xTextTexture.hasAlpha = true
+    const xContext = xTextTexture.getContext()
+    xContext.clearRect(0, 0, 256, 256)
+    xContext.font = 'bold 120px Arial'
+    xContext.fillStyle = '#FF0000'
+    xContext.textAlign = 'center'
+    xContext.textBaseline = 'middle'
+    xContext.fillText('X', 128, 128)
+    xTextTexture.update()
+    xLabelMat.diffuseTexture = xTextTexture
+    xLabelMat.emissiveTexture = xTextTexture
+    xLabelMat.opacityTexture = xTextTexture
+
+    // Y Label Text
+    const yTextTexture = new DynamicTexture('yText', { width: 256, height: 256 }, scene)
+    yTextTexture.hasAlpha = true
+    const yContext = yTextTexture.getContext()
+    yContext.clearRect(0, 0, 256, 256)
+    yContext.font = 'bold 120px Arial'
+    yContext.fillStyle = '#00FF00'
+    yContext.textAlign = 'center'
+    yContext.textBaseline = 'middle'
+    yContext.fillText('Y', 128, 128)
+    yTextTexture.update()
+    yLabelMat.diffuseTexture = yTextTexture
+    yLabelMat.emissiveTexture = yTextTexture
+    yLabelMat.opacityTexture = yTextTexture
+
+    // Z Label Text
+    const zTextTexture = new DynamicTexture('zText', { width: 256, height: 256 }, scene)
+    zTextTexture.hasAlpha = true
+    const zContext = zTextTexture.getContext()
+    zContext.clearRect(0, 0, 256, 256)
+    zContext.font = 'bold 120px Arial'
+    zContext.fillStyle = '#0066FF'
+    zContext.textAlign = 'center'
+    zContext.textBaseline = 'middle'
+    zContext.fillText('Z', 128, 128)
+    zTextTexture.update()
+    zLabelMat.diffuseTexture = zTextTexture
+    zLabelMat.emissiveTexture = zTextTexture
+    zLabelMat.opacityTexture = zTextTexture
+
+  }, [settings.showXYZAxis])
+
   // Load model template
   const loadModelTemplate = async (modelId: number): Promise<{ meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> => {
     const scene = sceneRef.current
@@ -933,6 +1176,15 @@ export default function Page() {
       const bboxMesh = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
       ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3)
       bboxMesh.isPickable = false
+
+      // Add meshes to shadow generator
+      const shadowGen = shadowGeneratorRef.current
+      if (shadowGen) {
+        clonedMeshes.forEach(mesh => {
+          shadowGen.addShadowCaster(mesh)
+          mesh.receiveShadows = true
+        })
+      }
 
       // Store placed model
       const placedModel: PlacedModel = {
@@ -1435,6 +1687,45 @@ export default function Page() {
                     </Flex>
                     <Text size="2" style={{ color: 'var(--gray-11)' }}>
                       Display dimensions on screen
+                    </Text>
+                  </Box>
+
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium">Show Shadows</Text>
+                      <Switch
+                        checked={settings.showShadows}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showShadows: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                      Render realistic shadows from models
+                    </Text>
+                  </Box>
+
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium">Dim Environment</Text>
+                      <Switch
+                        checked={settings.dimEnvironment}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, dimEnvironment: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                      Reduce ambient lighting for a darker scene
+                    </Text>
+                  </Box>
+
+                  <Box>
+                    <Flex align="center" justify="between" mb="2">
+                      <Text size="3" weight="medium">Show XYZ Axis</Text>
+                      <Switch
+                        checked={settings.showXYZAxis}
+                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showXYZAxis: checked }))}
+                      />
+                    </Flex>
+                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                      Display coordinate system axes in the viewport
                     </Text>
                   </Box>
                 </Flex>
