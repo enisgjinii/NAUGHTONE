@@ -170,12 +170,14 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   height: '100%',
                   minWidth: 0,
                   overflow: 'hidden',
-                  border: '1px solid #d0d0d0',
+                  borderWidth: '1px',
+                  borderStyle: 'solid',
+                  borderColor: selectedId === product.id ? '#4c8bf5' : '#d0d0d0',
                   borderRadius: '4px',
                   padding: 0,
                   backgroundColor: 'white',
                   transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
-                  ...(selectedId === product.id ? { boxShadow: '0 8px 16px rgba(0,0,0,0.12)', borderColor: '#4c8bf5' } : {})
+                  boxShadow: selectedId === product.id ? '0 8px 16px rgba(0,0,0,0.12)' : 'none'
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';

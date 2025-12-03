@@ -52,7 +52,6 @@ export default function Page() {
   const snapGuidesRef = useRef<AbstractMesh[]>([])
   const dragTargetRef = useRef<Vector3 | null>(null)
   const isDraggingRef = useRef(false)
-  const axisHelperRef = useRef<TransformNode | null>(null)
   const shadowGeneratorRef = useRef<any>(null)
   const directionalLightRef = useRef<DirectionalLight | null>(null)
 
@@ -75,7 +74,6 @@ export default function Page() {
     shadowIntensity: 0.4,
     dimEnvironment: false,
     environmentIntensity: 0.8,
-    showXYZAxis: false,
   })
 
   // Initialize Babylon scene
@@ -623,6 +621,218 @@ export default function Page() {
     })
   }, [settings.snapItems])
 
+  // Function to update total dimensions for all placed models
+  const updateTotalDimensions = () => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    // Remove existing total dimension displays
+    const existingTotal = scene.getTransformNodeByName('__totalDimensions')
+    if (existingTotal) {
+      existingTotal.getChildMeshes().forEach(m => m.dispose())
+      existingTotal.dispose()
+    }
+
+    if (placedModelsRef.current.length === 0 || !settings.showMeasurements) return
+
+    // Calculate total bounds
+    const bounds = calculateSceneBounds()
+    if (!bounds) return
+
+    const { min, max } = bounds
+    const width = max.x - min.x
+    const height = max.y - min.y
+    const depth = max.z - min.z
+
+    const { DynamicTexture } = require('@babylonjs/core')
+    const { StandardMaterial } = require('@babylonjs/core')
+    
+    const offset = 0.6 // Distance from the model
+    const tickSize = 0.1 // Size of the end ticks
+    const lineColor = new Color3(0.1, 0.1, 0.1) // Dark grey/black
+    const totalRoot = new TransformNode('__totalDimensions', scene)
+    
+    // Helper to create text label
+    const createLabel = (text: string, position: Vector3) => {
+      const uid = Math.floor(Math.random() * 1000000)
+      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 3, height: 1 }, scene)
+      labelPlane.position = position
+      labelPlane.billboardMode = 7 // BillboardMode.ALL
+      // Ensure labels render on top of geometry so they don't get occluded
+      labelPlane.renderingGroupId = 2
+      labelPlane.isPickable = false
+      labelPlane.parent = totalRoot
+
+      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 512, height: 128 }, scene)
+      texture.hasAlpha = true
+      const ctx = texture.getContext()
+      ctx.clearRect(0, 0, 512, 128)
+      ctx.font = 'bold 40px Arial'
+      ctx.fillStyle = '#000000'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, 256, 64)
+      texture.update()
+
+      const mat = new StandardMaterial(`label_mat_${uid}`, scene)
+      mat.diffuseTexture = texture
+      mat.opacityTexture = texture
+      mat.emissiveColor = new Color3(0.1, 0.1, 0.1) // Slight emission to be visible
+      mat.disableLighting = true
+      // Draw labels on top of the scene by disabling depth write
+      // so they aren't cut off by geometry outlines
+      ;(mat as any).disableDepthWrite = true
+      labelPlane.material = mat
+      
+      return labelPlane
+    }
+
+    // --- WIDTH (Front/Camera-facing Bottom) ---
+    // Line along X axis, placed on the side closest to the camera
+    const widthY = min.y
+    let widthZ: number
+    const centerZ = (min.z + max.z) / 2
+    const camera = scene.activeCamera
+    if (camera) {
+      // Choose the Z side (min or max) that is closest to the camera so the width
+      // line appears on the camera-facing side regardless of camera orientation.
+      const dMin = Math.abs(camera.position.z - min.z)
+      const dMax = Math.abs(camera.position.z - max.z)
+      widthZ = dMin <= dMax ? min.z - offset : max.z + offset
+    } else {
+      // Fallback to previous behavior — front-facing
+      widthZ = min.z - offset
+    }
+    
+    const widthLine = MeshBuilder.CreateLines('totalDim_width', {
+      points: [
+        new Vector3(min.x, widthY, widthZ),
+        new Vector3(max.x, widthY, widthZ)
+      ]
+    }, scene)
+    widthLine.color = lineColor
+    widthLine.parent = totalRoot
+
+    // Ticks for Width (Vertical)
+    const widthTick1 = MeshBuilder.CreateLines('totalDim_width_tick1', {
+      points: [
+        new Vector3(min.x, widthY - tickSize, widthZ),
+        new Vector3(min.x, widthY + tickSize, widthZ)
+      ]
+    }, scene)
+    widthTick1.color = lineColor
+    widthTick1.parent = totalRoot
+
+    const widthTick2 = MeshBuilder.CreateLines('totalDim_width_tick2', {
+      points: [
+        new Vector3(max.x, widthY - tickSize, widthZ),
+        new Vector3(max.x, widthY + tickSize, widthZ)
+      ]
+    }, scene)
+    widthTick2.color = lineColor
+    widthTick2.parent = totalRoot
+
+    // Width Label - numeric only (mm)
+    // Lift the width label slightly above ground to prevent clipping with ground
+    createLabel(`${(width * 1000).toFixed(0)} (mm)`, new Vector3((min.x + max.x) / 2, widthY + 0.1, widthZ))
+
+
+    // --- HEIGHT ---
+    // Line along Y axis placed on the side of the object closest to the camera (X),
+    // and on the Z side closest to the camera to match perspective.
+    const centerX = (min.x + max.x) / 2
+    const centerZ2 = (min.z + max.z) / 2
+    const cam = scene.activeCamera
+    let heightX: number
+    let heightZ: number
+    if (cam) {
+      // Choose X side based on camera's x position
+      heightX = cam.position.x <= centerX ? min.x - offset : max.x + offset
+      // Choose Z side based on camera's z position
+      heightZ = cam.position.z <= centerZ2 ? min.z - offset : max.z + offset
+    } else {
+      heightX = min.x - offset
+      heightZ = min.z - offset
+    }
+    
+    const heightLine = MeshBuilder.CreateLines('totalDim_height', {
+      points: [
+        new Vector3(heightX, min.y, heightZ),
+        new Vector3(heightX, max.y, heightZ)
+      ]
+    }, scene)
+    heightLine.color = lineColor
+    heightLine.parent = totalRoot
+
+    // Ticks for Height (Horizontal along X)
+    const heightTick1 = MeshBuilder.CreateLines('totalDim_height_tick1', {
+      points: [
+        new Vector3(heightX - tickSize, min.y, heightZ),
+        new Vector3(heightX + tickSize, min.y, heightZ)
+      ]
+    }, scene)
+    heightTick1.color = lineColor
+    heightTick1.parent = totalRoot
+
+    const heightTick2 = MeshBuilder.CreateLines('totalDim_height_tick2', {
+      points: [
+        new Vector3(heightX - tickSize, max.y, heightZ),
+        new Vector3(heightX + tickSize, max.y, heightZ)
+      ]
+    }, scene)
+    heightTick2.color = lineColor
+    heightTick2.parent = totalRoot
+
+    // Height Label - numeric only (mm)
+    const heightLabelOffsetX = cam && cam.position.x > centerX ? 0.5 : -0.5
+    createLabel(`${(height * 1000).toFixed(0)} (mm)`, new Vector3(heightX + heightLabelOffsetX, (min.y + max.y) / 2, heightZ))
+
+
+    // --- DEPTH (Right Side) ---
+    // Line along Z axis, at max X + offset and min Y (ground)
+    // --- DEPTH (Right/Side) ---
+    // Place depth line along Z axis at X side selected to be visible to the camera
+    let depthX: number
+    const depthY = min.y
+    if (cam) {
+      depthX = cam.position.x <= centerX ? max.x + offset : min.x - offset
+    } else {
+      depthX = max.x + offset
+    }
+    
+    const depthLine = MeshBuilder.CreateLines('totalDim_depth', {
+      points: [
+        new Vector3(depthX, depthY, min.z),
+        new Vector3(depthX, depthY, max.z)
+      ]
+    }, scene)
+    depthLine.color = lineColor
+    depthLine.parent = totalRoot
+
+    // Ticks for Depth (Horizontal along X)
+    const depthTick1 = MeshBuilder.CreateLines('totalDim_depth_tick1', {
+      points: [
+        new Vector3(depthX - tickSize, depthY, min.z),
+        new Vector3(depthX + tickSize, depthY, min.z)
+      ]
+    }, scene)
+    depthTick1.color = lineColor
+    depthTick1.parent = totalRoot
+
+    const depthTick2 = MeshBuilder.CreateLines('totalDim_depth_tick2', {
+      points: [
+        new Vector3(depthX - tickSize, depthY, max.z),
+        new Vector3(depthX + tickSize, depthY, max.z)
+      ]
+    }, scene)
+    depthTick2.color = lineColor
+    depthTick2.parent = totalRoot
+
+    // Depth Label - numeric only (mm)
+    const depthLabelOffsetX = cam && cam.position.x <= centerX ? 0.5 : -0.5
+    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + depthLabelOffsetX, depthY, (min.z + max.z) / 2))
+  }
+
   // Shadow control effect
   useEffect(() => {
     const shadowGen = shadowGeneratorRef.current
@@ -651,189 +861,12 @@ export default function Page() {
     }
   }, [settings.dimEnvironment, settings.environmentIntensity])
 
-  // XYZ Axis helper effect
+  // Measurement visibility effect
   useEffect(() => {
-    const scene = sceneRef.current
-    if (!scene) return
+    updateTotalDimensions()
+  }, [settings.showMeasurements])
 
-    // Remove existing axis helper
-    const existingAxis = scene.getTransformNodeByName('__xyzAxis')
-    if (existingAxis) {
-      existingAxis.getChildMeshes().forEach(m => m.dispose())
-      existingAxis.dispose()
-    }
 
-    if (!settings.showXYZAxis) return
-
-    // Create XYZ axis helper at origin
-    const axisRoot = new TransformNode('__xyzAxis', scene)
-    axisHelperRef.current = axisRoot
-    
-    // Position at origin (where models appear)
-    axisRoot.position = new Vector3(0, 0, 0)
-    
-    const axisSize = 3
-    const axisThickness = 0.08
-
-    // X Axis (Red) - pointing right
-    const xAxis = MeshBuilder.CreateCylinder('xAxis', {
-      height: axisSize,
-      diameter: axisThickness
-    }, scene)
-    xAxis.position.x = axisSize / 2
-    xAxis.rotation.z = -Math.PI / 2
-    xAxis.parent = axisRoot
-    const { StandardMaterial } = require('@babylonjs/core')
-    const xMat = new StandardMaterial('xAxisMat', scene)
-    xMat.diffuseColor = new Color3(1, 0, 0)
-    xMat.emissiveColor = new Color3(0.5, 0, 0)
-    xAxis.material = xMat
-    xAxis.isPickable = false
-
-    // X Arrow
-    const xArrow = MeshBuilder.CreateCylinder('xArrow', {
-      diameterTop: 0,
-      diameterBottom: axisThickness * 4,
-      height: axisThickness * 8
-    }, scene)
-    xArrow.position.x = axisSize + 0.16
-    xArrow.rotation.z = -Math.PI / 2
-    xArrow.parent = axisRoot
-    xArrow.material = xMat
-    xArrow.isPickable = false
-
-    // X Label
-    const xLabel = MeshBuilder.CreatePlane('xLabel', { size: 0.5 }, scene)
-    xLabel.position = new Vector3(axisSize + 0.8, 0, 0)
-    xLabel.billboardMode = 7 // Full billboard
-    xLabel.parent = axisRoot
-    xLabel.isPickable = false
-    const xLabelMat = new StandardMaterial('xLabelMat', scene)
-    xLabelMat.diffuseColor = new Color3(1, 0, 0)
-    xLabelMat.emissiveColor = new Color3(0.8, 0, 0)
-    xLabel.material = xLabelMat
-
-    // Y Axis (Green) - pointing up
-    const yAxis = MeshBuilder.CreateCylinder('yAxis', {
-      height: axisSize,
-      diameter: axisThickness
-    }, scene)
-    yAxis.position.y = axisSize / 2
-    yAxis.parent = axisRoot
-    const yMat = new StandardMaterial('yAxisMat', scene)
-    yMat.diffuseColor = new Color3(0, 1, 0)
-    yMat.emissiveColor = new Color3(0, 0.5, 0)
-    yAxis.material = yMat
-    yAxis.isPickable = false
-
-    // Y Arrow
-    const yArrow = MeshBuilder.CreateCylinder('yArrow', {
-      diameterTop: 0,
-      diameterBottom: axisThickness * 4,
-      height: axisThickness * 8
-    }, scene)
-    yArrow.position.y = axisSize + 0.16
-    yArrow.parent = axisRoot
-    yArrow.material = yMat
-    yArrow.isPickable = false
-
-    // Y Label
-    const yLabel = MeshBuilder.CreatePlane('yLabel', { size: 0.5 }, scene)
-    yLabel.position = new Vector3(0, axisSize + 0.8, 0)
-    yLabel.billboardMode = 7 // Full billboard
-    yLabel.parent = axisRoot
-    yLabel.isPickable = false
-    const yLabelMat = new StandardMaterial('yLabelMat', scene)
-    yLabelMat.diffuseColor = new Color3(0, 1, 0)
-    yLabelMat.emissiveColor = new Color3(0, 0.8, 0)
-    yLabel.material = yLabelMat
-
-    // Z Axis (Blue) - pointing forward
-    const zAxis = MeshBuilder.CreateCylinder('zAxis', {
-      height: axisSize,
-      diameter: axisThickness
-    }, scene)
-    zAxis.position.z = axisSize / 2
-    zAxis.rotation.x = Math.PI / 2
-    zAxis.parent = axisRoot
-    const zMat = new StandardMaterial('zAxisMat', scene)
-    zMat.diffuseColor = new Color3(0, 0.4, 1)
-    zMat.emissiveColor = new Color3(0, 0.2, 0.5)
-    zAxis.material = zMat
-    zAxis.isPickable = false
-
-    // Z Arrow
-    const zArrow = MeshBuilder.CreateCylinder('zArrow', {
-      diameterTop: 0,
-      diameterBottom: axisThickness * 4,
-      height: axisThickness * 8
-    }, scene)
-    zArrow.position.z = axisSize + 0.16
-    zArrow.rotation.x = Math.PI / 2
-    zArrow.parent = axisRoot
-    zArrow.material = zMat
-    zArrow.isPickable = false
-
-    // Z Label
-    const zLabel = MeshBuilder.CreatePlane('zLabel', { size: 0.5 }, scene)
-    zLabel.position = new Vector3(0, 0, axisSize + 0.8)
-    zLabel.billboardMode = 7 // Full billboard
-    zLabel.parent = axisRoot
-    zLabel.isPickable = false
-    const zLabelMat = new StandardMaterial('zLabelMat', scene)
-    zLabelMat.diffuseColor = new Color3(0, 0.4, 1)
-    zLabelMat.emissiveColor = new Color3(0, 0.4, 0.8)
-    zLabel.material = zLabelMat
-
-    // Create text textures for labels using dynamic texture
-    const { DynamicTexture } = require('@babylonjs/core')
-    
-    // X Label Text
-    const xTextTexture = new DynamicTexture('xText', { width: 256, height: 256 }, scene)
-    xTextTexture.hasAlpha = true
-    const xContext = xTextTexture.getContext()
-    xContext.clearRect(0, 0, 256, 256)
-    xContext.font = 'bold 120px Arial'
-    xContext.fillStyle = '#FF0000'
-    xContext.textAlign = 'center'
-    xContext.textBaseline = 'middle'
-    xContext.fillText('X', 128, 128)
-    xTextTexture.update()
-    xLabelMat.diffuseTexture = xTextTexture
-    xLabelMat.emissiveTexture = xTextTexture
-    xLabelMat.opacityTexture = xTextTexture
-
-    // Y Label Text
-    const yTextTexture = new DynamicTexture('yText', { width: 256, height: 256 }, scene)
-    yTextTexture.hasAlpha = true
-    const yContext = yTextTexture.getContext()
-    yContext.clearRect(0, 0, 256, 256)
-    yContext.font = 'bold 120px Arial'
-    yContext.fillStyle = '#00FF00'
-    yContext.textAlign = 'center'
-    yContext.textBaseline = 'middle'
-    yContext.fillText('Y', 128, 128)
-    yTextTexture.update()
-    yLabelMat.diffuseTexture = yTextTexture
-    yLabelMat.emissiveTexture = yTextTexture
-    yLabelMat.opacityTexture = yTextTexture
-
-    // Z Label Text
-    const zTextTexture = new DynamicTexture('zText', { width: 256, height: 256 }, scene)
-    zTextTexture.hasAlpha = true
-    const zContext = zTextTexture.getContext()
-    zContext.clearRect(0, 0, 256, 256)
-    zContext.font = 'bold 120px Arial'
-    zContext.fillStyle = '#0066FF'
-    zContext.textAlign = 'center'
-    zContext.textBaseline = 'middle'
-    zContext.fillText('Z', 128, 128)
-    zTextTexture.update()
-    zLabelMat.diffuseTexture = zTextTexture
-    zLabelMat.emissiveTexture = zTextTexture
-    zLabelMat.opacityTexture = zTextTexture
-
-  }, [settings.showXYZAxis])
 
   // Load model template
   const loadModelTemplate = async (modelId: number): Promise<{ meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> => {
@@ -1204,6 +1237,9 @@ export default function Page() {
       if (settings.cameraAutoFraming) {
         frameCameraToFit()
       }
+
+      // Update total dimensions
+      updateTotalDimensions()
     } catch (err) {
       console.error('Error adding model:', err)
     } finally {
@@ -1236,6 +1272,9 @@ export default function Page() {
     if (settings.cameraAutoFraming) {
       frameCameraToFit()
     }
+
+    // Update total dimensions
+    updateTotalDimensions()
   }
 
   // Clear all
@@ -1246,6 +1285,7 @@ export default function Page() {
     placedModelsRef.current.forEach(model => {
       const bboxMesh = scene.getMeshByName(`${model.id}_bbox`)
       if (bboxMesh) bboxMesh.dispose()
+      
       model.rootNode.dispose()
     })
 
@@ -1253,6 +1293,9 @@ export default function Page() {
     setPlacedCounts({})
     clearPreview()
     frameCameraToFit()
+
+    // Update total dimensions (will remove them since no models)
+    updateTotalDimensions()
   }
 
   // Handle catalog selection - show bounding box briefly then auto-place
@@ -1713,19 +1756,6 @@ export default function Page() {
                     </Flex>
                     <Text size="2" style={{ color: 'var(--gray-11)' }}>
                       Reduce ambient lighting for a darker scene
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Show XYZ Axis</Text>
-                      <Switch
-                        checked={settings.showXYZAxis}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showXYZAxis: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Display coordinate system axes in the viewport
                     </Text>
                   </Box>
                 </Flex>
