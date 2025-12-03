@@ -765,20 +765,10 @@ export default function Page() {
       return labelPlane
     }
 
-    // --- WIDTH (Front/Camera-facing Bottom) ---
-    // Line along X axis, placed on the side closest to the camera
+    // --- WIDTH (Along X axis, static position at front) ---
+    // Line along X axis, always at the front (min Z) regardless of camera rotation
     const widthY = min.y
-    let widthZ: number
-    const centerZ = (min.z + max.z) / 2
-    const camera = scene.activeCamera
-    if (camera) {
-      // Use camera relative position to the center (consistent with height logic)
-      // so the width line appears on the camera-facing Z side.
-      widthZ = camera.position.z <= centerZ ? min.z - offset : max.z + offset
-    } else {
-      // Fallback to previous behavior — front-facing
-      widthZ = min.z - offset
-    }
+    const widthZ = min.z - offset  // Always at front (minimum Z)
     
     const widthLine = MeshBuilder.CreateLines('totalDim_width', {
       points: [
@@ -808,27 +798,14 @@ export default function Page() {
     widthTick2.color = lineColor
     widthTick2.parent = totalRoot
 
-    // Width Label - place flat on the ground (like depth) so it's readable and not occluded
+    // Width Label - flat on the ground at the front
     createLabel(`${(width * 1000).toFixed(0)} (mm)`, new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), { flat: true })
 
 
-    // --- HEIGHT ---
-    // Line along Y axis placed on the side of the object closest to the camera (X),
-    // and on the Z side closest to the camera to match perspective.
-    const centerX = (min.x + max.x) / 2
-    const centerZ2 = (min.z + max.z) / 2
-    const cam = scene.activeCamera
-    let heightX: number
-    let heightZ: number
-    if (cam) {
-      // Choose X side based on camera's x position
-      heightX = cam.position.x <= centerX ? min.x - offset : max.x + offset
-      // Choose Z side based on camera's z position
-      heightZ = cam.position.z <= centerZ2 ? min.z - offset : max.z + offset
-    } else {
-      heightX = min.x - offset
-      heightZ = min.z - offset
-    }
+    // --- HEIGHT (Along Y axis, static position at left-front corner) ---
+    // Line along Y axis, always at the left-front corner regardless of camera rotation
+    const heightX = min.x - offset  // Always at left side (minimum X)
+    const heightZ = min.z - offset  // Always at front (minimum Z)
     
     const heightLine = MeshBuilder.CreateLines('totalDim_height', {
       points: [
@@ -858,24 +835,14 @@ export default function Page() {
     heightTick2.color = lineColor
     heightTick2.parent = totalRoot
 
-    // Height Label - numeric only (mm)
-    const heightLabelOffsetX = cam && cam.position.x > centerX ? 0.5 : -0.5
-    createLabel(`${(height * 1000).toFixed(0)} (mm)`, new Vector3(heightX + heightLabelOffsetX, (min.y + max.y) / 2, heightZ))
+    // Height Label - upright billboard
+    createLabel(`${(height * 1000).toFixed(0)} (mm)`, new Vector3(heightX - 0.5, (min.y + max.y) / 2, heightZ))
 
 
-    // --- DEPTH (Right Side) ---
-    // Line along Z axis, at max X + offset and min Y (ground)
-    // --- DEPTH (Right/Side) ---
-    // Place depth line along Z axis at X side selected to be visible to the camera
-    let depthX: number
+    // --- DEPTH (Along Z axis, static position at right side) ---
+    // Line along Z axis, always at the right (max X) regardless of camera rotation
+    const depthX = max.x + offset  // Always at right side (maximum X)
     const depthY = min.y
-    if (cam) {
-      // Mirror the same center-based logic used for height: choose the X side
-      // relative to the center so the depth line sits on the camera-facing side.
-      depthX = cam.position.x <= centerX ? min.x - offset : max.x + offset
-    } else {
-      depthX = max.x + offset
-    }
     
     const depthLine = MeshBuilder.CreateLines('totalDim_depth', {
       points: [
@@ -905,10 +872,8 @@ export default function Page() {
     depthTick2.color = lineColor
     depthTick2.parent = totalRoot
 
-    // Depth Label - numeric only (mm)
-    const depthLabelOffsetX = cam && cam.position.x <= centerX ? 0.5 : -0.5
-    // Put the depth value as a flat label on the ground (flat option)
-    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + depthLabelOffsetX, depthY, (min.z + max.z) / 2), { flat: true })
+    // Depth Label - flat on the ground at the right side
+    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), { flat: true })
   }
 
   // Shadow control effect
