@@ -131,11 +131,11 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search models..."
-            style={{ 
-              width: '100%', 
-              borderRadius: 4, 
-              border: '1px solid #d0d0d0', 
-              padding: '10px 12px', 
+            style={{
+              width: '100%',
+              borderRadius: 4,
+              border: '1px solid #d0d0d0',
+              padding: '10px 12px',
               fontSize: 16, /* Prevents iOS zoom on focus */
               WebkitAppearance: 'none',
               appearance: 'none'
@@ -196,23 +196,23 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   <ProductThumbnail productId={product.id} />
                 </Box>
                 <Box p="2" style={{ borderTop: '1px solid #d0d0d0' }}>
-                  <Text size="1" weight="medium" mb="1" as="div" style={{ 
-                    overflow: 'hidden', 
-                    textOverflow: 'ellipsis', 
+                  <Text size="1" weight="medium" mb="1" as="div" style={{
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    fontSize: '11px'
+                    fontSize: '13px'
                   }}>{product.name}</Text>
                   <Flex gap="2" align="center" style={{ marginTop: 6, justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <div style={{ color: '#666', fontSize: 11 }}>×{counts?.[product.id] ?? 0}</div>
                     <Flex gap="1">
                       <button
                         onClick={(e) => { e.stopPropagation(); onRemoveInstance?.(product.id) }}
-                        style={{ 
-                          border: '1px solid #d0d0d0', 
-                          background: 'white', 
-                          borderRadius: 4, 
-                          height: 28, 
-                          width: 28, 
+                        style={{
+                          border: '1px solid #d0d0d0',
+                          background: 'white',
+                          borderRadius: 4,
+                          height: 28,
+                          width: 28,
                           minWidth: 28,
                           cursor: 'pointer',
                           display: 'flex',
@@ -223,12 +223,12 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                       >-</button>
                       <button
                         onClick={(e) => { e.stopPropagation(); onAddInstance?.(product.id) }}
-                        style={{ 
-                          border: '1px solid #d0d0d0', 
-                          background: 'white', 
-                          borderRadius: 4, 
-                          height: 28, 
-                          width: 28, 
+                        style={{
+                          border: '1px solid #d0d0d0',
+                          background: 'white',
+                          borderRadius: 4,
+                          height: 28,
+                          width: 28,
                           minWidth: 28,
                           cursor: 'pointer',
                           display: 'flex',

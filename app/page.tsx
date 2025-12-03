@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane } from "@babylonjs/core"
+import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane, Matrix } from "@babylonjs/core"
 import '@babylonjs/loaders'
 import ProductCatalog from "@/components/product-catalog"
 import EmailDialog from "@/components/email-dialog"
@@ -19,7 +19,7 @@ import {
 } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus } from 'lucide-react'
-import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings } from 'lucide-react'
+import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 
 interface PlacedModel {
@@ -58,9 +58,21 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
+  const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null)
   const [previewModelId, setPreviewModelId] = useState<number | null>(null)
   const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
   const [placementMode, setPlacementMode] = useState<'right' | 'left' | 'alternate'>('right')
+  const [showMaterialPicker, setShowMaterialPicker] = useState(false)
+
+  // Available fabric textures
+  const fabricTextures = [
+    'IF000_TILE.jpg', 'IF011_TILE.jpg', 'IF019_TILE.jpg', 'IF020_TILE.jpg',
+    'IF027_TILE.jpg', 'IF033_TILE.jpg', 'IF058_TILE.jpg', 'IF059_TILE.jpg',
+    'IF084_TILE.jpg', 'IF101_TILE.jpg', 'IF111_TILE.jpg', 'IF112_TILE.jpg',
+    'IF116_TILE.jpg', 'IF141_TILE.jpg', 'IF142_TILE.jpg', 'IF147_TILE.jpg',
+    'IF149_TILE.jpg', 'IF231_TILE.jpg', 'IF241_TILE.jpg', 'IF250_TILE.jpg',
+    'IF252_TILE.jpg', 'IF272_TILE.jpg', 'IF276_TILE.jpg'
+  ]
 
   // Settings state
   const [settings, setSettings] = useState({
@@ -135,7 +147,7 @@ export default function Page() {
     ground.isVisible = !settings.showGrid // Show when grid is off
     ground.isPickable = true
     ground.receiveShadows = true
-    
+
     // Create subtle ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
@@ -171,10 +183,10 @@ export default function Page() {
     }
   }, [])
 
-  // Handle pointer down - only allow dragging when snap is OFF
+  // Handle pointer down - allow dragging even when snap is ON
   const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
-    // Only allow dragging when snapItems is disabled
-    if (settings.snapItems) return
+    // We allow dragging even if snapItems is enabled now
+    // if (settings.snapItems) return
 
     const pick = scene.pick(scene.pointerX, scene.pointerY)
     if (!pick?.pickedMesh) return
@@ -183,7 +195,8 @@ export default function Page() {
     let node: any = pick.pickedMesh
     let foundRoot: TransformNode | null = null
     while (node) {
-      if (node.name?.startsWith('placedModel_')) {
+      // Check for metadata flag instead of string matching to avoid picking child meshes
+      if (node.metadata?.isPlacedRoot) {
         foundRoot = node
         break
       }
@@ -197,8 +210,10 @@ export default function Page() {
     if (!ray) return
 
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const intersection = ray.intersectsPlane(plane)
-    if (!intersection) return
+    const distance = ray.intersectsPlane(plane)
+    if (!distance) return
+
+    const pickPoint = ray.origin.add(ray.direction.scale(distance))
 
     // Store original colors for highlight effect
     const originalColors = new Map<AbstractMesh, any>()
@@ -208,14 +223,20 @@ export default function Page() {
     meshes.forEach(mesh => {
       if (mesh.material) {
         originalColors.set(mesh, (mesh.material as any).emissiveColor?.clone())
-        // Add subtle highlight
-        ;(mesh.material as any).emissiveColor = new Color3(0.15, 0.3, 0.5)
+          // Add subtle highlight
+          ; (mesh.material as any).emissiveColor = new Color3(0.15, 0.3, 0.5)
       }
     })
 
+    // Set selection
+    setSelectedInstanceId(foundRoot.name)
+
+    // Update bounding box colors based on selection
+    updateBoundingBoxColors(scene, foundRoot.name)
+
     draggingRef.current = {
       root: foundRoot,
-      offset: foundRoot.position.subtract(intersection),
+      offset: foundRoot.position.subtract(pickPoint),
       planeY,
       startPosition: foundRoot.position.clone(),
       originalColor: originalColors
@@ -226,16 +247,16 @@ export default function Page() {
     camera.detachControl()
   }
 
-  // Handle pointer move - only when snap is OFF
+  // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     // Update cursor for hoverable models when not dragging
-    if (!draggingRef.current && !settings.snapItems) {
+    if (!draggingRef.current) {
       const pick = scene.pick(scene.pointerX, scene.pointerY)
       if (pick?.pickedMesh) {
         let node: any = pick.pickedMesh
         let isPlacedModel = false
         while (node) {
-          if (node.name?.startsWith('placedModel_')) {
+          if (node.metadata?.isPlacedRoot) {
             isPlacedModel = true
             break
           }
@@ -249,65 +270,72 @@ export default function Page() {
     }
 
     if (!draggingRef.current) return
-    // Only allow dragging when snapItems is disabled
-    if (settings.snapItems) {
-      draggingRef.current = null
-      isDraggingRef.current = false
-      return
-    }
+    // We allow dragging even if snapItems is enabled now
+    // if (settings.snapItems) { ... }
 
     const { root, offset, planeY } = draggingRef.current
-    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, camera)
+    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const intersection = ray.intersectsPlane(plane)
-    if (!intersection) return
+    const distance = ray.intersectsPlane(plane)
+    if (!distance) return
 
-    const newPos = intersection.add(offset)
+    const pickPoint = ray.origin.add(ray.direction.scale(distance))
+    let newPos = pickPoint.add(offset)
     newPos.y = planeY
-    
+
+    // Grid Snapping (when grid is visible)
+    if (settings.showGrid) {
+      const gridSize = 1.0 // Match the grid division size
+      newPos.x = Math.round(newPos.x / gridSize) * gridSize
+      newPos.z = Math.round(newPos.z / gridSize) * gridSize
+    }
+
     // Store target position for smooth interpolation
     dragTargetRef.current = newPos.clone()
-    
+
     // Apply smooth interpolation for fluid movement
     const lerpFactor = 0.35 // Adjust for smoothness (0.1 = very smooth, 1.0 = instant)
     root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
-    
+
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
-    
+
     // Show snap guides when close to other models
     updateSnapGuides(root, scene)
+
+    // Update measurements during drag
+    updateTotalDimensions()
   }
 
   // Handle pointer up
   const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
     if (draggingRef.current) {
       const { root, originalColor } = draggingRef.current
-      
+
       // Snap to final target position
       if (dragTargetRef.current) {
         root.position = dragTargetRef.current.clone()
       }
-      
+
       // Apply edge snapping if close to neighbors
       applyFinalSnap(root, scene)
-      
+
       // Update final bounding box position
       updateBoundingBoxPosition(root, scene)
-      
+
       // Restore original colors
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
-      
+
       // Clear snap guides
       clearSnapGuides()
-      
+
       // Update placed model bounds in ref
       updatePlacedModelBounds(root)
-      
+
       draggingRef.current = null
       dragTargetRef.current = null
       isDraggingRef.current = false
@@ -340,7 +368,7 @@ export default function Page() {
 
     // Dispose old bbox and create new one at updated position
     bboxMesh.dispose()
-    
+
     const bboxLines: Vector3[][] = [
       [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
       [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
@@ -357,17 +385,34 @@ export default function Page() {
     ]
 
     const newBbox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
-    ;(newBbox as any).color = new Color3(0.2, 0.8, 0.3)
+
+    // Set color based on selection
+    const isSelected = instanceId === selectedInstanceId
+      ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+
     newBbox.isPickable = false
+  }
+
+  // Update all bounding box colors
+  const updateBoundingBoxColors = (scene: Scene, selectedId: string | null) => {
+    placedModelsRef.current.forEach(model => {
+      const bbox = scene.getMeshByName(`${model.id}_bbox`)
+      if (bbox) {
+        const isSelected = model.id === selectedId
+          ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+      }
+    })
   }
 
   // Show snap guides when approaching other models
   const updateSnapGuides = (root: TransformNode, scene: Scene) => {
     clearSnapGuides()
-    
-    const snapThreshold = 0.8 // Distance threshold to show guides
+
+    const snapThreshold = 1.2 // Increased threshold for better feel
     const currentBounds = getBoundsWorld(root, scene)
     if (!currentBounds) return
+
+    const currentCenter = currentBounds.min.add(currentBounds.max).scale(0.5)
 
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
@@ -375,51 +420,92 @@ export default function Page() {
       const neighborBounds = getBoundsWorld(model.rootNode, scene)
       if (!neighborBounds) continue
 
-      // Check X-axis proximity
+      const neighborCenter = neighborBounds.min.add(neighborBounds.max).scale(0.5)
+
+      // Check X-axis proximity (Edges)
       const gapRight = Math.abs(currentBounds.max.x - neighborBounds.min.x)
       const gapLeft = Math.abs(currentBounds.min.x - neighborBounds.max.x)
-      
+
+      // Check X-axis Center alignment
+      const gapCenterX = Math.abs(currentCenter.x - neighborCenter.x)
+
       if (gapRight < snapThreshold || gapLeft < snapThreshold) {
-        // Create vertical guide line at snap edge
+        // ... existing edge guide logic ...
         const snapX = gapRight < gapLeft ? neighborBounds.min.x : neighborBounds.max.x
         const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
         const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
         const minZ = Math.min(currentBounds.min.z, neighborBounds.min.z) - 0.5
         const maxZ = Math.max(currentBounds.max.z, neighborBounds.max.z) + 0.5
-        
+
         const guideLines: Vector3[][] = [
           [new Vector3(snapX, minY, minZ), new Vector3(snapX, minY, maxZ)],
           [new Vector3(snapX, maxY, minZ), new Vector3(snapX, maxY, maxZ)],
           [new Vector3(snapX, minY, minZ), new Vector3(snapX, maxY, minZ)],
           [new Vector3(snapX, minY, maxZ), new Vector3(snapX, maxY, maxZ)]
         ]
-        
+
         const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-        ;(guide as any).color = new Color3(1, 0.6, 0) // Orange guide
+          ; (guide as any).color = new Color3(1, 0.6, 0)
+        guide.isPickable = false
+        snapGuidesRef.current.push(guide)
+      } else if (gapCenterX < snapThreshold) {
+        // Center Snap Guide X
+        const snapX = neighborCenter.x
+        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
+        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
+        const minZ = Math.min(currentBounds.min.z, neighborBounds.min.z) - 0.5
+        const maxZ = Math.max(currentBounds.max.z, neighborBounds.max.z) + 0.5
+
+        const guideLines: Vector3[][] = [
+          [new Vector3(snapX, minY, minZ), new Vector3(snapX, minY, maxZ)],
+          [new Vector3(snapX, maxY, minZ), new Vector3(snapX, maxY, maxZ)]
+        ]
+        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
+          ; (guide as any).color = new Color3(0, 0.8, 1) // Cyan for center snap
         guide.isPickable = false
         snapGuidesRef.current.push(guide)
       }
 
-      // Check Z-axis proximity  
+      // Check Z-axis proximity (Edges)
       const gapFront = Math.abs(currentBounds.max.z - neighborBounds.min.z)
       const gapBack = Math.abs(currentBounds.min.z - neighborBounds.max.z)
-      
+
+      // Check Z-axis Center alignment
+      const gapCenterZ = Math.abs(currentCenter.z - neighborCenter.z)
+
       if (gapFront < snapThreshold || gapBack < snapThreshold) {
+        // ... existing edge guide logic ...
         const snapZ = gapFront < gapBack ? neighborBounds.min.z : neighborBounds.max.z
         const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
         const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
         const minX = Math.min(currentBounds.min.x, neighborBounds.min.x) - 0.5
         const maxX = Math.max(currentBounds.max.x, neighborBounds.max.x) + 0.5
-        
+
         const guideLines: Vector3[][] = [
           [new Vector3(minX, minY, snapZ), new Vector3(maxX, minY, snapZ)],
           [new Vector3(minX, maxY, snapZ), new Vector3(maxX, maxY, snapZ)],
           [new Vector3(minX, minY, snapZ), new Vector3(minX, maxY, snapZ)],
           [new Vector3(maxX, minY, snapZ), new Vector3(maxX, maxY, snapZ)]
         ]
-        
+
         const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-        ;(guide as any).color = new Color3(1, 0.6, 0) // Orange guide
+          ; (guide as any).color = new Color3(1, 0.6, 0)
+        guide.isPickable = false
+        snapGuidesRef.current.push(guide)
+      } else if (gapCenterZ < snapThreshold) {
+        // Center Snap Guide Z
+        const snapZ = neighborCenter.z
+        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
+        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
+        const minX = Math.min(currentBounds.min.x, neighborBounds.min.x) - 0.5
+        const maxX = Math.max(currentBounds.max.x, neighborBounds.max.x) + 0.5
+
+        const guideLines: Vector3[][] = [
+          [new Vector3(minX, minY, snapZ), new Vector3(maxX, minY, snapZ)],
+          [new Vector3(minX, maxY, snapZ), new Vector3(maxX, maxY, snapZ)]
+        ]
+        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
+          ; (guide as any).color = new Color3(0, 0.8, 1) // Cyan for center snap
         guide.isPickable = false
         snapGuidesRef.current.push(guide)
       }
@@ -434,10 +520,11 @@ export default function Page() {
 
   // Apply final edge-to-edge snap after drag ends
   const applyFinalSnap = (root: TransformNode, scene: Scene) => {
-    const snapThreshold = 0.8
+    const snapThreshold = 1.2
     const currentBounds = getBoundsWorld(root, scene)
     if (!currentBounds) return
 
+    const currentCenter = currentBounds.min.add(currentBounds.max).scale(0.5)
     let bestSnap: { axis: 'x' | 'z', offset: number, distance: number } | null = null
 
     for (const model of placedModelsRef.current) {
@@ -446,7 +533,9 @@ export default function Page() {
       const neighborBounds = getBoundsWorld(model.rootNode, scene)
       if (!neighborBounds) continue
 
-      // X-axis snapping
+      const neighborCenter = neighborBounds.min.add(neighborBounds.max).scale(0.5)
+
+      // X-axis snapping (Edges)
       const gapRightToLeft = currentBounds.max.x - neighborBounds.min.x
       if (Math.abs(gapRightToLeft) < snapThreshold) {
         const offset = -gapRightToLeft
@@ -463,7 +552,16 @@ export default function Page() {
         }
       }
 
-      // Z-axis snapping
+      // X-axis snapping (Center)
+      const gapCenterX = currentCenter.x - neighborCenter.x
+      if (Math.abs(gapCenterX) < snapThreshold) {
+        const offset = -gapCenterX
+        if (!bestSnap || Math.abs(gapCenterX) < bestSnap.distance) {
+          bestSnap = { axis: 'x', offset, distance: Math.abs(gapCenterX) }
+        }
+      }
+
+      // Z-axis snapping (Edges)
       const gapFrontToBack = currentBounds.max.z - neighborBounds.min.z
       if (Math.abs(gapFrontToBack) < snapThreshold) {
         const offset = -gapFrontToBack
@@ -477,6 +575,15 @@ export default function Page() {
         const offset = -gapBackToFront
         if (!bestSnap || Math.abs(gapBackToFront) < bestSnap.distance) {
           bestSnap = { axis: 'z', offset, distance: Math.abs(gapBackToFront) }
+        }
+      }
+
+      // Z-axis snapping (Center)
+      const gapCenterZ = currentCenter.z - neighborCenter.z
+      if (Math.abs(gapCenterZ) < snapThreshold) {
+        const offset = -gapCenterZ
+        if (!bestSnap || Math.abs(gapCenterZ) < bestSnap.distance) {
+          bestSnap = { axis: 'z', offset, distance: Math.abs(gapCenterZ) }
         }
       }
     }
@@ -590,11 +697,12 @@ export default function Page() {
     if (settings.showGrid) {
       const gridRoot = new TransformNode('__gridRoot', scene)
       const size = 100
-      const divisions = 20
+      const divisions = 100 // Finer grid (1 unit per cell)
       const half = size / 2
       const step = size / divisions
       const lines: Vector3[][] = []
 
+      // Main grid lines
       for (let i = 0; i <= divisions; i++) {
         const pos = -half + i * step
         lines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
@@ -602,7 +710,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+        ; (gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -613,10 +721,10 @@ export default function Page() {
     const scene = sceneRef.current
     if (!scene) return
 
-    // Update all placed meshes pickability
+    // Update all placed meshes pickability - always true now
     scene.meshes.forEach(mesh => {
       if ((mesh as any).metadata?.isPlaced) {
-        mesh.isPickable = !settings.snapItems
+        mesh.isPickable = true
       }
     })
   }, [settings.snapItems])
@@ -646,12 +754,12 @@ export default function Page() {
 
     const { DynamicTexture } = require('@babylonjs/core')
     const { StandardMaterial } = require('@babylonjs/core')
-    
+
     const offset = 0.6 // Distance from the model
     const tickSize = 0.1 // Size of the end ticks
     const lineColor = new Color3(0.1, 0.1, 0.1) // Dark grey/black
     const totalRoot = new TransformNode('__totalDimensions', scene)
-    
+
     // Helper to create text label
     const createLabel = (text: string, position: Vector3, opts?: { flat?: boolean }) => {
       const uid = Math.floor(Math.random() * 1000000)
@@ -680,8 +788,8 @@ export default function Page() {
       texture.hasAlpha = true
       const ctx = texture.getContext()
       ctx.clearRect(0, 0, 512, 128)
-      // Use the project's UI font (Montserrat) and smaller size for compact labels
-      ctx.font = '600 26px "Montserrat", sans-serif'
+      // Use the project's UI font (Montserrat) and larger size for better readability
+      ctx.font = '600 42px "Montserrat", sans-serif'
       ctx.fillStyle = '#000000'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -725,15 +833,15 @@ export default function Page() {
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-      // Use the alpha channel of the diffuse texture for transparency
-      ;(mat as any).useAlphaFromDiffuseTexture = true
+        // Use the alpha channel of the diffuse texture for transparency
+        ; (mat as any).useAlphaFromDiffuseTexture = true
       mat.emissiveColor = new Color3(0.0, 0.0, 0.0)
       mat.disableLighting = true
       mat.backFaceCulling = false
-      // Draw labels on top of the scene by disabling depth write
-      ;(mat as any).disableDepthWrite = true
+        // Draw labels on top of the scene by disabling depth write
+        ; (mat as any).disableDepthWrite = true
       labelPlane.material = mat
-      
+
       // If flat, keep the label and its background rotated to face the camera around Y
       if (opts?.flat) {
         const rotationOffset = 0
@@ -770,7 +878,7 @@ export default function Page() {
     // Line along X axis, always at the front (min Z) regardless of camera rotation
     const widthY = min.y
     const widthZ = min.z - offset  // Always at front (minimum Z)
-    
+
     const widthLine = MeshBuilder.CreateLines('totalDim_width', {
       points: [
         new Vector3(min.x, widthY, widthZ),
@@ -807,7 +915,7 @@ export default function Page() {
     // Line along Y axis, always at the left-front corner regardless of camera rotation
     const heightX = min.x - offset  // Always at left side (minimum X)
     const heightZ = min.z - offset  // Always at front (minimum Z)
-    
+
     const heightLine = MeshBuilder.CreateLines('totalDim_height', {
       points: [
         new Vector3(heightX, min.y, heightZ),
@@ -844,7 +952,7 @@ export default function Page() {
     // Line along Z axis, always at the right (max X) regardless of camera rotation
     const depthX = max.x + offset  // Always at right side (maximum X)
     const depthY = min.y
-    
+
     const depthLine = MeshBuilder.CreateLines('totalDim_depth', {
       points: [
         new Vector3(depthX, depthY, min.z),
@@ -956,7 +1064,7 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-      ;(mesh as any).metadata = { isTemplate: true, modelId }
+        ; (mesh as any).metadata = { isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -1020,7 +1128,7 @@ export default function Page() {
 
       // Create preview bounding box
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-      ;(previewRoot as any).metadata = { isPreview: true, modelId }
+        ; (previewRoot as any).metadata = { isPreview: true, modelId }
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
@@ -1065,7 +1173,7 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
-      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+        ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
       bboxMesh.parent = previewRoot
 
@@ -1114,12 +1222,12 @@ export default function Page() {
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
       const instanceRoot = new TransformNode(instanceId, scene)
-      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+        ; (instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
       console.log(`Cloning ${templateMeshes.length} meshes for model ${modelId}`)
-      
+
       templateMeshes.forEach((templateMesh, idx) => {
         try {
           const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
@@ -1129,8 +1237,8 @@ export default function Page() {
             clone.rotation = templateMesh.rotation.clone()
             clone.scaling = templateMesh.scaling.clone()
             clone.isVisible = true
-            clone.isPickable = !settings.snapItems
-            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            clone.isPickable = true // Always pickable now
+              ; (clone as any).metadata = { isPlaced: true, modelId, instanceId }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -1139,7 +1247,7 @@ export default function Page() {
           console.error(`Error cloning mesh ${idx}:`, err)
         }
       })
-      
+
       console.log(`Successfully cloned ${clonedMeshes.length} meshes`)
 
       // Check if we have any cloned meshes
@@ -1160,18 +1268,18 @@ export default function Page() {
         instMin = Vector3.Minimize(instMin, bb.minimumWorld)
         instMax = Vector3.Maximize(instMax, bb.maximumWorld)
       }
-      
+
       // First, center this model at origin (so its bounding box center is at 0,0,0)
       const instCenter = Vector3.Center(instMin, instMax)
       instanceRoot.position.x = -instCenter.x
       instanceRoot.position.z = -instCenter.z
       // Keep Y so model sits on the ground
       instanceRoot.position.y = -instMin.y
-      
+
       // Recompute bounds after centering
       instanceRoot.computeWorldMatrix(true)
       clonedMeshes.forEach(m => m.computeWorldMatrix(true))
-      
+
       instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
       instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
       for (let i = 1; i < clonedMeshes.length; i++) {
@@ -1182,7 +1290,7 @@ export default function Page() {
 
       // Calculate where to position this model
       const sceneBounds = calculateSceneBounds()
-      
+
       if (sceneBounds && placedModelsRef.current.length > 0) {
         // We have existing models - snap edge to edge
         if (placementMode === 'left') {
@@ -1205,12 +1313,12 @@ export default function Page() {
           const offsetX = sceneBounds.max.x - instMin.x
           instanceRoot.position.x += offsetX
         }
-        
+
         // Align Z center of new model with Z center of scene
         const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
         const instZCenter = (instMin.z + instMax.z) / 2
         instanceRoot.position.z += sceneZCenter - instZCenter
-        
+
       } else {
         // First model - place at origin
         instanceRoot.position.x = 0
@@ -1251,8 +1359,12 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
-      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3)
+        ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
+
+      // Select the new model
+      setSelectedInstanceId(instanceId)
+      updateBoundingBoxColors(scene, instanceId)
 
       // Add meshes to shadow generator
       const shadowGen = shadowGeneratorRef.current
@@ -1291,34 +1403,112 @@ export default function Page() {
     }
   }
 
-  // Remove model
-  const removeModel = (modelId: number) => {
+  // Remove model by instance ID
+  const removeModelByInstanceId = (instanceId: string) => {
     const scene = sceneRef.current
     if (!scene) return
 
-    const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
-    if (instances.length === 0) return
+    const model = placedModelsRef.current.find(m => m.id === instanceId)
+    if (!model) return
 
-    const lastInstance = instances[instances.length - 1]
-
-    // Remove bounding box mesh
-    const bboxMesh = scene.getMeshByName(`${lastInstance.id}_bbox`)
+    // Remove bounding box
+    const bboxMesh = scene.getMeshByName(`${instanceId}_bbox`)
     if (bboxMesh) bboxMesh.dispose()
 
-    lastInstance.rootNode.dispose()
+    // Dispose root node
+    model.rootNode.dispose()
 
-    placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== lastInstance.id)
+    // Update refs and state
+    placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== instanceId)
     setPlacedCounts(prev => ({
       ...prev,
-      [modelId]: Math.max(0, (prev[modelId] || 0) - 1)
+      [model.modelId]: Math.max(0, (prev[model.modelId] || 0) - 1)
     }))
+
+    // Clear selection if this was selected
+    if (selectedInstanceId === instanceId) {
+      setSelectedInstanceId(null)
+    }
 
     if (settings.cameraAutoFraming) {
       frameCameraToFit()
     }
 
-    // Update total dimensions
     updateTotalDimensions()
+  }
+
+  // Rotate model
+  const rotateModel = (instanceId: string, degrees: number) => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    const model = placedModelsRef.current.find(m => m.id === instanceId)
+    if (!model) return
+
+    // Save current position
+    const currentPosition = model.rootNode.position.clone()
+
+    // Rotate around Y axis
+    model.rootNode.rotation.y += (degrees * Math.PI) / 180
+
+    // Restore position (rotation shouldn't change position)
+    model.rootNode.position = currentPosition
+
+    // Update bounding box
+    model.rootNode.computeWorldMatrix(true)
+    model.meshes.forEach(m => m.computeWorldMatrix(true))
+    updateBoundingBoxPosition(model.rootNode, scene)
+    updatePlacedModelBounds(model.rootNode)
+    updateTotalDimensions()
+  }
+
+  // Duplicate model
+  const duplicateModel = async (instanceId: string) => {
+    const model = placedModelsRef.current.find(m => m.id === instanceId)
+    if (!model) return
+
+    // Add the same model again
+    await addModel(model.modelId)
+  }
+
+  // Remove model (for catalog compatibility)
+  const removeModel = (modelId: number) => {
+    const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
+    if (instances.length === 0) return
+    const lastInstance = instances[instances.length - 1]
+    removeModelByInstanceId(lastInstance.id)
+  }
+
+  // Apply material to selected model
+  const applyMaterial = async (texturePath: string) => {
+    const scene = sceneRef.current
+    if (!scene || !selectedInstanceId) return
+
+    const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+    if (!model) return
+
+    const { Texture, StandardMaterial } = await import('@babylonjs/core')
+
+    // Create or update material for each mesh
+    model.meshes.forEach((mesh, index) => {
+      const matName = `${selectedInstanceId}_material_${index}`
+      let material = scene.getMaterialByName(matName) as any
+
+      if (!material) {
+        material = new StandardMaterial(matName, scene)
+        mesh.material = material
+      }
+
+      // Load and apply texture
+      const texture = new Texture(`/Tiled Scans/${texturePath}`, scene)
+      texture.uScale = 2
+      texture.vScale = 2
+      material.diffuseTexture = texture
+      material.specularColor = new Color3(0.2, 0.2, 0.2)
+    })
+
+    setShowMaterialPicker(false)
+    setToast({ open: true, title: 'Material Applied', type: 'success' })
   }
 
   // Clear all
@@ -1329,7 +1519,7 @@ export default function Page() {
     placedModelsRef.current.forEach(model => {
       const bboxMesh = scene.getMeshByName(`${model.id}_bbox`)
       if (bboxMesh) bboxMesh.dispose()
-      
+
       model.rootNode.dispose()
     })
 
@@ -1345,10 +1535,10 @@ export default function Page() {
   // Handle catalog selection - show bounding box briefly then auto-place
   const handleCatalogSelect = async (modelId: number) => {
     console.log('Model selected:', modelId)
-    
+
     // Show bounding box preview first
     await previewModel(modelId)
-    
+
     // Auto-place after brief delay to show the bounding box
     setTimeout(() => {
       addModel(modelId)
@@ -1507,308 +1697,454 @@ export default function Page() {
       />
       <Box className="app-container">
 
-      {/* Left Sidebar - Action Buttons */}
-      <Box className="left-sidebar">
-        {[
-          { label: "Undo", icon: <RotateCcw size={16} /> },
-          { label: "Grid", icon: <Grid size={16} />, action: () => setSettings(s => ({ ...s, showGrid: !s.showGrid })) },
-          { label: "Camera", icon: <Camera size={16} />, action: frameCameraToFit },
-          { label: "Image", icon: <ImageIcon size={16} /> },
-          { label: "Download", icon: <Download size={16} /> },
-        ].map((item, index) => (
-          <IconButton
-            key={index}
-            onClick={item.action}
-            className="action-btn"
+        {/* Selection Toolbar */}
+        {selectedInstanceId && (() => {
+          const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+          if (!selectedModel) return null
+
+          return (
+            <Box
+              style={{
+                position: 'fixed',
+                top: '20px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 25,
+                background: 'white',
+                padding: '8px',
+                borderRadius: '12px',
+                border: '1px solid var(--gray-6)',
+                boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+                display: 'flex',
+                gap: '8px',
+                alignItems: 'center'
+              }}
+            >
+              <Button
+                onClick={() => rotateModel(selectedInstanceId, -90)}
+                variant="outline"
+                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                title="Rotate Left"
+              >
+                <RotateCcw size={18} />
+              </Button>
+              <Button
+                onClick={() => rotateModel(selectedInstanceId, 90)}
+                variant="outline"
+                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                title="Rotate Right"
+              >
+                <RotateCw size={18} />
+              </Button>
+              <Button
+                onClick={() => duplicateModel(selectedInstanceId)}
+                variant="outline"
+                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                title="Duplicate"
+              >
+                <Copy size={18} />
+              </Button>
+              <Button
+                onClick={() => removeModelByInstanceId(selectedInstanceId)}
+                variant="outline"
+                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer', color: '#d32f2f' }}
+                title="Delete"
+              >
+                <Trash2 size={18} />
+              </Button>
+              <Box style={{ width: '1px', height: '24px', background: 'var(--gray-6)' }} />
+              <Button
+                onClick={() => setShowMaterialPicker(true)}
+                variant="outline"
+                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                title="Materials"
+              >
+                <Palette size={18} />
+              </Button>
+            </Box>
+          )
+        })()}
+
+        {/* Material Picker Dialog */}
+        {showMaterialPicker && (
+          <Box
             style={{
-              backgroundColor: item.label === "Grid" && settings.showGrid ? "#4c8bf5" : "black",
-              color: "white",
-              border: "1px solid white",
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(0,0,0,0.5)',
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px'
             }}
-            variant="solid"
+            onClick={() => setShowMaterialPicker(false)}
           >
-            {item.icon}
-          </IconButton>
-        ))}
-      </Box>
-
-      {/* Main Content Area */}
-      <Box className="main-canvas-area">
-        <Box className="canvas-container">
-          <canvas
-            ref={canvasRef}
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
-              outline: 'none',
-              touchAction: 'none'
-            }}
-            onContextMenu={(e) => e.preventDefault()}
-          />
-
-          {isLoading && (
-            <Box className="loading-overlay">
-              <Text>Loading...</Text>
+            <Box
+              style={{
+                background: 'white',
+                borderRadius: '12px',
+                padding: '24px',
+                maxWidth: '800px',
+                maxHeight: '80vh',
+                width: '100%',
+                overflowY: 'auto'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Flex justify="between" align="center" mb="4">
+                <Text size="5" weight="bold">Select Material</Text>
+                <Button variant="ghost" onClick={() => setShowMaterialPicker(false)}>✕</Button>
+              </Flex>
+              <Box
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
+                  gap: '12px'
+                }}
+              >
+                {fabricTextures.map((texture) => (
+                  <Box
+                    key={texture}
+                    onClick={() => applyMaterial(texture)}
+                    style={{
+                      cursor: 'pointer',
+                      border: '2px solid var(--gray-6)',
+                      borderRadius: '8px',
+                      overflow: 'hidden',
+                      transition: 'all 0.2s',
+                      aspectRatio: '1'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = '#4c8bf5'
+                      e.currentTarget.style.transform = 'scale(1.05)'
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = 'var(--gray-6)'
+                      e.currentTarget.style.transform = 'scale(1)'
+                    }}
+                  >
+                    <img
+                      src={`/Tiled Scans/${texture}`}
+                      alt={texture}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover'
+                      }}
+                    />
+                  </Box>
+                ))}
+              </Box>
             </Box>
-          )}
+          </Box>
+        )}
 
-          {/* Drag hint - show when snap is disabled */}
-          {!settings.snapItems && placedModelsRef.current.length > 0 && (
-            <Box className="drag-hint">
-              <Text size="1">
-                💡 Drag models to reposition
-              </Text>
-            </Box>
-          )}
+        {/* Left Sidebar - Action Buttons */}
+        <Box className="left-sidebar">
+          {[
+            { label: "Undo", icon: <RotateCcw size={16} /> },
+            { label: "Grid", icon: <Grid size={16} />, action: () => setSettings(s => ({ ...s, showGrid: !s.showGrid })) },
+            { label: "Camera", icon: <Camera size={16} />, action: frameCameraToFit },
+            { label: "Image", icon: <ImageIcon size={16} /> },
+            { label: "Download", icon: <Download size={16} /> },
+          ].map((item, index) => (
+            <IconButton
+              key={index}
+              onClick={item.action}
+              className="action-btn"
+              style={{
+                backgroundColor: item.label === "Grid" && settings.showGrid ? "#4c8bf5" : "black",
+                color: "white",
+                border: "1px solid white",
+              }}
+              variant="solid"
+            >
+              {item.icon}
+            </IconButton>
+          ))}
         </Box>
-      </Box>
 
-      {/* Right Panel */}
-      <Box
-        className={`right-panel ${panelExpanded ? 'expanded' : ''}`}
-        onClick={() => !panelExpanded && setPanelExpanded(true)}
-      >
-        {/* Mobile drag handle */}
-        <Box 
-          className="right-panel-handle"
-          onClick={(e) => {
-            e.stopPropagation()
-            setPanelExpanded(!panelExpanded)
-          }}
-        />
-        <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
-          <Tabs.List style={{ width: '100%', display: 'flex' }}>
-            <Tabs.Trigger value="0" className="tab-trigger">DESIGN</Tabs.Trigger>
-            <Tabs.Trigger value="1" className="tab-trigger">SUMMARY</Tabs.Trigger>
-            <Tabs.Trigger value="2" className="tab-trigger">NEXT</Tabs.Trigger>
-            <Tabs.Trigger value="3" className="tab-trigger" style={{ justifyContent: 'center' }}>
-              <Settings size={16} />
-            </Tabs.Trigger>
-          </Tabs.List>
+        {/* Main Content Area */}
+        <Box className="main-canvas-area">
+          <Box className="canvas-container">
+            <canvas
+              ref={canvasRef}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                outline: 'none',
+                touchAction: 'none'
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+            />
 
-          <Box className="right-panel-tabs">
-            <Tabs.Content value="0">
-              <ProductCatalog
-                counts={placedCounts}
-                selectedId={selectedModelId}
-                onSelect={handleCatalogSelect}
-                onAddInstance={handleAddInstance}
-                onRemoveInstance={handleRemoveInstance}
-              />
-            </Tabs.Content>
+            {isLoading && (
+              <Box className="loading-overlay">
+                <Text>Loading...</Text>
+              </Box>
+            )}
 
-            <Tabs.Content value="1">
-              <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <Text size="5" weight="bold" mb="4" as="div">Summary</Text>
+            {/* Drag hint - show when snap is disabled */}
+            {!settings.snapItems && placedModelsRef.current.length > 0 && (
+              <Box className="drag-hint">
+                <Text size="1">
+                  💡 Drag models to reposition
+                </Text>
+              </Box>
+            )}
+          </Box>
+        </Box>
 
-                <Box mb="6">
-                  <Text size="3" weight="medium" mb="3" as="div">Placed Models</Text>
-                  <Flex direction="column" gap="2">
-                    {Object.entries(placedCounts).filter(([, count]) => count > 0).map(([id, count]) => (
-                      <Box key={id} p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
-                        <Flex justify="between" align="center">
-                          <Text size="2">Model {id}</Text>
-                          <Flex gap="2" align="center">
-                            <Text size="2" weight="medium">×{count}</Text>
-                            <IconButton
-                              size="1"
-                              variant="soft"
-                              onClick={() => handleRemoveInstance(parseInt(id))}
-                            >
-                              <Minus size={12} />
-                            </IconButton>
-                            <IconButton
-                              size="1"
-                              variant="soft"
-                              onClick={() => handleAddInstance(parseInt(id))}
-                            >
-                              <Plus size={12} />
-                            </IconButton>
+        {/* Right Panel */}
+        <Box
+          className={`right-panel ${panelExpanded ? 'expanded' : ''}`}
+          onClick={() => !panelExpanded && setPanelExpanded(true)}
+        >
+          {/* Mobile drag handle */}
+          <Box
+            className="right-panel-handle"
+            onClick={(e) => {
+              e.stopPropagation()
+              setPanelExpanded(!panelExpanded)
+            }}
+          />
+          <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
+            <Tabs.List style={{ width: '100%', display: 'flex' }}>
+              <Tabs.Trigger value="0" className="tab-trigger">DESIGN</Tabs.Trigger>
+              <Tabs.Trigger value="1" className="tab-trigger">SUMMARY</Tabs.Trigger>
+              <Tabs.Trigger value="2" className="tab-trigger">NEXT</Tabs.Trigger>
+              <Tabs.Trigger value="3" className="tab-trigger" style={{ justifyContent: 'center' }}>
+                <Settings size={16} />
+              </Tabs.Trigger>
+            </Tabs.List>
+
+            <Box className="right-panel-tabs">
+              <Tabs.Content value="0">
+                <ProductCatalog
+                  counts={placedCounts}
+                  selectedId={selectedModelId}
+                  onSelect={handleCatalogSelect}
+                  onAddInstance={handleAddInstance}
+                  onRemoveInstance={handleRemoveInstance}
+                />
+              </Tabs.Content>
+
+              <Tabs.Content value="1">
+                <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                  <Text size="5" weight="bold" mb="4" as="div">Summary</Text>
+
+                  <Box mb="6">
+                    <Text size="3" weight="medium" mb="3" as="div">Placed Models</Text>
+                    <Flex direction="column" gap="2">
+                      {Object.entries(placedCounts).filter(([, count]) => count > 0).map(([id, count]) => (
+                        <Box key={id} p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
+                          <Flex justify="between" align="center">
+                            <Text size="2">Model {id}</Text>
+                            <Flex gap="2" align="center">
+                              <Text size="2" weight="medium">×{count}</Text>
+                              <IconButton
+                                size="1"
+                                variant="soft"
+                                onClick={() => handleRemoveInstance(parseInt(id))}
+                              >
+                                <Minus size={12} />
+                              </IconButton>
+                              <IconButton
+                                size="1"
+                                variant="soft"
+                                onClick={() => handleAddInstance(parseInt(id))}
+                              >
+                                <Plus size={12} />
+                              </IconButton>
+                            </Flex>
                           </Flex>
-                        </Flex>
-                      </Box>
-                    ))}
-                    {Object.values(placedCounts).every(c => c === 0) && (
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>No models placed yet</Text>
-                    )}
+                        </Box>
+                      ))}
+                      {Object.values(placedCounts).every(c => c === 0) && (
+                        <Text size="2" style={{ color: 'var(--gray-11)' }}>No models placed yet</Text>
+                      )}
+                    </Flex>
+                  </Box>
+
+                  <Box style={{ marginTop: 'auto' }}>
+                    <Button onClick={clearAll} variant="outline" style={{ width: '100%' }}>
+                      <RotateCcw size={14} style={{ marginRight: 8 }} />
+                      Clear All
+                    </Button>
+                  </Box>
+                </Box>
+              </Tabs.Content>
+
+              <Tabs.Content value="2">
+                <Box p="5" style={{ height: '100%' }}>
+                  <Text size="5" weight="bold" mb="2" as="div">Download</Text>
+                  <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
+                    Export your design in various formats
+                  </Text>
+
+                  <Flex direction="column" gap="3">
+                    <Button
+                      size="3"
+                      variant="outline"
+                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      onClick={handleGeneratePDF}
+                      disabled={isExporting || placedModelsRef.current.length === 0}
+                    >
+                      <FileText size={16} style={{ marginRight: 8 }} />
+                      {isExporting ? 'Generating...' : 'Generate PDF'}
+                    </Button>
+                    <Button
+                      size="3"
+                      variant="outline"
+                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      onClick={handleExportImage}
+                      disabled={isExporting || placedModelsRef.current.length === 0}
+                    >
+                      <Image size={16} style={{ marginRight: 8 }} />
+                      {isExporting ? 'Exporting...' : 'High-res Image'}
+                    </Button>
+                    <Button
+                      size="3"
+                      variant="outline"
+                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      onClick={handleExportGLB}
+                      disabled={isExporting || placedModelsRef.current.length === 0}
+                    >
+                      <BoxIcon size={16} style={{ marginRight: 8 }} />
+                      {isExporting ? 'Exporting...' : 'GLB 3D Model'}
+                    </Button>
+                  </Flex>
+
+                  <Text size="5" weight="bold" mt="6" mb="2" as="div">Share</Text>
+                  <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
+                    Share your design with others
+                  </Text>
+                  <Flex direction="column" gap="3">
+                    <EmailDialog onSend={handleSendEmail} />
+                    <QRDialog />
                   </Flex>
                 </Box>
+              </Tabs.Content>
 
-                <Box style={{ marginTop: 'auto' }}>
-                  <Button onClick={clearAll} variant="outline" style={{ width: '100%' }}>
-                    <RotateCcw size={14} style={{ marginRight: 8 }} />
-                    Clear All
-                  </Button>
+              <Tabs.Content value="3">
+                <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                  <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
+
+                  <Flex direction="column" gap="4">
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Snap Items (Auto-Placement)</Text>
+                        <Switch
+                          checked={settings.snapItems}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        {settings.snapItems
+                          ? "Models auto-snap edge-to-edge. Turn OFF to drag models freely."
+                          : "Models can be dragged freely on the floor/grid."
+                        }
+                      </Text>
+                      {!settings.snapItems && (
+                        <Box mt="2" p="2" style={{ backgroundColor: '#e8f4e8', borderRadius: 4 }}>
+                          <Text size="1" style={{ color: '#2a7a2a' }}>
+                            ✓ Free movement enabled - click and drag any model to reposition
+                          </Text>
+                        </Box>
+                      )}
+                    </Box>
+
+                    <Box>
+                      <Text size="3" weight="medium" mb="2">Placement Mode</Text>
+                      <Text size="1" style={{ color: 'var(--gray-11)', marginBottom: 8, display: 'block' }}>
+                        Direction for auto-placing new models
+                      </Text>
+                      <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as any)}>
+                        <Select.Trigger style={{ width: '100%' }} />
+                        <Select.Content>
+                          <Select.Item value="right">Right</Select.Item>
+                          <Select.Item value="left">Left</Select.Item>
+                          <Select.Item value="alternate">Alternate</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </Box>
+
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Camera Auto Framing</Text>
+                        <Switch
+                          checked={settings.cameraAutoFraming}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        Automatically adjust camera to frame the design
+                      </Text>
+                    </Box>
+
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Show Grid</Text>
+                        <Switch
+                          checked={settings.showGrid}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        Display reference grid in the 3D view
+                      </Text>
+                    </Box>
+
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Show Measurements</Text>
+                        <Switch
+                          checked={settings.showMeasurements}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        Display dimensions on screen
+                      </Text>
+                    </Box>
+
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Show Shadows</Text>
+                        <Switch
+                          checked={settings.showShadows}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showShadows: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        Render realistic shadows from models
+                      </Text>
+                    </Box>
+
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Text size="3" weight="medium">Dim Environment</Text>
+                        <Switch
+                          checked={settings.dimEnvironment}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, dimEnvironment: checked }))}
+                        />
+                      </Flex>
+                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
+                        Reduce ambient lighting for a darker scene
+                      </Text>
+                    </Box>
+                  </Flex>
                 </Box>
-              </Box>
-            </Tabs.Content>
-
-            <Tabs.Content value="2">
-              <Box p="5" style={{ height: '100%' }}>
-                <Text size="5" weight="bold" mb="2" as="div">Download</Text>
-                <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
-                  Export your design in various formats
-                </Text>
-
-                <Flex direction="column" gap="3">
-                  <Button 
-                    size="3" 
-                    variant="outline" 
-                    style={{ height: "44px", justifyContent: "flex-start" }}
-                    onClick={handleGeneratePDF}
-                    disabled={isExporting || placedModelsRef.current.length === 0}
-                  >
-                    <FileText size={16} style={{ marginRight: 8 }} />
-                    {isExporting ? 'Generating...' : 'Generate PDF'}
-                  </Button>
-                  <Button 
-                    size="3" 
-                    variant="outline" 
-                    style={{ height: "44px", justifyContent: "flex-start" }}
-                    onClick={handleExportImage}
-                    disabled={isExporting || placedModelsRef.current.length === 0}
-                  >
-                    <Image size={16} style={{ marginRight: 8 }} />
-                    {isExporting ? 'Exporting...' : 'High-res Image'}
-                  </Button>
-                  <Button 
-                    size="3" 
-                    variant="outline" 
-                    style={{ height: "44px", justifyContent: "flex-start" }}
-                    onClick={handleExportGLB}
-                    disabled={isExporting || placedModelsRef.current.length === 0}
-                  >
-                    <BoxIcon size={16} style={{ marginRight: 8 }} />
-                    {isExporting ? 'Exporting...' : 'GLB 3D Model'}
-                  </Button>
-                </Flex>
-
-                <Text size="5" weight="bold" mt="6" mb="2" as="div">Share</Text>
-                <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
-                  Share your design with others
-                </Text>
-                <Flex direction="column" gap="3">
-                  <EmailDialog onSend={handleSendEmail} />
-                  <QRDialog />
-                </Flex>
-              </Box>
-            </Tabs.Content>
-
-            <Tabs.Content value="3">
-              <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
-
-                <Flex direction="column" gap="4">
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Snap Items (Auto-Placement)</Text>
-                      <Switch
-                        checked={settings.snapItems}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      {settings.snapItems 
-                        ? "Models auto-snap edge-to-edge. Turn OFF to drag models freely."
-                        : "Models can be dragged freely on the floor/grid."
-                      }
-                    </Text>
-                    {!settings.snapItems && (
-                      <Box mt="2" p="2" style={{ backgroundColor: '#e8f4e8', borderRadius: 4 }}>
-                        <Text size="1" style={{ color: '#2a7a2a' }}>
-                          ✓ Free movement enabled - click and drag any model to reposition
-                        </Text>
-                      </Box>
-                    )}
-                  </Box>
-
-                  <Box>
-                    <Text size="3" weight="medium" mb="2">Placement Mode</Text>
-                    <Text size="1" style={{ color: 'var(--gray-11)', marginBottom: 8, display: 'block' }}>
-                      Direction for auto-placing new models
-                    </Text>
-                    <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as any)}>
-                      <Select.Trigger style={{ width: '100%' }} />
-                      <Select.Content>
-                        <Select.Item value="right">Right</Select.Item>
-                        <Select.Item value="left">Left</Select.Item>
-                        <Select.Item value="alternate">Alternate</Select.Item>
-                      </Select.Content>
-                    </Select.Root>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Camera Auto Framing</Text>
-                      <Switch
-                        checked={settings.cameraAutoFraming}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Automatically adjust camera to frame the design
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Show Grid</Text>
-                      <Switch
-                        checked={settings.showGrid}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Display reference grid in the 3D view
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Show Measurements</Text>
-                      <Switch
-                        checked={settings.showMeasurements}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Display dimensions on screen
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Show Shadows</Text>
-                      <Switch
-                        checked={settings.showShadows}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showShadows: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Render realistic shadows from models
-                    </Text>
-                  </Box>
-
-                  <Box>
-                    <Flex align="center" justify="between" mb="2">
-                      <Text size="3" weight="medium">Dim Environment</Text>
-                      <Switch
-                        checked={settings.dimEnvironment}
-                        onCheckedChange={(checked) => setSettings(prev => ({ ...prev, dimEnvironment: checked }))}
-                      />
-                    </Flex>
-                    <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                      Reduce ambient lighting for a darker scene
-                    </Text>
-                  </Box>
-                </Flex>
-              </Box>
-            </Tabs.Content>
-          </Box>
-        </Tabs.Root>
+              </Tabs.Content>
+            </Box>
+          </Tabs.Root>
+        </Box>
       </Box>
-    </Box>
     </>
   )
 }
