@@ -653,11 +653,22 @@ export default function Page() {
     const totalRoot = new TransformNode('__totalDimensions', scene)
     
     // Helper to create text label
-    const createLabel = (text: string, position: Vector3) => {
+    const createLabel = (text: string, position: Vector3, opts?: { flat?: boolean }) => {
       const uid = Math.floor(Math.random() * 1000000)
       const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 3, height: 1 }, scene)
       labelPlane.position = position
-      labelPlane.billboardMode = 7 // BillboardMode.ALL
+
+      // Optionally render flat on the ground (no billboard) or billboard to face camera
+      if (opts?.flat) {
+        labelPlane.billboardMode = 0
+        // rotate to lie flat on ground
+        labelPlane.rotation.x = Math.PI / 2
+        // small lift to avoid z-fighting with ground
+        labelPlane.position.y = Math.max(position.y, min.y + 0.01)
+      } else {
+        labelPlane.billboardMode = 7 // BillboardMode.ALL
+      }
+
       // Ensure labels render on top of geometry so they don't get occluded
       labelPlane.renderingGroupId = 2
       labelPlane.isPickable = false
@@ -732,9 +743,8 @@ export default function Page() {
     widthTick2.color = lineColor
     widthTick2.parent = totalRoot
 
-    // Width Label - numeric only (mm)
-    // Lift the width label slightly above ground to prevent clipping with ground
-    createLabel(`${(width * 1000).toFixed(0)} (mm)`, new Vector3((min.x + max.x) / 2, widthY + 0.1, widthZ))
+    // Width Label - place flat on the ground (like depth) so it's readable and not occluded
+    createLabel(`${(width * 1000).toFixed(0)} (mm)`, new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), { flat: true })
 
 
     // --- HEIGHT ---
@@ -830,7 +840,8 @@ export default function Page() {
 
     // Depth Label - numeric only (mm)
     const depthLabelOffsetX = cam && cam.position.x <= centerX ? 0.5 : -0.5
-    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + depthLabelOffsetX, depthY, (min.z + max.z) / 2))
+    // Put the depth value as a flat label on the ground (flat option)
+    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + depthLabelOffsetX, depthY, (min.z + max.z) / 2), { flat: true })
   }
 
   // Shadow control effect
