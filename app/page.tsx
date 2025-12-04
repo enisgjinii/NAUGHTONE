@@ -354,7 +354,7 @@ export default function Page() {
     const meshes = scene.meshes.filter(
       m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
     )
-    if (meshes.length === 0) return
+    if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
 
     meshes.forEach(m => m.computeWorldMatrix(true))
 
@@ -609,7 +609,7 @@ export default function Page() {
     const meshes = scene.meshes.filter(
       m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
     )
-    if (meshes.length === 0) return
+    if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
 
     meshes.forEach(m => m.computeWorldMatrix(true))
 
@@ -669,7 +669,7 @@ export default function Page() {
     const meshes = scene.meshes.filter(
       m => (m.parent === root || m.parent?.parent === root) && m.isVisible
     )
-    if (meshes.length === 0) return null
+    if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return null
 
     let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
     let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()

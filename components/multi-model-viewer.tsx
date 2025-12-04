@@ -211,8 +211,9 @@ export default function MultiModelViewer({
     if (!ray) return
 
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const intersection = ray.intersectsPlane(plane)
-    if (!intersection) return
+    const distance = ray.intersectsPlane(plane)
+    if (typeof distance !== 'number') return
+    const intersection = ray.origin.add(ray.direction.scale(distance))
 
     draggingRef.current = {
       root: foundRoot,
@@ -236,13 +237,14 @@ export default function MultiModelViewer({
     const ray = scene.createPickingRay(
       scene.pointerX,
       scene.pointerY,
-      undefined,
-      cameraRef.current || undefined
+      null,
+      cameraRef.current || null
     )
 
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const intersection = ray.intersectsPlane(plane)
-    if (!intersection) return
+    const distance = ray.intersectsPlane(plane)
+    if (typeof distance !== 'number') return
+    const intersection = ray.origin.add(ray.direction.scale(distance))
 
     const newPos = intersection.add(offset)
     newPos.y = planeY

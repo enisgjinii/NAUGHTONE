@@ -17,7 +17,6 @@ import {
   TransformNode,
   CubeTexture,
   PBRMaterial,
-  Texture,
   GlowLayer,
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
@@ -62,8 +61,6 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
   const engineRef = useRef<Engine | null>(null)
   // track placed instance counts per group
   const placedCountRef = useRef<Record<number, number>>({})
-  // track rightmost X position per group for snapping
-  const placedRightmostRef = useRef<Record<number, number>>({})
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -80,7 +77,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       sceneRef.current = scene
 
       // Disable Babylon's default loading screen if available
-      try { (SceneLoader as any).ShowLoadingScreen = false } catch (e) { /* ignore */ }
+      try { (SceneLoader as any).ShowLoadingScreen = false } catch (_e) { /* ignore */ }
 
       scene.clearColor = new Color4(0, 0, 0, 0)
 
@@ -102,7 +99,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       camera.panningSensibility = 0;
 
       if (onCameraReady) {
-        try { onCameraReady(camera) } catch (e) { /* ignore */ }
+        try { onCameraReady(camera) } catch (_e) { /* ignore */ }
       }
 
       // === ENHANCED PBR LIGHTING SETUP ===
@@ -139,27 +136,35 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       scene.imageProcessingConfiguration.contrast = 1.1
       
       // 6. Default rendering pipeline for post-processing effects
-      if (!isThumbnail) {
-        const pipeline = new DefaultRenderingPipeline('defaultPipeline', true, scene, [camera])
-        pipeline.bloomEnabled = true
-        pipeline.bloomThreshold = 0.8
-        pipeline.bloomWeight = 0.3
-        pipeline.bloomKernel = 64
-        pipeline.bloomScale = 0.5
-        
-        // Anti-aliasing
-        pipeline.fxaaEnabled = true
-        pipeline.samples = 4
-        
-        // Subtle vignette for depth
-        pipeline.imageProcessingEnabled = true
-        pipeline.imageProcessing.vignetteEnabled = true
-        pipeline.imageProcessing.vignetteWeight = 1.5
-        pipeline.imageProcessing.vignetteCameraFov = 0.5
-        
-        // Sharpen for crisp details
-        pipeline.sharpenEnabled = true
-        pipeline.sharpen.edgeAmount = 0.2
+      if (!isThumbnail && scene && camera && engine) {
+        try {
+          const pipeline = new DefaultRenderingPipeline('defaultPipeline', true, scene, [camera])
+          pipeline.bloomEnabled = true
+          pipeline.bloomThreshold = 0.8
+          pipeline.bloomWeight = 0.3
+          pipeline.bloomKernel = 64
+          pipeline.bloomScale = 0.5
+          
+          // Anti-aliasing
+          pipeline.fxaaEnabled = true
+          pipeline.samples = 4
+          
+          // Subtle vignette for depth
+          pipeline.imageProcessingEnabled = true
+          if (pipeline.imageProcessing) {
+            pipeline.imageProcessing.vignetteEnabled = true
+            pipeline.imageProcessing.vignetteWeight = 1.5
+            pipeline.imageProcessing.vignetteCameraFov = 0.5
+          }
+          
+          // Sharpen for crisp details
+          pipeline.sharpenEnabled = true
+          if (pipeline.sharpen) {
+            pipeline.sharpen.edgeAmount = 0.2
+          }
+        } catch (error) {
+          console.warn('Failed to create rendering pipeline:', error)
+        }
       }
       
       // 7. Glow layer for subtle material highlights
@@ -371,7 +376,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
 
       if (onSceneReady) {
-        try { onSceneReady(scene) } catch (e) { /* ignore */ }
+        try { onSceneReady(scene) } catch (_e) { /* ignore */ }
       }
 
       return scene
@@ -401,9 +406,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
     return () => {
       window.removeEventListener('resize', handleResize)
-      try { engine.dispose() } catch (e) { /* ignore */ }
+      try { engine.dispose() } catch (_e) { /* ignore */ }
       if (sceneRef.current) {
-        try { sceneRef.current.dispose() } catch (e) { /* ignore */ }
+        try { sceneRef.current.dispose() } catch (_e) { /* ignore */ }
       }
     }
   }, [modelPath])
@@ -450,6 +455,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         !m.name.startsWith('bboxLines')
       )
       if (!relevant.length) return null
+      if (!relevant[0] || !relevant[0].getBoundingInfo()) return null
       let minVec = relevant[0].getBoundingInfo().boundingBox.minimumWorld.clone()
       let maxVec = relevant[0].getBoundingInfo().boundingBox.maximumWorld.clone()
       for (let i = 1; i < relevant.length; i++) {
@@ -469,6 +475,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // only original source meshes (avoid cloning previously cloned instances)
       const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId && (m as any).metadata?.original)
       if (originals.length === 0) return
+      if (!originals[0] || !originals[0].getBoundingInfo()) {
+        console.error('Original mesh missing bounding info')
+        return
+      }
 
       const sceneBounds = computeSceneBounds()
       console.log('📏 Scene bounds before placement:', sceneBounds ? {
@@ -592,7 +602,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
       // Create bounding box for the cloned instance
       try {
-        if (clonedMeshes.length > 0) {
+        if (clonedMeshes.length > 0 && clonedMeshes[0] && clonedMeshes[0].getBoundingInfo()) {
           // Force bounding info update
           clonedMeshes.forEach(m => m.computeWorldMatrix(true))
           
@@ -695,7 +705,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       })
       // Reframe camera to visible model(s)
       const visibleMeshes = scene.meshes.filter(m => m.isVisible && m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
-      if (visibleMeshes.length > 0) {
+      if (visibleMeshes.length > 0 && visibleMeshes[0] && visibleMeshes[0].getBoundingInfo()) {
         try {
           let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let max = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -732,7 +742,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       if (bboxRoot) {
         bboxRoot.dispose()
       }
-      if ((activeModel === 1 || activeModel === 2) && visibleMeshes.length > 0) {
+      if ((activeModel === 1 || activeModel === 2) && visibleMeshes.length > 0 && visibleMeshes[0] && visibleMeshes[0].getBoundingInfo()) {
         try {
           let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let max = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -796,14 +806,16 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
     function getInstanceRoots(): TransformNode[] {
       // Return instance roots for both model 1 and model 2
+      if (!scene) return []
       return scene.transformNodes.filter(t => 
         (t.name.startsWith('model1') || t.name.startsWith('model2')) && t.name.includes('_inst_')
       )
     }
 
     function getBoundingBoxWorld(root: TransformNode) {
+      if (!scene) return null
       const meshes = scene.meshes.filter(m => m.parent === root || m.parent?.parent === root || m === root)
-      if (meshes.length === 0) {
+      if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) {
         // no meshes, fallback
         return null
       }
@@ -821,24 +833,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       return { min, max }
     }
 
-    function getLocalAnchorsFromBounds(min: Vector3, max: Vector3) {
-      const center = min.add(max).scale(0.5)
-      const size = max.subtract(min)
-      // anchors relative to group center (root origin is at center when created)
-      const halfX = size.x / 2
-      const halfZ = size.z / 2
-      return {
-        right: new Vector3(halfX, 0, 0),
-        left: new Vector3(-halfX, 0, 0),
-        front: new Vector3(0, 0, halfZ),
-        back: new Vector3(0, 0, -halfZ)
-      }
-    }
 
-    function getWorldAnchor(root: TransformNode, localAnchor: Vector3) {
-      // anchors are defined in root-local space (root origin is group center)
-      return Vector3.TransformCoordinates(localAnchor, root.getWorldMatrix())
-    }
 
     function setRootPositionWorld(root: TransformNode, worldPos: Vector3) {
       const p = root.parent
@@ -866,12 +861,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       const draggedMaxX = draggedBounds.max.x
       const draggedMinZ = draggedBounds.min.z
       const draggedMaxZ = draggedBounds.max.z
-      const draggedCenterY = (draggedBounds.min.y + draggedBounds.max.y) / 2
 
       for (const n of neighbors) {
-        if (n === draggedRoot) continue
+        if (n === draggedRoot) { continue }
         const nb = getBoundingBoxWorld(n)
-        if (!nb) continue
+        if (!nb) { continue }
         
         const neighborMinX = nb.min.x
         const neighborMaxX = nb.max.x
@@ -955,17 +949,19 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           const ray = pick.ray
           if (!ray) return
           const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
-          const intersection = ray.intersectsPlane(plane)
-          if (!intersection) return
+          const distance = ray.intersectsPlane(plane)
+          if (typeof distance !== 'number') return
+          const intersection = ray.origin.add(ray.direction.scale(distance))
           dragOffset = root.getAbsolutePosition().subtract(intersection)
           break
         }
         case PointerEventTypes.POINTERMOVE: {
-          if (!draggingRoot) return
-          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, undefined, scene.activeCamera || undefined)
+          if (!draggingRoot || !scene) return
+          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera || null)
           const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
-          const intersection = pick.intersectsPlane(plane)
-          if (!intersection) return
+          const distance = pick.intersectsPlane(plane)
+          if (typeof distance !== 'number') return
+          const intersection = pick.origin.add(pick.direction.scale(distance))
           const newWorld = intersection.add(dragOffset)
           // keep height constant
           newWorld.y = draggingRoot.getAbsolutePosition().y
@@ -991,7 +987,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     return () => {
       try {
         scene.onPointerObservable.remove(pointerCallback)
-      } catch (e) { /* ignore */ }
+      } catch (_e) { /* ignore */ }
     }
   }, [sceneRef.current, snapStep])
 
@@ -1022,8 +1018,8 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)
-        } catch (e) {
-          console.warn('Failed to create grid', e)
+        } catch (_e) {
+          console.warn('Failed to create grid')
         }
       } else {
         root.setEnabled(true)
