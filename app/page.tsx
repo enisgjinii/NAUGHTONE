@@ -247,6 +247,20 @@ export default function Page() {
     camera.detachControl()
   }
 
+  // Helper to check if models collide (overlap in 3D space)
+  const checkCollision = (posA: Vector3, boundsA: { min: Vector3; max: Vector3 }, posB: Vector3, boundsB: { min: Vector3; max: Vector3 }): boolean => {
+    const minA = boundsA.min.add(posA)
+    const maxA = boundsA.max.add(posA)
+    const minB = boundsB.min.add(posB)
+    const maxB = boundsB.max.add(posB)
+
+    return (
+      minA.x < maxB.x && maxA.x > minB.x &&
+      minA.y < maxB.y && maxA.y > minB.y &&
+      minA.z < maxB.z && maxA.z > minB.z
+    )
+  }
+
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     // Update cursor for hoverable models when not dragging
@@ -290,12 +304,61 @@ export default function Page() {
       newPos.z = Math.round(newPos.z / gridSize) * gridSize
     }
 
-    // Store target position for smooth interpolation
-    dragTargetRef.current = newPos.clone()
+    // Check for collisions with other models
+    const currentModel = placedModelsRef.current.find(m => m.id === root.name)
+    if (currentModel) {
+      const testBounds = {
+        min: new Vector3(
+          currentModel.boundingBox.min.x - currentModel.rootNode.position.x,
+          currentModel.boundingBox.min.y - currentModel.rootNode.position.y,
+          currentModel.boundingBox.min.z - currentModel.rootNode.position.z
+        ),
+        max: new Vector3(
+          currentModel.boundingBox.max.x - currentModel.rootNode.position.x,
+          currentModel.boundingBox.max.y - currentModel.rootNode.position.y,
+          currentModel.boundingBox.max.z - currentModel.rootNode.position.z
+        )
+      }
 
-    // Apply smooth interpolation for fluid movement
-    const lerpFactor = 0.35 // Adjust for smoothness (0.1 = very smooth, 1.0 = instant)
-    root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
+      // Check collision with all other models
+      let hasCollision = false
+      for (const otherModel of placedModelsRef.current) {
+        if (otherModel.id === root.name) continue
+
+        const otherBounds = {
+          min: new Vector3(
+            otherModel.boundingBox.min.x - otherModel.rootNode.position.x,
+            otherModel.boundingBox.min.y - otherModel.rootNode.position.y,
+            otherModel.boundingBox.min.z - otherModel.rootNode.position.z
+          ),
+          max: new Vector3(
+            otherModel.boundingBox.max.x - otherModel.rootNode.position.x,
+            otherModel.boundingBox.max.y - otherModel.rootNode.position.y,
+            otherModel.boundingBox.max.z - otherModel.rootNode.position.z
+          )
+        }
+
+        if (checkCollision(newPos, testBounds, otherModel.rootNode.position, otherBounds)) {
+          hasCollision = true
+          break
+        }
+      }
+
+      // Only update position if no collision
+      if (!hasCollision) {
+        // Store target position for smooth interpolation
+        dragTargetRef.current = newPos.clone()
+
+        // Apply smooth interpolation for fluid movement
+        const lerpFactor = 0.35 // Adjust for smoothness (0.1 = very smooth, 1.0 = instant)
+        root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
+      }
+    } else {
+      // Fallback if model not found in ref
+      dragTargetRef.current = newPos.clone()
+      const lerpFactor = 0.35
+      root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
+    }
 
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
@@ -1445,16 +1508,39 @@ export default function Page() {
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
-    // Save current position
-    const currentPosition = model.rootNode.position.clone()
-
-    // Rotate around Y axis
+    // Get the current world position center
+    const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
+    
+    // Save current root position
+    const oldRootPos = model.rootNode.position.clone()
+    
+    // Rotate around Y axis at root
     model.rootNode.rotation.y += (degrees * Math.PI) / 180
-
-    // Restore position (rotation shouldn't change position)
-    model.rootNode.position = currentPosition
-
-    // Update bounding box
+    
+    // Recompute matrices after rotation
+    model.rootNode.computeWorldMatrix(true)
+    model.meshes.forEach(m => m.computeWorldMatrix(true))
+    
+    // Calculate new world center after rotation
+    const meshes = model.meshes
+    if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
+    
+    let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    for (let i = 1; i < meshes.length; i++) {
+      if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+      newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+    }
+    
+    const newCenter = Vector3.Center(newMin, newMax)
+    
+    // Adjust root position to keep the center in the same place
+    const centerDiff = currentCenter.subtract(newCenter)
+    model.rootNode.position = oldRootPos.add(centerDiff)
+    
+    // Final update
     model.rootNode.computeWorldMatrix(true)
     model.meshes.forEach(m => m.computeWorldMatrix(true))
     updateBoundingBoxPosition(model.rootNode, scene)
@@ -1711,56 +1797,99 @@ export default function Page() {
                 transform: 'translateX(-50%)',
                 zIndex: 25,
                 background: 'white',
-                padding: '8px',
+                padding: '12px',
                 borderRadius: '12px',
                 border: '1px solid var(--gray-6)',
-                boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+                boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
                 display: 'flex',
-                gap: '8px',
-                alignItems: 'center'
+                gap: '12px',
+                alignItems: 'center',
+                backdropFilter: 'blur(8px)',
+                backgroundColor: 'rgba(255, 255, 255, 0.98)'
               }}
             >
-              <Button
+              <IconButton
                 onClick={() => rotateModel(selectedInstanceId, -90)}
-                variant="outline"
-                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                style={{
+                  backgroundColor: 'black',
+                  color: 'white',
+                  border: '1px solid white',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Rotate Left"
               >
                 <RotateCcw size={18} />
-              </Button>
-              <Button
+              </IconButton>
+              <IconButton
                 onClick={() => rotateModel(selectedInstanceId, 90)}
-                variant="outline"
-                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                style={{
+                  backgroundColor: 'black',
+                  color: 'white',
+                  border: '1px solid white',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Rotate Right"
               >
                 <RotateCw size={18} />
-              </Button>
-              <Button
+              </IconButton>
+              <Box style={{ width: '1px', height: '32px', background: 'var(--gray-6)' }} />
+              <IconButton
                 onClick={() => duplicateModel(selectedInstanceId)}
-                variant="outline"
-                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                style={{
+                  backgroundColor: 'black',
+                  color: 'white',
+                  border: '1px solid white',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Duplicate"
               >
                 <Copy size={18} />
-              </Button>
-              <Button
+              </IconButton>
+              <IconButton
                 onClick={() => removeModelByInstanceId(selectedInstanceId)}
-                variant="outline"
-                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer', color: '#d32f2f' }}
+                style={{
+                  backgroundColor: '#d32f2f',
+                  color: 'white',
+                  border: '1px solid #d32f2f',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Delete"
               >
                 <Trash2 size={18} />
-              </Button>
-              <Box style={{ width: '1px', height: '24px', background: 'var(--gray-6)' }} />
-              <Button
+              </IconButton>
+              <Box style={{ width: '1px', height: '32px', background: 'var(--gray-6)' }} />
+              <IconButton
                 onClick={() => setShowMaterialPicker(true)}
-                variant="outline"
-                style={{ minWidth: '40px', height: '40px', padding: '8px', cursor: 'pointer' }}
+                style={{
+                  backgroundColor: 'black',
+                  color: 'white',
+                  border: '1px solid white',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
                 title="Materials"
               >
                 <Palette size={18} />
-              </Button>
+              </IconButton>
             </Box>
           )
         })()}
