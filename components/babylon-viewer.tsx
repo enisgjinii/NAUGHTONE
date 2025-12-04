@@ -20,7 +20,8 @@ import {
   GlowLayer,
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
-  ShadowGenerator
+  ShadowGenerator,
+  Texture
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box } from '@radix-ui/themes';
@@ -49,10 +50,11 @@ interface BabylonViewerProps {
   removeSignal?: number
   removeModelId?: number | null
   isThumbnail?: boolean
+  fabricTexture?: string | null
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right', removeSignal, removeModelId, isThumbnail = false }: BabylonViewerProps) {
-  console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId })
+export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right', removeSignal, removeModelId, isThumbnail = false, fabricTexture }: BabylonViewerProps) {
+  console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId, fabricTexture })
   
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -230,6 +232,32 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             pbrMat.useHorizonOcclusion = true
           }
         })
+
+        // === APPLY FABRIC TEXTURE IF PROVIDED ===
+        if (fabricTexture) {
+          console.log('🧵 Applying fabric texture:', fabricTexture)
+          scene.meshes.forEach(mesh => {
+            if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
+              const pbrMat = mesh.material as PBRMaterial
+              try {
+                // Create fabric texture from the image
+                const fabricImg = new Texture(fabricTexture, scene)
+                fabricImg.uScale = 2.0  // tile the fabric for detail
+                fabricImg.vScale = 2.0
+                
+                // Apply to albedo (color) channel
+                pbrMat.albedoTexture = fabricImg
+                
+                // Fabric-like properties
+                pbrMat.metallic = 0.0
+                pbrMat.roughness = 0.8  // Fabric is rough/matte
+                pbrMat.ambientColor = new Color3(1, 1, 1)
+              } catch (e) {
+                console.warn('Failed to apply fabric texture to mesh:', mesh.name, e)
+              }
+            }
+          })
+        }
 
         // collect meshes (exclude cameras/lights)
         const meshes = scene.meshes.filter(m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
@@ -990,6 +1018,50 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       } catch (_e) { /* ignore */ }
     }
   }, [sceneRef.current, snapStep])
+
+  // Apply fabric texture when it changes
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene || !fabricTexture) return
+
+    console.log('🧵 Applying fabric texture to all visible meshes:', fabricTexture)
+    
+    // Find all meshes (including cloned instances)
+    const allMeshes = scene.meshes.filter(m => 
+      m.getClassName() !== 'ArcRotateCamera' && 
+      m.getClassName() !== 'HemisphericLight' &&
+      m.getClassName() !== 'LinesMesh'
+    )
+
+    allMeshes.forEach(mesh => {
+      if (!mesh.material) {
+        // Create a new PBR material if mesh has no material
+        const pbrMat = new PBRMaterial(`fabric_${mesh.name}`, scene)
+        mesh.material = pbrMat
+      }
+
+      if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
+        const pbrMat = mesh.material as PBRMaterial
+        try {
+          // Create or get fabric texture
+          const fabricImg = new Texture(fabricTexture, scene)
+          fabricImg.uScale = 2.0  // tile the fabric
+          fabricImg.vScale = 2.0
+          
+          // Apply to albedo (color) channel
+          pbrMat.albedoTexture = fabricImg
+          
+          // Fabric-like properties
+          pbrMat.metallic = 0.0
+          pbrMat.roughness = 0.8  // Fabric is matte
+          
+          console.log(`✅ Fabric texture applied to mesh: ${mesh.name}`)
+        } catch (e) {
+          console.warn(`Failed to apply fabric texture to mesh ${mesh.name}:`, e)
+        }
+      }
+    })
+  }, [fabricTexture])
 
   // grid toggling
   useEffect(() => {

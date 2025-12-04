@@ -1573,28 +1573,38 @@ export default function Page() {
     const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
     if (!model) return
 
-    const { Texture, StandardMaterial } = await import('@babylonjs/core')
+    const { Texture, PBRMaterial } = await import('@babylonjs/core')
 
-    // Create or update material for each mesh
+    // Create or update PBR material for each mesh with fabric texture
     model.meshes.forEach((mesh, index) => {
-      const matName = `${selectedInstanceId}_material_${index}`
+      const matName = `${selectedInstanceId}_fabric_material_${index}`
       let material = scene.getMaterialByName(matName) as any
 
       if (!material) {
-        material = new StandardMaterial(matName, scene)
+        material = new PBRMaterial(matName, scene)
         mesh.material = material
       }
 
-      // Load and apply texture
+      // Load and apply fabric texture
       const texture = new Texture(`/textures/${texturePath}`, scene)
       texture.uScale = 2
       texture.vScale = 2
-      material.diffuseTexture = texture
-      material.specularColor = new Color3(0.2, 0.2, 0.2)
+      
+      // Apply as albedo texture for PBR
+      material.albedoTexture = texture
+      
+      // Fabric-like properties
+      material.metallic = 0.0  // Non-reflective
+      material.roughness = 0.8  // Matte finish
+      material.environmentIntensity = 1.0
+      
+      // Enable better light interaction
+      material.useRadianceOcclusion = true
+      material.useHorizonOcclusion = true
     })
 
     setShowMaterialPicker(false)
-    setToast({ open: true, title: 'Material Applied', type: 'success' })
+    setToast({ open: true, title: 'Fabric Applied', type: 'success' })
   }
 
   // Clear all

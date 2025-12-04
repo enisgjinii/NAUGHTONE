@@ -9,13 +9,13 @@ importers:
   .:
     dependencies:
       '@babylonjs/core':
-        specifier: ^8.40.0
+        specifier: ^8.39.0
         version: 8.40.0
       '@babylonjs/loaders':
-        specifier: ^8.40.0
+        specifier: ^8.39.0
         version: 8.40.0(@babylonjs/core@8.40.0)(babylonjs-gltf2interface@8.39.0)
       '@babylonjs/serializers':
-        specifier: ^8.40.0
+        specifier: ^8.39.2
         version: 8.40.0(@babylonjs/core@8.40.0)(babylonjs-gltf2interface@8.39.0)
       '@hookform/resolvers':
         specifier: ^5.2.2
@@ -129,7 +129,7 @@ importers:
         specifier: latest
         version: 1.6.1(next@16.0.5(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(react@19.2.0)
       autoprefixer:
-        specifier: ^10.4.22
+        specifier: ^10.4.20
         version: 10.4.22(postcss@8.5.6)
       class-variance-authority:
         specifier: ^0.7.1
@@ -183,7 +183,7 @@ importers:
         specifier: 19.2.0
         version: 19.2.0(react@19.2.0)
       react-hook-form:
-        specifier: ^7.68.0
+        specifier: ^7.60.0
         version: 7.68.0(react@19.2.0)
       react-resizable-panels:
         specifier: ^3.0.6
@@ -211,22 +211,22 @@ importers:
         version: 4.1.13
     devDependencies:
       '@tailwindcss/postcss':
-        specifier: ^4.1.17
+        specifier: ^4.1.9
         version: 4.1.17
       '@types/node':
         specifier: ^24.10.1
         version: 24.10.1
       '@types/react':
-        specifier: ^19.2.7
+        specifier: ^19
         version: 19.2.7
       '@types/react-dom':
-        specifier: ^19.2.3
+        specifier: ^19
         version: 19.2.3(@types/react@19.2.7)
       '@typescript-eslint/eslint-plugin':
-        specifier: ^8.48.1
+        specifier: ^8.48.0
         version: 8.48.1(@typescript-eslint/parser@8.48.1(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3))(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3)
       '@typescript-eslint/parser':
-        specifier: ^8.48.1
+        specifier: ^8.48.0
         version: 8.48.1(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3)
       baseline-browser-mapping:
         specifier: ^2.9.0
@@ -235,10 +235,10 @@ importers:
         specifier: ^9.39.1
         version: 9.39.1(jiti@2.6.1)
       postcss:
-        specifier: ^8.5.6
+        specifier: ^8.5
         version: 8.5.6
       tailwindcss:
-        specifier: ^4.1.17
+        specifier: ^4.1.9
         version: 4.1.17
       tw-animate-css:
         specifier: 1.4.0
