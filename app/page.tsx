@@ -1500,7 +1500,7 @@ export default function Page() {
       }
 
       // Load and apply texture
-      const texture = new Texture(`/Tiled Scans/${texturePath}`, scene)
+      const texture = new Texture(`/textures/${texturePath}`, scene)
       texture.uScale = 2
       texture.vScale = 2
       material.diffuseTexture = texture
@@ -1816,7 +1816,8 @@ export default function Page() {
                       borderRadius: '8px',
                       overflow: 'hidden',
                       transition: 'all 0.2s',
-                      aspectRatio: '1'
+                      display: 'flex',
+                      flexDirection: 'column'
                     }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.borderColor = '#4c8bf5'
@@ -1827,15 +1828,28 @@ export default function Page() {
                       e.currentTarget.style.transform = 'scale(1)'
                     }}
                   >
-                    <img
-                      src={`/Tiled Scans/${texture}`}
-                      alt={texture}
+                    <Box style={{ aspectRatio: '1', overflow: 'hidden' }}>
+                      <img
+                        src={`/textures/${texture}`}
+                        alt={texture}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover'
+                        }}
+                      />
+                    </Box>
+                    <Text
+                      size="1"
+                      align="center"
                       style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover'
+                        padding: '4px',
+                        background: 'var(--gray-2)',
+                        fontSize: '10px'
                       }}
-                    />
+                    >
+                      {texture.replace('_TILE.jpg', '')}
+                    </Text>
                   </Box>
                 ))}
               </Box>

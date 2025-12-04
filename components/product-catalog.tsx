@@ -77,6 +77,11 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
   const [loading, setLoading] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState("All")
   const [search, setSearch] = useState("")
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -127,20 +132,22 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
 
         <Flex direction="column" gap="2" style={{ marginTop: 8 }}>
           <Text size="1" weight="medium" style={{ color: '#666' }}>Search</Text>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search models..."
-            style={{
-              width: '100%',
-              borderRadius: 4,
-              border: '1px solid #d0d0d0',
-              padding: '10px 12px',
-              fontSize: 16, /* Prevents iOS zoom on focus */
-              WebkitAppearance: 'none',
-              appearance: 'none'
-            }}
-          />
+          {mounted && (
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search models..."
+              style={{
+                width: '100%',
+                borderRadius: 4,
+                border: '1px solid #d0d0d0',
+                padding: '10px 12px',
+                fontSize: 16, /* Prevents iOS zoom on focus */
+                WebkitAppearance: 'none',
+                appearance: 'none'
+              }}
+            />
+          )}
         </Flex>
       </Box>
 
