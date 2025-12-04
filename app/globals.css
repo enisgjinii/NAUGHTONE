@@ -270,6 +270,7 @@ body {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 12px;
+  align-items: start; /* Allow items to size naturally */
 }
 
 @media (max-width: 767px) {
@@ -391,8 +392,23 @@ body {
   min-height: 0;
   display: flex !important;
   flex-direction: column;
+  /* Removed overflow-y: auto to allow child components to handle their own scrolling */
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Explicit wrapper for product catalog scrolling */
+.product-grid-wrapper {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Ensure active right-panel pane doesn't itself scroll (inner element will) */
+.right-panel-tabs>div[data-state="active"] {
+  overflow: hidden;
 }
 
 /* Prevent text selection during drag */

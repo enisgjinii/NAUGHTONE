@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import BabylonViewer from "./babylon-viewer"
 import {
   Box,
   Text,
@@ -61,13 +60,16 @@ function ProductSketch({ variant }: { variant: string }) {
 }
 
 function ProductThumbnail({ productId }: { productId: number }) {
-  const modelPath = `/Models [ UK ]/Model_${productId}.glb`
   return (
-    <BabylonViewer
-      modelPath={modelPath}
-      width="100%"
-      height="100px"
-      isThumbnail={true}
+    <img
+      src={`/thumbnails/MODEL_${productId}.png`}
+      alt={`Model ${productId}`}
+      style={{
+        width: '100%',
+        height: '100px',
+        objectFit: 'cover',
+        borderRadius: '4px'
+      }}
     />
   )
 }
@@ -117,6 +119,7 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
         flexDirection: "column",
         minHeight: 0,
         height: "100%",
+        overflow: "hidden",
       }}
     >
       {/* Filter Section */}
@@ -153,6 +156,7 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
 
       {/* Products Grid (2 columns for right sidebar) */}
       <Box
+        className="product-grid-wrapper"
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -174,7 +178,6 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   cursor: "pointer",
                   display: 'flex',
                   flexDirection: 'column',
-                  height: '100%',
                   minWidth: 0,
                   overflow: 'hidden',
                   borderWidth: '1px',
