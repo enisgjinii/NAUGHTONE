@@ -2022,7 +2022,7 @@ export default function Page() {
         </Box>
 
         {/* Main Content Area */}
-        <Box className="main-canvas-area">
+        <Box className="main-canvas-area" style={{ order: 1 }}>
           <Box className="canvas-container">
             <canvas
               ref={canvasRef}
@@ -2057,6 +2057,7 @@ export default function Page() {
         <Box
           className={`right-panel ${panelExpanded ? 'expanded' : ''}`}
           onClick={() => !panelExpanded && setPanelExpanded(true)}
+          style={{ order: 2 }}
         >
           {/* Mobile drag handle */}
           <Box
