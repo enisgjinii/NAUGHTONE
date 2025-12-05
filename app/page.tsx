@@ -88,6 +88,12 @@ export default function Page() {
     environmentIntensity: 0.8,
   })
 
+  // Keep settingsRef in sync with settings state
+  const settingsRef = useRef(settings)
+  useEffect(() => {
+    settingsRef.current = settings
+  }, [settings])
+
   // Initialize Babylon scene
   useEffect(() => {
     if (!canvasRef.current) return
@@ -223,7 +229,7 @@ export default function Page() {
   // Handle pointer down - allow dragging even when snap is ON
   const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
     // Prevent editing if lock for edit is enabled
-    if (settings.lockForEdit) return
+    if (settingsRef.current.lockForEdit) return
 
     // We allow dragging even if snapItems is enabled now
     // if (settings.snapItems) return
@@ -255,7 +261,7 @@ export default function Page() {
 
     const pickPoint = ray.origin.add(ray.direction.scale(distance))
 
-    // Store original colors for highlight effect
+    // Store original colors (no longer adding highlight effect)
     const originalColors = new Map<AbstractMesh, any>()
     const meshes = scene.meshes.filter(
       m => (m.parent === foundRoot || m.parent?.parent === foundRoot) && m.isVisible
@@ -263,8 +269,6 @@ export default function Page() {
     meshes.forEach(mesh => {
       if (mesh.material) {
         originalColors.set(mesh, (mesh.material as any).emissiveColor?.clone())
-          // Add subtle highlight
-          ; (mesh.material as any).emissiveColor = new Color3(0.15, 0.3, 0.5)
       }
     })
 
@@ -318,7 +322,8 @@ export default function Page() {
         }
         const canvas = scene.getEngine().getRenderingCanvas()
         if (canvas) {
-          canvas.style.cursor = isPlacedModel ? 'grab' : 'default'
+          // Don't show grab cursor if lock is enabled
+          canvas.style.cursor = (isPlacedModel && !settingsRef.current.lockForEdit) ? 'grab' : 'default'
         }
       }
     }
