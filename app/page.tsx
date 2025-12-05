@@ -18,7 +18,7 @@ import {
   Switch
 } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
-import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus } from 'lucide-react'
+import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus, Ruler, Lock, Grid3x3 } from 'lucide-react'
 import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 
@@ -183,8 +183,48 @@ export default function Page() {
     }
   }, [])
 
+  // Keyboard shortcuts for settings
+  useEffect(() => {
+    const handleKeyPress = (e: KeyboardEvent) => {
+      // Ignore if user is typing in an input field
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return
+      }
+
+      const key = e.key.toLowerCase()
+
+      switch (key) {
+        case 's':
+          setSettings(prev => ({ ...prev, snapItems: !prev.snapItems }))
+          break
+        case 'c':
+          setSettings(prev => ({ ...prev, cameraAutoFraming: !prev.cameraAutoFraming }))
+          break
+        case 'm':
+          setSettings(prev => ({ ...prev, showMeasurements: !prev.showMeasurements }))
+          break
+        case 'g':
+          setSettings(prev => ({ ...prev, showGrid: !prev.showGrid }))
+          break
+        case 'u':
+          setSettings(prev => ({ ...prev, useImperialUnits: !prev.useImperialUnits }))
+          break
+        case 'x':
+          setSettings(prev => ({ ...prev, lockForEdit: !prev.lockForEdit }))
+          break
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyPress)
+    return () => window.removeEventListener('keydown', handleKeyPress)
+  }, [])
+
+
   // Handle pointer down - allow dragging even when snap is ON
   const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    // Prevent editing if lock for edit is enabled
+    if (settings.lockForEdit) return
+
     // We allow dragging even if snapItems is enabled now
     // if (settings.snapItems) return
 
@@ -792,6 +832,24 @@ export default function Page() {
     })
   }, [settings.snapItems])
 
+  // Helper function to format measurements based on unit preference
+  const formatMeasurement = (valueInMeters: number): string => {
+    if (settings.useImperialUnits) {
+      // Convert meters to inches
+      const inches = valueInMeters * 39.3701
+      const feet = Math.floor(inches / 12)
+      const remainingInches = Math.round(inches % 12)
+
+      if (feet > 0) {
+        return remainingInches > 0 ? `${feet}' ${remainingInches}"` : `${feet}'`
+      }
+      return `${Math.round(inches)}"`
+    } else {
+      // Metric: show in millimeters
+      return `${(valueInMeters * 1000).toFixed(0)} mm`
+    }
+  }
+
   // Function to update total dimensions for all placed models
   const updateTotalDimensions = () => {
     const scene = sceneRef.current
@@ -971,7 +1029,7 @@ export default function Page() {
     widthTick2.parent = totalRoot
 
     // Width Label - flat on the ground at the front
-    createLabel(`${(width * 1000).toFixed(0)} (mm)`, new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), { flat: true })
+    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), { flat: true })
 
 
     // --- HEIGHT (Along Y axis, static position at left-front corner) ---
@@ -1008,7 +1066,7 @@ export default function Page() {
     heightTick2.parent = totalRoot
 
     // Height Label - upright billboard
-    createLabel(`${(height * 1000).toFixed(0)} (mm)`, new Vector3(heightX - 0.5, (min.y + max.y) / 2, heightZ))
+    createLabel(formatMeasurement(height), new Vector3(heightX - 0.5, (min.y + max.y) / 2, heightZ))
 
 
     // --- DEPTH (Along Z axis, static position at right side) ---
@@ -1045,7 +1103,7 @@ export default function Page() {
     depthTick2.parent = totalRoot
 
     // Depth Label - flat on the ground at the right side
-    createLabel(`${(depth * 1000).toFixed(0)} (mm)`, new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), { flat: true })
+    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), { flat: true })
   }
 
   // Shadow control effect
@@ -1079,7 +1137,7 @@ export default function Page() {
   // Measurement visibility effect
   useEffect(() => {
     updateTotalDimensions()
-  }, [settings.showMeasurements])
+  }, [settings.showMeasurements, settings.useImperialUnits])
 
 
 
@@ -2213,85 +2271,250 @@ export default function Page() {
                   <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
 
                   <Flex direction="column" gap="4">
+                    {/* Snap Items */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Snap Items</Text>
-                        <Switch
-                          checked={settings.snapItems}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
-                        />
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Copy size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Snap items</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Easily align items to each other
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            S
+                          </Box>
+                          <Switch
+                            checked={settings.snapItems}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
+                          />
+                        </Flex>
                       </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        {settings.snapItems
-                          ? "Models auto-snap edge-to-edge. Turn OFF to drag models freely."
-                          : "Models can be dragged freely on the floor/grid."
-                        }
-                      </Text>
-                      {!settings.snapItems && (
-                        <Box mt="2" p="2" style={{ backgroundColor: '#e8f4e8', borderRadius: 4 }}>
-                          <Text size="1" style={{ color: '#2a7a2a' }}>
-                            ✓ Free movement enabled - click and drag any model to reposition
-                          </Text>
-                        </Box>
-                      )}
                     </Box>
 
+                    {/* Camera Auto-Framing */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Camera Auto Framing</Text>
-                        <Switch
-                          checked={settings.cameraAutoFraming}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
-                        />
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Camera size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Camera auto-framing</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Automatically center in viewport
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            C
+                          </Box>
+                          <Switch
+                            checked={settings.cameraAutoFraming}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
+                          />
+                        </Flex>
                       </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        Automatically adjust camera to frame the design
-                      </Text>
                     </Box>
 
+                    {/* Show Measurements */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Show Measurements</Text>
-                        <Switch
-                          checked={settings.showMeasurements}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
-                        />
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Ruler size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Show measurements</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Display measurement of your combined configuration
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            M
+                          </Box>
+                          <Switch
+                            checked={settings.showMeasurements}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
+                          />
+                        </Flex>
                       </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        Display dimensions on screen
-                      </Text>
                     </Box>
 
+                    {/* Show Grid */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Use Imperial Units</Text>
-                        <Switch
-                          checked={settings.useImperialUnits}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
-                        />
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Grid3x3 size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Show grid</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Display grid on floor
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            G
+                          </Box>
+                          <Switch
+                            checked={settings.showGrid}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
+                          />
+                        </Flex>
                       </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        {settings.useImperialUnits
-                          ? "Measurements shown in inches and feet"
-                          : "Measurements shown in millimeters and meters"
-                        }
-                      </Text>
                     </Box>
 
+                    {/* Use Imperial Units */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Lock for Edit</Text>
-                        <Switch
-                          checked={settings.lockForEdit}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
-                        />
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Ruler size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Use imperial units</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Show measurements in feet and inches
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            U
+                          </Box>
+                          <Switch
+                            checked={settings.useImperialUnits}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
+                          />
+                        </Flex>
                       </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        {settings.lockForEdit
-                          ? "View-only mode enabled - no editing allowed"
-                          : "Editing enabled - you can modify the design"
-                        }
-                      </Text>
+                    </Box>
+
+                    {/* Lock for Edit */}
+                    <Box>
+                      <Flex align="center" justify="between" mb="2">
+                        <Flex align="center" gap="3">
+                          <Box style={{
+                            width: '32px',
+                            height: '32px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--gray-3)',
+                            borderRadius: '6px'
+                          }}>
+                            <Lock size={16} />
+                          </Box>
+                          <Box>
+                            <Text size="3" weight="medium" as="div">Lock for edit – 'view only' mode</Text>
+                            <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                              Prevent items from being unintentionally moved around
+                            </Text>
+                          </Box>
+                        </Flex>
+                        <Flex align="center" gap="2">
+                          <Box style={{
+                            backgroundColor: 'var(--gray-12)',
+                            color: 'white',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '11px',
+                            fontWeight: '500'
+                          }}>
+                            X
+                          </Box>
+                          <Switch
+                            checked={settings.lockForEdit}
+                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
+                          />
+                        </Flex>
+                      </Flex>
                     </Box>
                   </Flex>
                 </Box>
