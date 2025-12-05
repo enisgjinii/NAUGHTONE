@@ -305,6 +305,81 @@ export default function Page() {
     )
   }
 
+  // Connector Point Snapping Logic
+  interface SnapPoint {
+    position: Vector3
+    type: 'front' | 'back' | 'left' | 'right'
+    normal: Vector3
+  }
+
+  // Get connection points in world space (Oriented Bounding Box)
+  const getSnapPoints = (root: TransformNode, scene: Scene): SnapPoint[] | null => {
+    // 1. Calculate Local Bounds (relative to root)
+    // We assume the root scale is 1,1,1 for simplicity in this logic, 
+    // or we apply scale to the dimensions.
+
+    const meshes = scene.meshes.filter(
+      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+    )
+    if (meshes.length === 0) return null
+
+    // Initialize with extreme values
+    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+
+    // Calculate bounds in LOCAL space of the root
+    // We do this by taking each mesh's local coords (if they are direct children) 
+    // or by taking World coords and transforming by the inverse of the Root World Matrix.
+    // The inverse method is robust for any hierarchy.
+
+    const rootWorldMatrix = root.computeWorldMatrix(true)
+    const invertRootWorldParams = rootWorldMatrix.clone().invert()
+
+    let hasBounds = false
+
+    meshes.forEach(m => {
+      const boundingInfo = m.getBoundingInfo()
+      if (!boundingInfo) return
+
+      // Get world corners of the mesh's OBB
+      const corners = boundingInfo.boundingBox.vectorsWorld
+
+      // Transform each corner into the Root's Local Space
+      corners.forEach(corner => {
+        const localPos = Vector3.TransformCoordinates(corner, invertRootWorldParams)
+        min = Vector3.Minimize(min, localPos)
+        max = Vector3.Maximize(max, localPos)
+        hasBounds = true
+      })
+    })
+
+    if (!hasBounds) return null
+
+    // 2. Define Connector Points in LOCAL Space
+    const center = min.add(max).scale(0.5)
+    // Adjust center Y to be the floor if needed, or mid-height. 
+    // Usually dragging is on XZ plane, so we care about the XZ center.
+
+    // Points: Right (+X), Left (-X), Front (+Z), Back (-Z)
+    // note: In BabylonJS +Z is usually discrete "Forward" but depends on model import.
+    // We will rely on the computed box.
+
+    const localPoints = [
+      { pos: new Vector3(max.x, center.y, center.z), type: 'right', normal: new Vector3(1, 0, 0) },
+      { pos: new Vector3(min.x, center.y, center.z), type: 'left', normal: new Vector3(-1, 0, 0) },
+      { pos: new Vector3(center.x, center.y, max.z), type: 'front', normal: new Vector3(0, 0, 1) },
+      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) }
+    ]
+
+    // 3. Transform Points to WORLD Space
+    // Rotation is automatically handled by the matrix transform
+    return localPoints.map(p => ({
+      position: Vector3.TransformCoordinates(p.pos, rootWorldMatrix),
+      type: p.type as any,
+      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize()
+    }))
+  }
+
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     // Update cursor for hoverable models when not dragging
@@ -332,6 +407,8 @@ export default function Page() {
     // We allow dragging even if snapItems is enabled now
     // if (settings.snapItems) { ... }
 
+    // Connector Point Snapping Logic removed (hoisted)
+
     const { root, offset, planeY } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
@@ -349,66 +426,60 @@ export default function Page() {
       newPos.z = Math.round(newPos.z / gridSize) * gridSize
     }
 
-    // Check for collisions with other models
-    const currentModel = placedModelsRef.current.find(m => m.id === root.name)
-    if (currentModel) {
-      const testBounds = {
-        min: new Vector3(
-          currentModel.boundingBox.min.x - currentModel.rootNode.position.x,
-          currentModel.boundingBox.min.y - currentModel.rootNode.position.y,
-          currentModel.boundingBox.min.z - currentModel.rootNode.position.z
-        ),
-        max: new Vector3(
-          currentModel.boundingBox.max.x - currentModel.rootNode.position.x,
-          currentModel.boundingBox.max.y - currentModel.rootNode.position.y,
-          currentModel.boundingBox.max.z - currentModel.rootNode.position.z
-        )
-      }
+    // Calculate tentative Snap Points at Proposed Position
+    const proposedPos = newPos.clone()
 
-      // Check collision with all other models
-      let hasCollision = false
-      for (const otherModel of placedModelsRef.current) {
-        if (otherModel.id === root.name) continue
+    // Check closest snap point
+    let bestSnapVec: Vector3 | null = null
+    let minSnapDist = 2.5 // Snap threshold distance
 
-        const otherBounds = {
-          min: new Vector3(
-            otherModel.boundingBox.min.x - otherModel.rootNode.position.x,
-            otherModel.boundingBox.min.y - otherModel.rootNode.position.y,
-            otherModel.boundingBox.min.z - otherModel.rootNode.position.z
-          ),
-          max: new Vector3(
-            otherModel.boundingBox.max.x - otherModel.rootNode.position.x,
-            otherModel.boundingBox.max.y - otherModel.rootNode.position.y,
-            otherModel.boundingBox.max.z - otherModel.rootNode.position.z
-          )
+    // We need current snap points at the proposed position
+    // Since we don't want to move the mesh yet, we can approximate by calculating current points and offsetting them
+    const currentRealBounds = getBoundsWorld(root, scene)
+
+    if (currentRealBounds) {
+      // Calculate points at current location
+      const currentSnapPoints = getSnapPoints(root, scene)
+
+      if (currentSnapPoints) {
+        // Shift points to proposed location for calculation
+        const delta = proposedPos.subtract(root.position)
+        currentSnapPoints.forEach(p => p.position.addInPlace(delta))
+
+        // Compare with other models
+        for (const model of placedModelsRef.current) {
+          if (model.rootNode === root) continue
+
+          const otherPoints = getSnapPoints(model.rootNode, scene)
+          if (!otherPoints) continue
+
+          for (const myPoint of currentSnapPoints) {
+            for (const otherPoint of otherPoints) {
+              const dist = Vector3.Distance(myPoint.position, otherPoint.position)
+              if (dist < minSnapDist) {
+                minSnapDist = dist
+                bestSnapVec = otherPoint.position.subtract(myPoint.position)
+              }
+            }
+          }
         }
-
-        if (checkCollision(newPos, testBounds, otherModel.rootNode.position, otherBounds)) {
-          hasCollision = true
-          break
-        }
       }
-
-      // Only update position if no collision
-      if (!hasCollision) {
-        // Store target position for smooth interpolation
-        dragTargetRef.current = newPos.clone()
-
-        // Apply smooth interpolation for fluid movement
-        const lerpFactor = 0.35 // Adjust for smoothness (0.1 = very smooth, 1.0 = instant)
-        root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
-      }
-    } else {
-      // Fallback if model not found in ref
-      dragTargetRef.current = newPos.clone()
-      const lerpFactor = 0.35
-      root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
     }
+
+    // Apply Snap
+    if (bestSnapVec) {
+      newPos.addInPlace(bestSnapVec)
+    }
+
+    // Update visual position
+    dragTargetRef.current = newPos.clone()
+    const lerpFactor = 0.4
+    root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
 
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
 
-    // Show snap guides when close to other models
+    // Show snap guides
     updateSnapGuides(root, scene)
 
     // Update measurements during drag
@@ -425,7 +496,7 @@ export default function Page() {
         root.position = dragTargetRef.current.clone()
       }
 
-      // Apply edge snapping if close to neighbors
+      // Apply final exact snap
       applyFinalSnap(root, scene)
 
       // Update final bounding box position
@@ -512,110 +583,45 @@ export default function Page() {
     })
   }
 
-  // Show snap guides when approaching other models
+  // Show snap guides (connection lines)
   const updateSnapGuides = (root: TransformNode, scene: Scene) => {
     clearSnapGuides()
 
-    const snapThreshold = 1.2 // Increased threshold for better feel
-    const currentBounds = getBoundsWorld(root, scene)
-    if (!currentBounds) return
-
-    const currentCenter = currentBounds.min.add(currentBounds.max).scale(0.5)
+    const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
+    const currentSnapPoints = getSnapPoints(root, scene)
+    if (!currentSnapPoints) return
 
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
 
-      const neighborBounds = getBoundsWorld(model.rootNode, scene)
-      if (!neighborBounds) continue
+      const otherPoints = getSnapPoints(model.rootNode, scene)
+      if (!otherPoints) continue
 
-      const neighborCenter = neighborBounds.min.add(neighborBounds.max).scale(0.5)
+      for (const myPoint of currentSnapPoints) {
+        for (const otherPoint of otherPoints) {
+          const dist = Vector3.Distance(myPoint.position, otherPoint.position)
 
-      // Check X-axis proximity (Edges)
-      const gapRight = Math.abs(currentBounds.max.x - neighborBounds.min.x)
-      const gapLeft = Math.abs(currentBounds.min.x - neighborBounds.max.x)
+          if (dist < snapThreshold) {
+            // Draw a connector line
+            const guideLines: Vector3[][] = [
+              [myPoint.position, otherPoint.position]
+            ]
 
-      // Check X-axis Center alignment
-      const gapCenterX = Math.abs(currentCenter.x - neighborCenter.x)
+            const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
+              ; (guide as any).color = new Color3(1, 0.5, 0) // Orange
+            guide.isPickable = false
+            snapGuidesRef.current.push(guide)
 
-      if (gapRight < snapThreshold || gapLeft < snapThreshold) {
-        // ... existing edge guide logic ...
-        const snapX = gapRight < gapLeft ? neighborBounds.min.x : neighborBounds.max.x
-        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
-        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
-        const minZ = Math.min(currentBounds.min.z, neighborBounds.min.z) - 0.5
-        const maxZ = Math.max(currentBounds.max.z, neighborBounds.max.z) + 0.5
-
-        const guideLines: Vector3[][] = [
-          [new Vector3(snapX, minY, minZ), new Vector3(snapX, minY, maxZ)],
-          [new Vector3(snapX, maxY, minZ), new Vector3(snapX, maxY, maxZ)],
-          [new Vector3(snapX, minY, minZ), new Vector3(snapX, maxY, minZ)],
-          [new Vector3(snapX, minY, maxZ), new Vector3(snapX, maxY, maxZ)]
-        ]
-
-        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-          ; (guide as any).color = new Color3(1, 0.6, 0)
-        guide.isPickable = false
-        snapGuidesRef.current.push(guide)
-      } else if (gapCenterX < snapThreshold) {
-        // Center Snap Guide X
-        const snapX = neighborCenter.x
-        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
-        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
-        const minZ = Math.min(currentBounds.min.z, neighborBounds.min.z) - 0.5
-        const maxZ = Math.max(currentBounds.max.z, neighborBounds.max.z) + 0.5
-
-        const guideLines: Vector3[][] = [
-          [new Vector3(snapX, minY, minZ), new Vector3(snapX, minY, maxZ)],
-          [new Vector3(snapX, maxY, minZ), new Vector3(snapX, maxY, maxZ)]
-        ]
-        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-          ; (guide as any).color = new Color3(0, 0.8, 1) // Cyan for center snap
-        guide.isPickable = false
-        snapGuidesRef.current.push(guide)
-      }
-
-      // Check Z-axis proximity (Edges)
-      const gapFront = Math.abs(currentBounds.max.z - neighborBounds.min.z)
-      const gapBack = Math.abs(currentBounds.min.z - neighborBounds.max.z)
-
-      // Check Z-axis Center alignment
-      const gapCenterZ = Math.abs(currentCenter.z - neighborCenter.z)
-
-      if (gapFront < snapThreshold || gapBack < snapThreshold) {
-        // ... existing edge guide logic ...
-        const snapZ = gapFront < gapBack ? neighborBounds.min.z : neighborBounds.max.z
-        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
-        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
-        const minX = Math.min(currentBounds.min.x, neighborBounds.min.x) - 0.5
-        const maxX = Math.max(currentBounds.max.x, neighborBounds.max.x) + 0.5
-
-        const guideLines: Vector3[][] = [
-          [new Vector3(minX, minY, snapZ), new Vector3(maxX, minY, snapZ)],
-          [new Vector3(minX, maxY, snapZ), new Vector3(maxX, maxY, snapZ)],
-          [new Vector3(minX, minY, snapZ), new Vector3(minX, maxY, snapZ)],
-          [new Vector3(maxX, minY, snapZ), new Vector3(maxX, maxY, snapZ)]
-        ]
-
-        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-          ; (guide as any).color = new Color3(1, 0.6, 0)
-        guide.isPickable = false
-        snapGuidesRef.current.push(guide)
-      } else if (gapCenterZ < snapThreshold) {
-        // Center Snap Guide Z
-        const snapZ = neighborCenter.z
-        const minY = Math.min(currentBounds.min.y, neighborBounds.min.y)
-        const maxY = Math.max(currentBounds.max.y, neighborBounds.max.y)
-        const minX = Math.min(currentBounds.min.x, neighborBounds.min.x) - 0.5
-        const maxX = Math.max(currentBounds.max.x, neighborBounds.max.x) + 0.5
-
-        const guideLines: Vector3[][] = [
-          [new Vector3(minX, minY, snapZ), new Vector3(maxX, minY, snapZ)],
-          [new Vector3(minX, maxY, snapZ), new Vector3(maxX, maxY, snapZ)]
-        ]
-        const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-          ; (guide as any).color = new Color3(0, 0.8, 1) // Cyan for center snap
-        guide.isPickable = false
-        snapGuidesRef.current.push(guide)
+            // Draw a small sphere at the snap target
+            const sphere = MeshBuilder.CreateSphere('snapPoint', { diameter: 0.3 }, scene)
+            sphere.position = otherPoint.position
+            const mat = new (require('@babylonjs/core').StandardMaterial)('snapMat', scene)
+            mat.emissiveColor = new Color3(0, 0.8, 1) // Cyan
+            sphere.material = mat
+            sphere.isPickable = false
+            snapGuidesRef.current.push(sphere)
+          }
+        }
       }
     }
   }
@@ -626,82 +632,35 @@ export default function Page() {
     snapGuidesRef.current = []
   }
 
-  // Apply final edge-to-edge snap after drag ends
+  // Apply final exact snap
   const applyFinalSnap = (root: TransformNode, scene: Scene) => {
-    const snapThreshold = 1.2
-    const currentBounds = getBoundsWorld(root, scene)
-    if (!currentBounds) return
+    const minSnapDist = 1.0 // Smaller threshold for final check
 
-    const currentCenter = currentBounds.min.add(currentBounds.max).scale(0.5)
-    let bestSnap: { axis: 'x' | 'z', offset: number, distance: number } | null = null
+    const currentSnapPoints = getSnapPoints(root, scene)
+    if (!currentSnapPoints) return
 
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
 
-      const neighborBounds = getBoundsWorld(model.rootNode, scene)
-      if (!neighborBounds) continue
+      const otherPoints = getSnapPoints(model.rootNode, scene)
+      if (!otherPoints) continue
 
-      const neighborCenter = neighborBounds.min.add(neighborBounds.max).scale(0.5)
+      let bestVec: Vector3 | null = null
+      let closestInfo = minSnapDist
 
-      // X-axis snapping (Edges)
-      const gapRightToLeft = currentBounds.max.x - neighborBounds.min.x
-      if (Math.abs(gapRightToLeft) < snapThreshold) {
-        const offset = -gapRightToLeft
-        if (!bestSnap || Math.abs(gapRightToLeft) < bestSnap.distance) {
-          bestSnap = { axis: 'x', offset, distance: Math.abs(gapRightToLeft) }
+      for (const myPoint of currentSnapPoints) {
+        for (const otherPoint of otherPoints) {
+          const dist = Vector3.Distance(myPoint.position, otherPoint.position)
+          if (dist < closestInfo) {
+            closestInfo = dist
+            bestVec = otherPoint.position.subtract(myPoint.position)
+          }
         }
       }
 
-      const gapLeftToRight = currentBounds.min.x - neighborBounds.max.x
-      if (Math.abs(gapLeftToRight) < snapThreshold) {
-        const offset = -gapLeftToRight
-        if (!bestSnap || Math.abs(gapLeftToRight) < bestSnap.distance) {
-          bestSnap = { axis: 'x', offset, distance: Math.abs(gapLeftToRight) }
-        }
-      }
-
-      // X-axis snapping (Center)
-      const gapCenterX = currentCenter.x - neighborCenter.x
-      if (Math.abs(gapCenterX) < snapThreshold) {
-        const offset = -gapCenterX
-        if (!bestSnap || Math.abs(gapCenterX) < bestSnap.distance) {
-          bestSnap = { axis: 'x', offset, distance: Math.abs(gapCenterX) }
-        }
-      }
-
-      // Z-axis snapping (Edges)
-      const gapFrontToBack = currentBounds.max.z - neighborBounds.min.z
-      if (Math.abs(gapFrontToBack) < snapThreshold) {
-        const offset = -gapFrontToBack
-        if (!bestSnap || Math.abs(gapFrontToBack) < bestSnap.distance) {
-          bestSnap = { axis: 'z', offset, distance: Math.abs(gapFrontToBack) }
-        }
-      }
-
-      const gapBackToFront = currentBounds.min.z - neighborBounds.max.z
-      if (Math.abs(gapBackToFront) < snapThreshold) {
-        const offset = -gapBackToFront
-        if (!bestSnap || Math.abs(gapBackToFront) < bestSnap.distance) {
-          bestSnap = { axis: 'z', offset, distance: Math.abs(gapBackToFront) }
-        }
-      }
-
-      // Z-axis snapping (Center)
-      const gapCenterZ = currentCenter.z - neighborCenter.z
-      if (Math.abs(gapCenterZ) < snapThreshold) {
-        const offset = -gapCenterZ
-        if (!bestSnap || Math.abs(gapCenterZ) < bestSnap.distance) {
-          bestSnap = { axis: 'z', offset, distance: Math.abs(gapCenterZ) }
-        }
-      }
-    }
-
-    // Apply best snap
-    if (bestSnap) {
-      if (bestSnap.axis === 'x') {
-        root.position.x += bestSnap.offset
-      } else {
-        root.position.z += bestSnap.offset
+      if (bestVec) {
+        root.position.addInPlace(bestVec)
+        break
       }
     }
   }
@@ -1844,6 +1803,14 @@ export default function Page() {
       reader.readAsDataURL(blob)
     })
   }
+
+  // Expose for testing
+  useEffect(() => {
+    (window as any).__page = {
+      addModel: (id: number) => addModel(id),
+      clearAll
+    }
+  }, []) // Depend on nothing to avoid re-binding loop, or [addModel] if it's stable
 
   return (
     <>
