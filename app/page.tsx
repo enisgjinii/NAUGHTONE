@@ -2215,7 +2215,7 @@ export default function Page() {
                   <Flex direction="column" gap="4">
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Snap Items (Auto-Placement)</Text>
+                        <Text size="3" weight="medium">Snap Items</Text>
                         <Switch
                           checked={settings.snapItems}
                           onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
@@ -2237,21 +2237,6 @@ export default function Page() {
                     </Box>
 
                     <Box>
-                      <Text size="3" weight="medium" mb="2">Placement Mode</Text>
-                      <Text size="1" style={{ color: 'var(--gray-11)', marginBottom: 8, display: 'block' }}>
-                        Direction for auto-placing new models
-                      </Text>
-                      <Select.Root value={placementMode} onValueChange={(val) => setPlacementMode(val as any)}>
-                        <Select.Trigger style={{ width: '100%' }} />
-                        <Select.Content>
-                          <Select.Item value="right">Right</Select.Item>
-                          <Select.Item value="left">Left</Select.Item>
-                          <Select.Item value="alternate">Alternate</Select.Item>
-                        </Select.Content>
-                      </Select.Root>
-                    </Box>
-
-                    <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Text size="3" weight="medium">Camera Auto Framing</Text>
                         <Switch
@@ -2261,19 +2246,6 @@ export default function Page() {
                       </Flex>
                       <Text size="2" style={{ color: 'var(--gray-11)' }}>
                         Automatically adjust camera to frame the design
-                      </Text>
-                    </Box>
-
-                    <Box>
-                      <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Show Grid</Text>
-                        <Switch
-                          checked={settings.showGrid}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
-                        />
-                      </Flex>
-                      <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        Display reference grid in the 3D view
                       </Text>
                     </Box>
 
@@ -2292,27 +2264,33 @@ export default function Page() {
 
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Show Shadows</Text>
+                        <Text size="3" weight="medium">Use Imperial Units</Text>
                         <Switch
-                          checked={settings.showShadows}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showShadows: checked }))}
+                          checked={settings.useImperialUnits}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
                         />
                       </Flex>
                       <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        Render realistic shadows from models
+                        {settings.useImperialUnits
+                          ? "Measurements shown in inches and feet"
+                          : "Measurements shown in millimeters and meters"
+                        }
                       </Text>
                     </Box>
 
                     <Box>
                       <Flex align="center" justify="between" mb="2">
-                        <Text size="3" weight="medium">Dim Environment</Text>
+                        <Text size="3" weight="medium">Lock for Edit</Text>
                         <Switch
-                          checked={settings.dimEnvironment}
-                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, dimEnvironment: checked }))}
+                          checked={settings.lockForEdit}
+                          onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
                         />
                       </Flex>
                       <Text size="2" style={{ color: 'var(--gray-11)' }}>
-                        Reduce ambient lighting for a darker scene
+                        {settings.lockForEdit
+                          ? "View-only mode enabled - no editing allowed"
+                          : "Editing enabled - you can modify the design"
+                        }
                       </Text>
                     </Box>
                   </Flex>
