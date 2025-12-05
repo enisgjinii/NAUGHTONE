@@ -1510,21 +1510,21 @@ export default function Page() {
 
     // Get the current world position center
     const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
-    
+
     // Save current root position
     const oldRootPos = model.rootNode.position.clone()
-    
+
     // Rotate around Y axis at root
     model.rootNode.rotation.y += (degrees * Math.PI) / 180
-    
+
     // Recompute matrices after rotation
     model.rootNode.computeWorldMatrix(true)
     model.meshes.forEach(m => m.computeWorldMatrix(true))
-    
+
     // Calculate new world center after rotation
     const meshes = model.meshes
     if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
-    
+
     let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
     let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
     for (let i = 1; i < meshes.length; i++) {
@@ -1533,13 +1533,13 @@ export default function Page() {
       newMin = Vector3.Minimize(newMin, bb.minimumWorld)
       newMax = Vector3.Maximize(newMax, bb.maximumWorld)
     }
-    
+
     const newCenter = Vector3.Center(newMin, newMax)
-    
+
     // Adjust root position to keep the center in the same place
     const centerDiff = currentCenter.subtract(newCenter)
     model.rootNode.position = oldRootPos.add(centerDiff)
-    
+
     // Final update
     model.rootNode.computeWorldMatrix(true)
     model.meshes.forEach(m => m.computeWorldMatrix(true))
@@ -1589,15 +1589,15 @@ export default function Page() {
       const texture = new Texture(`/textures/${texturePath}`, scene)
       texture.uScale = 2
       texture.vScale = 2
-      
+
       // Apply as albedo texture for PBR
       material.albedoTexture = texture
-      
+
       // Fabric-like properties
       material.metallic = 0.0  // Non-reflective
       material.roughness = 0.8  // Matte finish
       material.environmentIntensity = 1.0
-      
+
       // Enable better light interaction
       material.useRadianceOcclusion = true
       material.useHorizonOcclusion = true
@@ -1792,6 +1792,29 @@ export default function Page() {
         type={toast.type}
       />
       <Box className="app-container">
+        {/* Logo in top-left corner */}
+        <Box
+          className="app-logo"
+          style={{
+            position: 'fixed',
+            top: '20px',
+            left: '20px',
+            zIndex: 30,
+            pointerEvents: 'none',
+            userSelect: 'none'
+          }}
+        >
+          <img
+            src="/Furniture Configurator Dots (1).png"
+            alt="Logo"
+            style={{
+              height: '48px',
+              width: 'auto',
+              display: 'block'
+            }}
+          />
+        </Box>
+
 
         {/* Selection Toolbar */}
         {selectedInstanceId && (() => {

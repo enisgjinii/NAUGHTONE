@@ -174,7 +174,7 @@ body {
 
 .right-panel-tabs {
   flex: 1;
-  overflow: hidden;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   min-height: 0;
   display: flex;
@@ -436,7 +436,7 @@ body {
   min-height: 0;
   display: flex !important;
   flex-direction: column;
-  /* Removed overflow-y: auto to allow child components to handle their own scrolling */
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -450,9 +450,9 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Ensure active right-panel pane doesn't itself scroll (inner element will) */
+/* Ensure active right-panel pane scrolls properly */
 .right-panel-tabs>div[data-state="active"] {
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 /* Prevent text selection during drag */
@@ -572,5 +572,20 @@ canvas {
 
   .canvas-container {
     margin-right: 0;
+  }
+}
+
+/* Logo responsive adjustments */
+@media (max-width: 767px) {
+  .app-logo {
+    top: 12px !important;
+    left: 12px !important;
+  }
+}
+
+@media (max-width: 400px) {
+  .app-logo {
+    top: 8px !important;
+    left: 8px !important;
   }
 }
