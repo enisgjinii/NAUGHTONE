@@ -313,7 +313,7 @@ export default function Page() {
   }
 
   // Get connection points in world space (Oriented Bounding Box)
-  const getSnapPoints = (root: TransformNode, scene: Scene): SnapPoint[] | null => {
+  function getSnapPoints(root: TransformNode, scene: Scene): SnapPoint[] | null {
     // 1. Calculate Local Bounds (relative to root)
     // We assume the root scale is 1,1,1 for simplicity in this logic, 
     // or we apply scale to the dimensions.
