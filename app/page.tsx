@@ -479,8 +479,8 @@ export default function Page() {
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
 
-    // Show snap guides
-    updateSnapGuides(root, scene)
+    // Show snap guides - DISABLED to hide orange lines and blue points
+    // updateSnapGuides(root, scene)
 
     // Update measurements during drag
     updateTotalDimensions()
@@ -570,6 +570,7 @@ export default function Page() {
       ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
 
     newBbox.isPickable = false
+    newBbox.isVisible = false // Hide bounding box
   }
 
   // Update all bounding box colors
@@ -579,14 +580,18 @@ export default function Page() {
       if (bbox) {
         const isSelected = model.id === selectedId
           ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+        bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
   }
 
-  // Show snap guides (connection lines)
+  // Show snap guides (connection lines) - DISABLED
   const updateSnapGuides = (root: TransformNode, scene: Scene) => {
+    // Snap guides disabled - no orange lines or blue points will be shown
     clearSnapGuides()
-
+    return
+    
+    /* DISABLED SNAP GUIDE VISUALIZATION
     const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
     const currentSnapPoints = getSnapPoints(root, scene)
     if (!currentSnapPoints) return
@@ -624,6 +629,7 @@ export default function Page() {
         }
       }
     }
+    */
   }
 
   // Clear snap guide visuals
@@ -1382,6 +1388,7 @@ export default function Page() {
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
         ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
+      bboxMesh.isVisible = false // Hide preview bounding box
       bboxMesh.parent = previewRoot
 
       // Add dimension labels
@@ -1497,27 +1504,28 @@ export default function Page() {
 
       // Calculate where to position this model
       const sceneBounds = calculateSceneBounds()
+      const gap = 0.1 // Small gap between models to prevent overlap
 
       if (sceneBounds && placedModelsRef.current.length > 0) {
-        // We have existing models - snap edge to edge
+        // We have existing models - snap edge to edge with small gap
         if (placementMode === 'left') {
-          // Snap new model's RIGHT edge to scene's LEFT edge
-          const offsetX = sceneBounds.min.x - instMax.x
+          // Snap new model's RIGHT edge to scene's LEFT edge with gap
+          const offsetX = sceneBounds.min.x - instMax.x - gap
           instanceRoot.position.x += offsetX
         } else if (placementMode === 'alternate') {
           const totalPlaced = placedModelsRef.current.length
           if (totalPlaced % 2 === 0) {
-            // Snap to RIGHT
-            const offsetX = sceneBounds.max.x - instMin.x
+            // Snap to RIGHT with gap
+            const offsetX = sceneBounds.max.x - instMin.x + gap
             instanceRoot.position.x += offsetX
           } else {
-            // Snap to LEFT
-            const offsetX = sceneBounds.min.x - instMax.x
+            // Snap to LEFT with gap
+            const offsetX = sceneBounds.min.x - instMax.x - gap
             instanceRoot.position.x += offsetX
           }
         } else {
-          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge
-          const offsetX = sceneBounds.max.x - instMin.x
+          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge with gap
+          const offsetX = sceneBounds.max.x - instMin.x + gap
           instanceRoot.position.x += offsetX
         }
 
@@ -1568,6 +1576,7 @@ export default function Page() {
       const bboxMesh = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
         ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
+      bboxMesh.isVisible = false // Hide bounding box
 
       // Select the new model
       setSelectedInstanceId(instanceId)
