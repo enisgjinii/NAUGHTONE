@@ -2,37 +2,57 @@
 
 import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box } from '@radix-ui/themes'
-import { QrCode, Download } from 'lucide-react'
+import { QrCode, Download, Copy, Check, Share2 } from 'lucide-react'
 import { generateQRCode, downloadDataUrl } from '@/lib/exportUtils'
 
 interface QRDialogProps {
+  onGenerateShare?: () => Promise<string> // Returns the design ID
   designId?: string
 }
 
-export default function QRDialog({ designId }: QRDialogProps) {
+export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
   const [open, setOpen] = useState(false)
   const [qrCode, setQrCode] = useState<string>('')
+  const [shareUrl, setShareUrl] = useState<string>('')
   const [loading, setLoading] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState<string>('')
 
   useEffect(() => {
     if (open) {
       generateQR()
+    } else {
+      // Reset states when dialog closes
+      setCopied(false)
+      setError('')
     }
   }, [open])
 
   const generateQR = async () => {
     setLoading(true)
+    setError('')
     try {
+      let finalDesignId = designId
+
+      // If no designId provided, generate one by calling the callback
+      if (!finalDesignId && onGenerateShare) {
+        finalDesignId = await onGenerateShare()
+      }
+
       // Generate shareable URL
       const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
-      const shareUrl = designId 
-        ? `${baseUrl}/design/${designId}`
-        : `${baseUrl}`
+      const url = finalDesignId 
+        ? `${baseUrl}?design=${finalDesignId}`
+        : baseUrl
 
-      const qrDataUrl = await generateQRCode(shareUrl)
+      setShareUrl(url)
+
+      // Generate QR code
+      const qrDataUrl = await generateQRCode(url)
       setQrCode(qrDataUrl)
     } catch (error) {
       console.error('Error generating QR code:', error)
+      setError('Failed to generate QR code. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -40,7 +60,35 @@ export default function QRDialog({ designId }: QRDialogProps) {
 
   const handleDownload = () => {
     if (qrCode) {
-      downloadDataUrl(qrCode, `design-qr-${Date.now()}.png`)
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
+      downloadDataUrl(qrCode, `design-qr-${timestamp}.png`)
+    }
+  }
+
+  const handleCopyUrl = async () => {
+    if (shareUrl) {
+      try {
+        await navigator.clipboard.writeText(shareUrl)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+      } catch (error) {
+        console.error('Failed to copy URL:', error)
+      }
+    }
+  }
+
+  const handleShare = async () => {
+    if (shareUrl && navigator.share) {
+      try {
+        await navigator.share({
+          title: '3D Design',
+          text: 'Check out my 3D design!',
+          url: shareUrl
+        })
+      } catch (error) {
+        // User cancelled or share failed
+        console.log('Share cancelled or failed:', error)
+      }
     }
   }
 
@@ -53,19 +101,27 @@ export default function QRDialog({ designId }: QRDialogProps) {
         </Button>
       </Dialog.Trigger>
 
-      <Dialog.Content style={{ maxWidth: 400 }}>
-        <Dialog.Title>QR Code</Dialog.Title>
+      <Dialog.Content style={{ maxWidth: 450 }}>
+        <Dialog.Title>Share Design</Dialog.Title>
         <Dialog.Description size="2" mb="4">
-          Scan this QR code to view the design
+          Scan the QR code or share the link to view this design
         </Dialog.Description>
 
         <Flex direction="column" align="center" gap="4">
           {loading ? (
-            <Box style={{ padding: '40px' }}>
-              <Text>Generating QR code...</Text>
+            <Box style={{ padding: '40px', textAlign: 'center' }}>
+              <Text>Generating shareable link...</Text>
+            </Box>
+          ) : error ? (
+            <Box style={{ padding: '20px', textAlign: 'center' }}>
+              <Text color="red">{error}</Text>
+              <Button onClick={generateQR} variant="soft" style={{ marginTop: '12px' }}>
+                Try Again
+              </Button>
             </Box>
           ) : qrCode ? (
             <>
+              {/* QR Code Display */}
               <Box 
                 style={{ 
                   padding: '20px', 
@@ -84,14 +140,68 @@ export default function QRDialog({ designId }: QRDialogProps) {
                   }} 
                 />
               </Box>
-              <Button onClick={handleDownload} variant="soft">
-                <Download size={16} style={{ marginRight: 8 }} />
-                Download QR Code
-              </Button>
+
+              {/* Share URL Display */}
+              {shareUrl && (
+                <Box style={{ width: '100%' }}>
+                  <Text size="2" weight="medium" mb="2" as="div">
+                    Share Link:
+                  </Text>
+                  <Flex gap="2" align="center">
+                    <Box 
+                      style={{ 
+                        flex: 1,
+                        padding: '8px 12px',
+                        backgroundColor: 'var(--gray-2)',
+                        borderRadius: '6px',
+                        border: '1px solid var(--gray-6)',
+                        fontSize: '12px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                        {shareUrl}
+                      </Text>
+                    </Box>
+                    <Button 
+                      onClick={handleCopyUrl} 
+                      variant="soft"
+                      size="2"
+                      style={{ minWidth: '80px' }}
+                    >
+                      {copied ? (
+                        <>
+                          <Check size={14} style={{ marginRight: 4 }} />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={14} style={{ marginRight: 4 }} />
+                          Copy
+                        </>
+                      )}
+                    </Button>
+                  </Flex>
+                </Box>
+              )}
+
+              {/* Action Buttons */}
+              <Flex gap="2" style={{ width: '100%' }}>
+                <Button onClick={handleDownload} variant="soft" style={{ flex: 1 }}>
+                  <Download size={16} style={{ marginRight: 8 }} />
+                  Download QR
+                </Button>
+                {navigator.share && (
+                  <Button onClick={handleShare} variant="soft" style={{ flex: 1 }}>
+                    <Share2 size={16} style={{ marginRight: 8 }} />
+                    Share
+                  </Button>
+                )}
+              </Flex>
             </>
-          ) : (
-            <Text>Failed to generate QR code</Text>
-          )}
+          ) : null}
         </Flex>
 
         <Flex gap="3" mt="4" justify="end">

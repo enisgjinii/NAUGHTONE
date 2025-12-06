@@ -21,6 +21,7 @@ import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus, Ruler, Lock, Grid3x3 } from 'lucide-react'
 import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette, Maximize, MousePointer2 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
+import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 
 interface PlacedModel {
   id: string
@@ -1945,6 +1946,127 @@ export default function Page() {
     })
   }
 
+  // Generate shareable design link
+  const handleGenerateShare = async (): Promise<string> => {
+    try {
+      // Collect current design state
+      const models: StoredPlacedModel[] = placedModelsRef.current.map(model => ({
+        id: model.id,
+        modelId: model.modelId,
+        position: {
+          x: model.rootNode.position.x,
+          y: model.rootNode.position.y,
+          z: model.rootNode.position.z
+        },
+        rotation: {
+          x: model.rootNode.rotation.x,
+          y: model.rootNode.rotation.y,
+          z: model.rootNode.rotation.z
+        },
+        scale: {
+          x: model.rootNode.scaling.x,
+          y: model.rootNode.scaling.y,
+          z: model.rootNode.scaling.z
+        }
+      }))
+
+      // Get fabric state (if you have it - for now using defaults)
+      const designState = {
+        models,
+        fabricId: null, // Add fabric state when available
+        fabricScale: 1,
+        fabricRotation: 0
+      }
+
+      // Save design and get ID
+      const designId = saveDesign(designState)
+      
+      return designId
+    } catch (error) {
+      console.error('Error generating share link:', error)
+      throw new Error('Failed to generate share link')
+    }
+  }
+
+  // Load shared design from URL parameter
+  useEffect(() => {
+    const loadSharedDesign = async () => {
+      const params = new URLSearchParams(window.location.search)
+      const designId = params.get('design')
+      
+      if (!designId) return
+
+      try {
+        const designState = loadDesign(designId)
+        
+        if (!designState) {
+          setToast({ 
+            open: true, 
+            title: 'Design Not Found', 
+            description: 'The shared design could not be loaded.', 
+            type: 'error' 
+          })
+          return
+        }
+
+        // Wait for scene to be ready
+        const scene = sceneRef.current
+        if (!scene) {
+          setTimeout(loadSharedDesign, 500)
+          return
+        }
+
+        // Clear existing models
+        clearAll()
+
+        // Load each model from the saved state
+        for (const savedModel of designState.models) {
+          await addModel(savedModel.modelId)
+          
+          // Wait a bit for the model to be added
+          await new Promise(resolve => setTimeout(resolve, 100))
+          
+          // Find the newly added model and update its transform
+          const placedModel = placedModelsRef.current.find(m => m.id === savedModel.id)
+          if (placedModel) {
+            placedModel.rootNode.position.set(
+              savedModel.position.x,
+              savedModel.position.y,
+              savedModel.position.z
+            )
+            placedModel.rootNode.rotation.set(
+              savedModel.rotation.x,
+              savedModel.rotation.y,
+              savedModel.rotation.z
+            )
+            placedModel.rootNode.scaling.set(
+              savedModel.scale.x,
+              savedModel.scale.y,
+              savedModel.scale.z
+            )
+          }
+        }
+
+        setToast({ 
+          open: true, 
+          title: 'Design Loaded', 
+          description: 'Shared design loaded successfully!', 
+          type: 'success' 
+        })
+      } catch (error) {
+        console.error('Error loading shared design:', error)
+        setToast({ 
+          open: true, 
+          title: 'Load Failed', 
+          description: 'Failed to load the shared design.', 
+          type: 'error' 
+        })
+      }
+    }
+
+    loadSharedDesign()
+  }, []) // Run once on mount
+
   // Expose for testing
   useEffect(() => {
     (window as any).__page = {
@@ -2663,7 +2785,7 @@ export default function Page() {
                   </Text>
                   <Flex direction="column" gap="3">
                     <EmailDialog onSend={handleSendEmail} />
-                    <QRDialog />
+                    <QRDialog onGenerateShare={handleGenerateShare} />
                   </Flex>
                 </Box>
               </Tabs.Content>
