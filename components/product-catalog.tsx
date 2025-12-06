@@ -126,14 +126,14 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
       }}
     >
       {/* Filter Section */}
-      <Box p="5" style={{ borderBottom: '1px solid #e0e0e0', background: '#fff' }}>
+      <Box p="4" style={{ borderBottom: '1px solid #e0e0e0', background: '#fff', flexShrink: 0 }}>
         <Text
           size="2"
           weight="medium"
-          mb="3"
+          mb="2"
           as="div"
           style={{ 
-            fontSize: '14px',
+            fontSize: '13px',
             color: '#666',
             textTransform: 'uppercase',
             letterSpacing: '0.5px'
@@ -142,15 +142,15 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
           Filter
         </Text>
 
-        <Flex direction="column" gap="2" style={{ marginTop: 8 }}>
-          <Text size="2" weight="medium" style={{ color: '#333', marginBottom: '4px', fontSize: '13px' }}>Category</Text>
+        <Flex direction="column" gap="2" style={{ marginTop: 6 }}>
+          <Text size="2" weight="medium" style={{ color: '#333', marginBottom: '4px', fontSize: '12px' }}>Category</Text>
           {mounted && (
             <select
               style={{
                 width: '100%',
                 borderRadius: 6,
                 border: '1px solid #d0d0d0',
-                padding: '8px 12px',
+                padding: '10px 12px',
                 fontSize: 14,
                 backgroundColor: 'white',
                 WebkitAppearance: 'none',
@@ -174,9 +174,10 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '16px',
+          padding: '14px',
           minHeight: 0,
-          backgroundColor: '#fafafa'
+          backgroundColor: '#fafafa',
+          WebkitOverflowScrolling: 'touch'
         }}
       >
         {loading ? (
@@ -227,20 +228,22 @@ export default function ProductCatalog({ onSelect, counts, onAddInstance, onRemo
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  overflow: 'hidden'
+                  overflow: 'hidden',
+                  aspectRatio: '1',
+                  minHeight: '120px'
                 }}>
                   <ProductThumbnail productId={product.id} />
                 </Box>
-                <Box p="3" style={{ backgroundColor: 'white' }}>
+                <Box p="2" style={{ backgroundColor: 'white' }}>
                   <Text size="2" weight="medium" as="div" style={{
-                    fontSize: '14px',
+                    fontSize: '13px',
                     lineHeight: '1.3',
-                    marginBottom: '3px',
+                    marginBottom: '2px',
                     color: '#1a1a1a'
                   }}>{product.name}</Text>
                   <Text size="1" as="div" style={{
                     color: '#888',
-                    fontSize: '12px',
+                    fontSize: '11px',
                     lineHeight: '1.3'
                   }}>{product.dimensions}</Text>
                 </Box>

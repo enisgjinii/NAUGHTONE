@@ -19,7 +19,7 @@ import {
 } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus, Ruler, Lock, Grid3x3 } from 'lucide-react'
-import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette } from 'lucide-react'
+import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette, Maximize, MousePointer2 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 
 interface PlacedModel {
@@ -1198,6 +1198,128 @@ export default function Page() {
     camera.radius = Math.max(maxDim * 1.8, 15)
   }
 
+  // Camera view presets with smooth animation
+  const setCameraView = (view: 'front' | 'top' | 'left' | 'right' | 'center') => {
+    const camera = cameraRef.current
+    const scene = sceneRef.current
+    if (!camera || !scene) return
+
+    const bounds = calculateSceneBounds()
+    const center = bounds ? Vector3.Center(bounds.min, bounds.max) : Vector3.Zero()
+    const size = bounds ? bounds.max.subtract(bounds.min) : new Vector3(10, 10, 10)
+    const maxDim = Math.max(size.x, size.y, size.z)
+    const distance = Math.max(maxDim * 1.8, 15)
+
+    // Import Animation for smooth transitions
+    const { Animation } = require('@babylonjs/core')
+
+    let targetAlpha = camera.alpha
+    let targetBeta = camera.beta
+    let targetRadius = distance
+
+    switch (view) {
+      case 'front':
+        targetAlpha = Math.PI / 2 // 90 degrees
+        targetBeta = Math.PI / 3 // 60 degrees
+        break
+      case 'top':
+        targetAlpha = camera.alpha // Keep current rotation
+        targetBeta = 0.1 // Almost top-down
+        break
+      case 'left':
+        targetAlpha = Math.PI // 180 degrees
+        targetBeta = Math.PI / 3
+        break
+      case 'right':
+        targetAlpha = 0
+        targetBeta = Math.PI / 3
+        break
+      case 'center':
+        frameCameraToFit()
+        setShowCameraMenu(false)
+        return
+    }
+
+    // Animate camera target
+    const targetAnimation = new Animation(
+      'cameraTargetAnimation',
+      'target',
+      60,
+      Animation.ANIMATIONTYPE_VECTOR3,
+      Animation.ANIMATIONLOOPMODE_CONSTANT
+    )
+    targetAnimation.setKeys([
+      { frame: 0, value: camera.target.clone() },
+      { frame: 60, value: center }
+    ])
+
+    // Animate alpha (horizontal rotation)
+    const alphaAnimation = new Animation(
+      'cameraAlphaAnimation',
+      'alpha',
+      60,
+      Animation.ANIMATIONTYPE_FLOAT,
+      Animation.ANIMATIONLOOPMODE_CONSTANT
+    )
+    alphaAnimation.setKeys([
+      { frame: 0, value: camera.alpha },
+      { frame: 60, value: targetAlpha }
+    ])
+
+    // Animate beta (vertical rotation)
+    const betaAnimation = new Animation(
+      'cameraBetaAnimation',
+      'beta',
+      60,
+      Animation.ANIMATIONTYPE_FLOAT,
+      Animation.ANIMATIONLOOPMODE_CONSTANT
+    )
+    betaAnimation.setKeys([
+      { frame: 0, value: camera.beta },
+      { frame: 60, value: targetBeta }
+    ])
+
+    // Animate radius (zoom)
+    const radiusAnimation = new Animation(
+      'cameraRadiusAnimation',
+      'radius',
+      60,
+      Animation.ANIMATIONTYPE_FLOAT,
+      Animation.ANIMATIONLOOPMODE_CONSTANT
+    )
+    radiusAnimation.setKeys([
+      { frame: 0, value: camera.radius },
+      { frame: 60, value: targetRadius }
+    ])
+
+    // Apply easing for smooth animation
+    const easingFunction = new (require('@babylonjs/core').CubicEase)()
+    easingFunction.setEasingMode(require('@babylonjs/core').EasingFunction.EASINGMODE_EASEINOUT)
+    
+    targetAnimation.setEasingFunction(easingFunction)
+    alphaAnimation.setEasingFunction(easingFunction)
+    betaAnimation.setEasingFunction(easingFunction)
+    radiusAnimation.setEasingFunction(easingFunction)
+
+    // Run animations
+    scene.beginDirectAnimation(camera, [targetAnimation, alphaAnimation, betaAnimation, radiusAnimation], 0, 60, false)
+
+    setShowCameraMenu(false)
+  }
+
+  // Toggle fullscreen
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch((err) => {
+        console.error('Error attempting to enable fullscreen:', err)
+      })
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen()
+      }
+    }
+  }
+
   // Preview model with bounding box
   const previewModel = async (modelId: number) => {
     const scene = sceneRef.current
@@ -1678,6 +1800,8 @@ export default function Page() {
 
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [showCameraMenu, setShowCameraMenu] = useState(false)
+  const [showControls, setShowControls] = useState(false)
   const [toast, setToast] = useState<{ open: boolean; title: string; description?: string; type?: 'success' | 'error' | 'info' }>({
     open: false,
     title: ''
@@ -1853,23 +1977,7 @@ export default function Page() {
 
           return (
             <Box
-              style={{
-                position: 'fixed',
-                top: '20px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                zIndex: 25,
-                background: 'white',
-                padding: '12px',
-                borderRadius: '12px',
-                border: '1px solid var(--gray-6)',
-                boxShadow: '0 4px 20px rgba(0,0,0,0.08)',
-                display: 'flex',
-                gap: '12px',
-                alignItems: 'center',
-                backdropFilter: 'blur(8px)',
-                backgroundColor: 'rgba(255, 255, 255, 0.98)'
-              }}
+              className="selection-toolbar"
             >
               <IconButton
                 onClick={() => rotateModel(selectedInstanceId, -90)}
@@ -1881,11 +1989,12 @@ export default function Page() {
                   height: '44px',
                   borderRadius: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0
                 }}
                 title="Rotate Left"
               >
-                <RotateCcw size={18} />
+                <RotateCcw size={16} />
               </IconButton>
               <IconButton
                 onClick={() => rotateModel(selectedInstanceId, 90)}
@@ -1897,13 +2006,14 @@ export default function Page() {
                   height: '44px',
                   borderRadius: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0
                 }}
                 title="Rotate Right"
               >
-                <RotateCw size={18} />
+                <RotateCw size={16} />
               </IconButton>
-              <Box style={{ width: '1px', height: '32px', background: 'var(--gray-6)' }} />
+              <Box className="divider" style={{ width: '1px', height: '32px', background: 'var(--gray-6)', flexShrink: 0 }} />
               <IconButton
                 onClick={() => duplicateModel(selectedInstanceId)}
                 style={{
@@ -1914,11 +2024,12 @@ export default function Page() {
                   height: '44px',
                   borderRadius: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0
                 }}
                 title="Duplicate"
               >
-                <Copy size={18} />
+                <Copy size={16} />
               </IconButton>
               <IconButton
                 onClick={() => removeModelByInstanceId(selectedInstanceId)}
@@ -1930,13 +2041,14 @@ export default function Page() {
                   height: '44px',
                   borderRadius: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0
                 }}
                 title="Delete"
               >
-                <Trash2 size={18} />
+                <Trash2 size={16} />
               </IconButton>
-              <Box style={{ width: '1px', height: '32px', background: 'var(--gray-6)' }} />
+              <Box className="divider" style={{ width: '1px', height: '32px', background: 'var(--gray-6)', flexShrink: 0 }} />
               <IconButton
                 onClick={() => setShowMaterialPicker(true)}
                 style={{
@@ -1947,18 +2059,19 @@ export default function Page() {
                   height: '44px',
                   borderRadius: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0
                 }}
                 title="Materials"
               >
-                <Palette size={18} />
+                <Palette size={16} />
               </IconButton>
             </Box>
           )
         })()}
 
-        {/* Material Picker Dialog */}
-        {showMaterialPicker && (
+        {/* Controls Modal */}
+        {showControls && (
           <Box
             style={{
               position: 'fixed',
@@ -1966,38 +2079,111 @@ export default function Page() {
               left: 0,
               right: 0,
               bottom: 0,
-              background: 'rgba(0,0,0,0.5)',
-              zIndex: 30,
+              background: 'rgba(0, 0, 0, 0.7)',
+              zIndex: 40,
               display: 'flex',
-              alignItems: 'center',
+              alignItems: 'flex-end',
               justifyContent: 'center',
-              padding: '20px'
+              padding: '0'
             }}
-            onClick={() => setShowMaterialPicker(false)}
+            onClick={() => setShowControls(false)}
           >
             <Box
               style={{
-                background: 'white',
-                borderRadius: '12px',
-                padding: '24px',
-                maxWidth: '800px',
-                maxHeight: '80vh',
+                background: 'black',
                 width: '100%',
+                maxWidth: '600px',
+                borderRadius: '16px 16px 0 0',
+                padding: '24px',
+                color: 'white',
+                maxHeight: '70vh',
                 overflowY: 'auto'
               }}
               onClick={(e) => e.stopPropagation()}
             >
               <Flex justify="between" align="center" mb="4">
-                <Text size="5" weight="bold">Select Material</Text>
-                <Button variant="ghost" onClick={() => setShowMaterialPicker(false)}>✕</Button>
+                <Text size="6" weight="bold" style={{ color: 'white' }}>CONTROLS</Text>
+                <Button 
+                  variant="ghost" 
+                  onClick={() => setShowControls(false)}
+                  style={{ 
+                    fontSize: '24px', 
+                    lineHeight: 1, 
+                    padding: '8px',
+                    color: 'white',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ✕
+                </Button>
               </Flex>
-              <Box
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-                  gap: '12px'
-                }}
-              >
+
+              <Flex direction="column" gap="4" style={{ marginTop: '24px' }}>
+                {/* Click to select */}
+                <Flex gap="3" align="start">
+                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>👆</Box>
+                  <Box>
+                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                      Click an item to select it
+                    </Text>
+                  </Box>
+                </Flex>
+
+                {/* Drag to move */}
+                <Flex gap="3" align="start">
+                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>✋</Box>
+                  <Box>
+                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                      Click and hold on an item, then drag to move it
+                    </Text>
+                  </Box>
+                </Flex>
+
+                {/* Rotate camera */}
+                <Flex gap="3" align="start">
+                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>🔄</Box>
+                  <Box>
+                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                      Click and hold outside of items, then drag to rotate the camera
+                    </Text>
+                  </Box>
+                </Flex>
+
+                {/* Pinch to zoom */}
+                <Flex gap="3" align="start">
+                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>🤏</Box>
+                  <Box>
+                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                      Use two-finger pinch to zoom
+                    </Text>
+                  </Box>
+                </Flex>
+              </Flex>
+            </Box>
+          </Box>
+        )}
+
+        {/* Material Picker Dialog */}
+        {showMaterialPicker && (
+          <Box
+            className="material-picker-overlay"
+            onClick={() => setShowMaterialPicker(false)}
+          >
+            <Box
+              className="material-picker-content"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Flex justify="between" align="center" mb="4">
+                <Text size="5" weight="bold">Select Material</Text>
+                <Button 
+                  variant="ghost" 
+                  onClick={() => setShowMaterialPicker(false)}
+                  style={{ fontSize: '24px', lineHeight: 1, padding: '8px' }}
+                >
+                  ✕
+                </Button>
+              </Flex>
+              <Box className="material-grid">
                 {fabricTextures.map((texture) => (
                   <Box
                     key={texture}
@@ -2051,27 +2237,136 @@ export default function Page() {
 
         {/* Left Sidebar - Action Buttons */}
         <Box className="left-sidebar">
-          {[
-            { label: "Undo", icon: <RotateCcw size={16} /> },
-            { label: "Grid", icon: <Grid size={16} />, action: () => setSettings(s => ({ ...s, showGrid: !s.showGrid })) },
-            { label: "Camera", icon: <Camera size={16} />, action: frameCameraToFit },
-            { label: "Image", icon: <ImageIcon size={16} /> },
-            { label: "Download", icon: <Download size={16} /> },
-          ].map((item, index) => (
+          {/* Undo Button */}
+          <IconButton
+            className="action-btn"
+            style={{
+              backgroundColor: "black",
+              color: "white",
+              border: "1px solid white",
+            }}
+            variant="solid"
+            title="Undo"
+          >
+            <RotateCcw size={16} />
+          </IconButton>
+          
+          {/* Camera Button with Dropdown */}
+          <Box style={{ position: 'relative' }}>
             <IconButton
-              key={index}
-              onClick={item.action}
+              onClick={() => setShowCameraMenu(!showCameraMenu)}
               className="action-btn"
               style={{
-                backgroundColor: item.label === "Grid" && settings.showGrid ? "#4c8bf5" : "black",
+                backgroundColor: "black",
                 color: "white",
                 border: "1px solid white",
               }}
               variant="solid"
+              title="Camera Views"
             >
-              {item.icon}
+              <Camera size={16} />
             </IconButton>
-          ))}
+            
+            {/* Camera Dropdown Menu */}
+            {showCameraMenu && (
+              <>
+                <Box
+                  style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 19
+                  }}
+                  onClick={() => setShowCameraMenu(false)}
+                />
+                <Box
+                  className="camera-dropdown"
+                  style={{
+                    position: 'absolute',
+                    zIndex: 30,
+                    background: 'white',
+                    borderRadius: '8px',
+                    border: '1px solid #e5e5e5',
+                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
+                    minWidth: '160px',
+                    overflow: 'hidden'
+                  }}
+                >
+                  {[
+                    { label: 'Front View', value: 'front' as const },
+                    { label: 'Top View', value: 'top' as const },
+                    { label: 'Left View', value: 'left' as const },
+                    { label: 'Right View', value: 'right' as const },
+                    { label: 'Center View', value: 'center' as const },
+                    { label: 'divider', value: null },
+                    { label: 'Download Image', value: 'download' as const }
+                  ].map((option, idx) => (
+                    option.label === 'divider' ? (
+                      <Box key={idx} style={{ height: '1px', background: '#e5e5e5', margin: '4px 0' }} />
+                    ) : (
+                      <Box
+                        key={idx}
+                        onClick={() => {
+                          if (option.value === 'download') {
+                            handleExportImage()
+                          } else if (option.value) {
+                            setCameraView(option.value)
+                          }
+                        }}
+                        style={{
+                          padding: '12px 16px',
+                          cursor: 'pointer',
+                          transition: 'background 0.2s',
+                          fontSize: '14px',
+                          color: '#333'
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.background = '#f5f5f5'
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.background = 'transparent'
+                        }}
+                      >
+                        {option.label}
+                      </Box>
+                    )
+                  ))}
+                </Box>
+              </>
+            )}
+          </Box>
+
+          {/* Fullscreen Button */}
+          <IconButton
+            onClick={toggleFullscreen}
+            className="action-btn"
+            style={{
+              backgroundColor: "black",
+              color: "white",
+              border: "1px solid white",
+            }}
+            variant="solid"
+            title="Fullscreen"
+          >
+            <Maximize size={16} />
+          </IconButton>
+
+          {/* Controls Button */}
+          <IconButton
+            onClick={() => setShowControls(true)}
+            className="action-btn"
+            style={{
+              backgroundColor: "black",
+              color: "white",
+              border: "1px solid white",
+            }}
+            variant="solid"
+            title="Controls"
+          >
+            <MousePointer2 size={16} />
+          </IconButton>
         </Box>
 
         {/* Main Content Area */}
