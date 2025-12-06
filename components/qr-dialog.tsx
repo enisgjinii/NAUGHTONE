@@ -95,7 +95,22 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger>
-        <Button size="3" variant="outline" style={{ height: "44px", justifyContent: "flex-start", width: '100%' }}>
+        <Button 
+          variant="outline" 
+          style={{ 
+            width: '100%',
+            height: '48px',
+            backgroundColor: 'black',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer',
+            fontSize: '14px',
+            fontWeight: '500',
+            justifyContent: 'flex-start',
+            paddingLeft: '16px'
+          }}
+        >
           <QrCode size={16} style={{ marginRight: 8 }} />
           Generate QR Code
         </Button>

@@ -2746,11 +2746,22 @@ export default function Page() {
                     Export your design in various formats
                   </Text>
 
-                  <Flex direction="column" gap="3">
+                  <Flex direction="column" gap="2">
                     <Button
-                      size="3"
                       variant="outline"
-                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      style={{ 
+                        width: '100%',
+                        height: '48px',
+                        backgroundColor: 'black',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontSize: '14px',
+                        fontWeight: '500',
+                        justifyContent: 'flex-start',
+                        paddingLeft: '16px'
+                      }}
                       onClick={handleGeneratePDF}
                       disabled={isExporting || placedModelsRef.current.length === 0}
                     >
@@ -2758,9 +2769,20 @@ export default function Page() {
                       {isExporting ? 'Generating...' : 'Generate PDF'}
                     </Button>
                     <Button
-                      size="3"
                       variant="outline"
-                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      style={{ 
+                        width: '100%',
+                        height: '48px',
+                        backgroundColor: 'black',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontSize: '14px',
+                        fontWeight: '500',
+                        justifyContent: 'flex-start',
+                        paddingLeft: '16px'
+                      }}
                       onClick={handleExportImage}
                       disabled={isExporting || placedModelsRef.current.length === 0}
                     >
@@ -2768,9 +2790,20 @@ export default function Page() {
                       {isExporting ? 'Exporting...' : 'High-res Image'}
                     </Button>
                     <Button
-                      size="3"
                       variant="outline"
-                      style={{ height: "44px", justifyContent: "flex-start" }}
+                      style={{ 
+                        width: '100%',
+                        height: '48px',
+                        backgroundColor: 'black',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontSize: '14px',
+                        fontWeight: '500',
+                        justifyContent: 'flex-start',
+                        paddingLeft: '16px'
+                      }}
                       onClick={handleExportGLB}
                       disabled={isExporting || placedModelsRef.current.length === 0}
                     >
@@ -2783,7 +2816,7 @@ export default function Page() {
                   <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
                     Share your design with others
                   </Text>
-                  <Flex direction="column" gap="3">
+                  <Flex direction="column" gap="2">
                     <EmailDialog onSend={handleSendEmail} />
                     <QRDialog onGenerateShare={handleGenerateShare} />
                   </Flex>
