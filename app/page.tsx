@@ -63,6 +63,7 @@ export default function Page() {
   const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
   const [placementMode, setPlacementMode] = useState<'right' | 'left' | 'alternate'>('right')
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
+  const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
 
   // Available fabric textures
   const fabricTextures = [
@@ -1756,6 +1757,13 @@ export default function Page() {
       material.useHorizonOcclusion = true
     })
 
+    // Store the material name for this instance
+    const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
+    setModelMaterials(prev => ({
+      ...prev,
+      [selectedInstanceId]: fabricName
+    }))
+
     setShowMaterialPicker(false)
     setToast({ open: true, title: 'Fabric Applied', type: 'success' })
   }
@@ -1939,7 +1947,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    (window as any).__page = {
+    (window as unknown).__page = {
       addModel: (id: number) => addModel(id),
       clearAll
     }
@@ -2446,47 +2454,165 @@ export default function Page() {
               </Tabs.Content>
 
               <Tabs.Content value="1">
-                <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                  <Text size="5" weight="bold" mb="4" as="div">Summary</Text>
-
-                  <Box mb="6">
-                    <Text size="3" weight="medium" mb="3" as="div">Placed Models</Text>
-                    <Flex direction="column" gap="2">
-                      {Object.entries(placedCounts).filter(([, count]) => count > 0).map(([id, count]) => (
-                        <Box key={id} p="3" style={{ backgroundColor: 'var(--gray-2)', borderRadius: '6px' }}>
-                          <Flex justify="between" align="center">
-                            <Text size="2">Model {id}</Text>
-                            <Flex gap="2" align="center">
-                              <Text size="2" weight="medium">×{count}</Text>
-                              <IconButton
-                                size="1"
-                                variant="soft"
-                                onClick={() => handleRemoveInstance(parseInt(id))}
-                              >
-                                <Minus size={12} />
-                              </IconButton>
-                              <IconButton
-                                size="1"
-                                variant="soft"
-                                onClick={() => handleAddInstance(parseInt(id))}
-                              >
-                                <Plus size={12} />
-                              </IconButton>
-                            </Flex>
-                          </Flex>
-                        </Box>
-                      ))}
-                      {Object.values(placedCounts).every(c => c === 0) && (
-                        <Text size="2" style={{ color: 'var(--gray-11)' }}>No models placed yet</Text>
-                      )}
+                <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto' }}>
+                  {/* Total Size of Design */}
+                  <Box mb="5">
+                    <Text size="5" weight="bold" mb="3" as="div" style={{ color: '#1a1a1a' }}>
+                      Total size of design
+                    </Text>
+                    <Flex gap="4" style={{ marginBottom: '8px' }}>
+                      <Box style={{ flex: 1 }}>
+                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                          Width
+                        </Text>
+                        <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
+                          {(() => {
+                            const bounds = calculateSceneBounds()
+                            if (!bounds) return '0 (mm)'
+                            const width = bounds.max.x - bounds.min.x
+                            return `${(width * 1000).toFixed(0)} (mm)`
+                          })()}
+                        </Text>
+                      </Box>
+                      <Box style={{ flex: 1 }}>
+                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                          Height
+                        </Text>
+                        <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
+                          {(() => {
+                            const bounds = calculateSceneBounds()
+                            if (!bounds) return '0 (mm)'
+                            const height = bounds.max.y - bounds.min.y
+                            return `${(height * 1000).toFixed(0)} (mm)`
+                          })()}
+                        </Text>
+                      </Box>
+                      <Box style={{ flex: 1 }}>
+                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                          Depth
+                        </Text>
+                        <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
+                          {(() => {
+                            const bounds = calculateSceneBounds()
+                            if (!bounds) return '0 (mm)'
+                            const depth = bounds.max.z - bounds.min.z
+                            return `${(depth * 1000).toFixed(0)} (mm)`
+                          })()}
+                        </Text>
+                      </Box>
                     </Flex>
                   </Box>
 
-                  <Box style={{ marginTop: 'auto' }}>
-                    <Button onClick={clearAll} variant="outline" style={{ width: '100%' }}>
-                      <RotateCcw size={14} style={{ marginRight: 8 }} />
-                      Clear All
-                    </Button>
+                  {/* Divider */}
+                  <Box style={{ height: '1px', background: '#e5e5e5', marginBottom: '20px' }} />
+
+                  {/* Modules Used */}
+                  <Box mb="4">
+                    <Text size="5" weight="bold" mb="3" as="div" style={{ color: '#1a1a1a' }}>
+                      Modules used
+                    </Text>
+                    
+                    {Object.entries(placedCounts).filter(([, count]) => count > 0).length === 0 ? (
+                      <Box style={{ padding: '40px 20px', textAlign: 'center' }}>
+                        <Text size="2" style={{ color: '#999' }}>
+                          No items in configuration.
+                        </Text>
+                        <Text size="2" style={{ color: '#999', display: 'block', marginTop: '8px' }}>
+                          Click here to add your first item!
+                        </Text>
+                      </Box>
+                    ) : (
+                      <Flex direction="column" gap="3">
+                        {placedModelsRef.current.map((model) => {
+                          // Get material for this specific instance
+                          const materialName = modelMaterials[model.id] || 'Default Material'
+                          const modelName = `Model ${model.modelId}`
+                          
+                          // Calculate dimensions from bounding box
+                          const width = (model.boundingBox.max.x - model.boundingBox.min.x) * 1000
+                          const depth = (model.boundingBox.max.z - model.boundingBox.min.z) * 1000
+                          const height = (model.boundingBox.max.y - model.boundingBox.min.y) * 1000
+                          
+                          return (
+                            <Box 
+                              key={model.id} 
+                              style={{ 
+                                padding: '16px',
+                                border: '1px solid #e5e5e5',
+                                borderRadius: '8px',
+                                backgroundColor: 'white'
+                              }}
+                            >
+                              <Flex justify="between" align="start" mb="2">
+                                <Text size="3" weight="bold" style={{ color: '#1a1a1a' }}>
+                                  1 × {modelName}
+                                </Text>
+                              </Flex>
+                              
+                              <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '8px' }}>
+                                RYMS / NORHE200
+                              </Text>
+                              
+                              <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '12px' }}>
+                                w{width.toFixed(0)} d{depth.toFixed(0)} h{height.toFixed(0)} (mm)
+                              </Text>
+                              
+                              <Flex direction="column" gap="1">
+                                <Flex justify="between">
+                                  <Text size="2" weight="medium" style={{ color: '#666' }}>Seat:</Text>
+                                  <Text size="2" style={{ color: '#1a1a1a' }}>{materialName}</Text>
+                                </Flex>
+                                <Flex justify="between">
+                                  <Text size="2" weight="medium" style={{ color: '#666' }}>Plinth:</Text>
+                                  <Text size="2" style={{ color: '#1a1a1a' }}>Black Steel</Text>
+                                </Flex>
+                              </Flex>
+                            </Box>
+                          )
+                        })}
+                      </Flex>
+                    )}
+                  </Box>
+
+                  {/* Action Buttons */}
+                  <Box style={{ marginTop: 'auto', paddingTop: '20px' }}>
+                    <Flex direction="column" gap="2">
+                      <Button 
+                        onClick={clearAll} 
+                        variant="outline" 
+                        style={{ 
+                          width: '100%',
+                          height: '48px',
+                          backgroundColor: 'black',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '14px',
+                          fontWeight: '500'
+                        }}
+                      >
+                        <RotateCcw size={16} style={{ marginRight: 8 }} />
+                        Reset
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        style={{ 
+                          width: '100%',
+                          height: '48px',
+                          backgroundColor: 'black',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '14px',
+                          fontWeight: '500'
+                        }}
+                      >
+                        <Download size={16} style={{ marginRight: 8 }} />
+                        Open configuration ...
+                      </Button>
+                    </Flex>
                   </Box>
                 </Box>
               </Tabs.Content>
