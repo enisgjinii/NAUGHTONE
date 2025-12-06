@@ -78,7 +78,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
   }
 
   const handleShare = async () => {
-    if (shareUrl && navigator.share) {
+    if (shareUrl && typeof navigator !== 'undefined' && 'share' in navigator) {
       try {
         await navigator.share({
           title: '3D Design',
@@ -208,7 +208,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
                   <Download size={16} style={{ marginRight: 8 }} />
                   Download QR
                 </Button>
-                {navigator.share && (
+                {typeof navigator !== 'undefined' && 'share' in navigator && (
                   <Button onClick={handleShare} variant="soft" style={{ flex: 1 }}>
                     <Share2 size={16} style={{ marginRight: 8 }} />
                     Share
