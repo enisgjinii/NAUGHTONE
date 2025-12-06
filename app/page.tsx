@@ -1947,7 +1947,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    (window as unknown).__page = {
+    (window as any).__page = {
       addModel: (id: number) => addModel(id),
       clearAll
     }
