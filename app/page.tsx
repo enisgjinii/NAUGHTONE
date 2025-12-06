@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useState, useRef, useEffect } from "react"
 import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane, Matrix } from "@babylonjs/core"
 import '@babylonjs/loaders'
 import ProductCatalog from "@/components/product-catalog"
@@ -14,12 +14,11 @@ import {
   Button,
   Flex,
   Tabs,
-  Select,
   Switch
 } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
-import { FileText, Image, Box as BoxIcon, Mail, QrCode, Plus, Minus, Ruler, Lock, Grid3x3 } from 'lucide-react'
-import { RotateCcw, Grid, Camera, Image as ImageIcon, Download, Settings, RotateCw, Copy, Trash2, Palette, Maximize, MousePointer2 } from 'lucide-react'
+import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
+import { RotateCcw, Camera, Download, Settings, RotateCw, Copy, Trash2, Palette, Maximize, MousePointer2 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 
@@ -1803,34 +1802,82 @@ export default function Page() {
     const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
     if (!model) return
 
-    const { Texture, PBRMaterial } = await import('@babylonjs/core')
+    const { Texture, StandardMaterial } = await import('@babylonjs/core')
 
-    // Create or update PBR material for each mesh with fabric texture
-    model.meshes.forEach((mesh, index) => {
-      const matName = `${selectedInstanceId}_fabric_material_${index}`
-      let material = scene.getMaterialByName(matName) as any
-
-      if (!material) {
-        material = new PBRMaterial(matName, scene)
-        mesh.material = material
+    // Create fabric texture
+    const fabricTexture = new Texture(`/textures/${texturePath}`, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE)
+    
+    // Wait for texture to load
+    await new Promise<void>((resolve) => {
+      if (fabricTexture.isReady()) {
+        resolve()
+      } else {
+        fabricTexture.onLoadObservable.addOnce(() => resolve())
       }
+    })
 
-      // Load and apply fabric texture
-      const texture = new Texture(`/textures/${texturePath}`, scene)
-      texture.uScale = 2
-      texture.vScale = 2
+    // Apply material to each mesh
+    model.meshes.forEach((mesh, index) => {
+      const matName = `${selectedInstanceId}_fabric_${index}`
+      
+      // Check if mesh has UV coordinates
+      const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+      console.log(`Mesh ${index} has UVs: ${hasUVs}`)
+      
+      // If no UVs, try to generate box projection UVs
+      if (!hasUVs && mesh.geometry) {
+        try {
+          // Generate simple planar UVs based on position
+          const positions = mesh.getVerticesData('position')
+          if (positions) {
+            const uvs: number[] = []
+            for (let i = 0; i < positions.length; i += 3) {
+              // Use X and Z for horizontal surfaces, X and Y for vertical
+              const x = positions[i]
+              const z = positions[i + 2]
+              // Simple box projection - use the dominant axis
+              uvs.push(x * 2, z * 2)  // Scale for visible texture
+            }
+            mesh.setVerticesData('uv', uvs)
+            console.log(`Generated UVs for mesh ${index}`)
+          }
+        } catch (e) {
+          console.log(`Could not generate UVs for mesh ${index}`)
+        }
+      }
+      
+      // Create StandardMaterial with fabric texture
+      const material = new StandardMaterial(matName, scene)
+      
+      // Clone texture for this mesh
+      const meshTexture = fabricTexture.clone()
+      
+      // Set texture tiling - these values control how the texture repeats
+      // Lower values = larger texture pattern (more visible fabric weave)
+      meshTexture.uScale = 2
+      meshTexture.vScale = 2
+      
+      // Enable seamless tiling
+      meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
+      meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
 
-      // Apply as albedo texture for PBR
-      material.albedoTexture = texture
-
-      // Fabric-like properties
-      material.metallic = 0.0  // Non-reflective
-      material.roughness = 0.8  // Matte finish
-      material.environmentIntensity = 1.0
-
-      // Enable better light interaction
-      material.useRadianceOcclusion = true
-      material.useHorizonOcclusion = true
+      // Apply texture as diffuse (main color/pattern)
+      material.diffuseTexture = meshTexture
+      
+      // Fabric material properties - matte finish
+      material.specularColor = new Color3(0.08, 0.08, 0.08)  // Very low specular
+      material.specularPower = 4  // Soft, diffuse highlights
+      material.ambientColor = new Color3(0.3, 0.3, 0.3)  // Some ambient for depth
+      material.emissiveColor = new Color3(0, 0, 0)  // No glow
+      
+      // Lighting settings
+      material.backFaceCulling = true
+      material.twoSidedLighting = true
+      
+      // Apply to mesh
+      mesh.material = material
+      
+      console.log(`Applied fabric texture "${texturePath}" to mesh ${index}, texture ready: ${fabricTexture.isReady()}`)
     })
 
     // Store the material name for this instance
@@ -1841,7 +1888,7 @@ export default function Page() {
     }))
 
     setShowMaterialPicker(false)
-    setToast({ open: true, title: 'Fabric Applied', type: 'success' })
+    setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} texture`, type: 'success' })
   }
 
   // Clear all
