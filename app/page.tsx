@@ -468,15 +468,22 @@ export default function Page() {
       }
     }
 
-    // Apply Snap
+    // Apply Snap (only X and Z, keep Y at ground level)
     if (bestSnapVec) {
-      newPos.addInPlace(bestSnapVec)
+      newPos.x += bestSnapVec.x
+      newPos.z += bestSnapVec.z
+      // Don't apply Y snap to keep model on ground
     }
+
+    // Ensure Y stays at the original ground level (planeY)
+    newPos.y = planeY
 
     // Update visual position
     dragTargetRef.current = newPos.clone()
     const lerpFactor = 0.4
     root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
+    // Keep Y exactly at planeY during drag
+    root.position.y = planeY
 
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
@@ -500,6 +507,9 @@ export default function Page() {
 
       // Apply final exact snap
       applyFinalSnap(root, scene)
+
+      // Final check: ensure model is on ground
+      ensureModelOnGround(root, scene)
 
       // Update final bounding box position
       updateBoundingBoxPosition(root, scene)
@@ -667,9 +677,38 @@ export default function Page() {
       }
 
       if (bestVec) {
-        root.position.addInPlace(bestVec)
+        // Only apply X and Z snap, keep Y unchanged to maintain ground position
+        root.position.x += bestVec.x
+        root.position.z += bestVec.z
+        // Don't apply bestVec.y to keep model on ground
         break
       }
+    }
+
+    // Ensure model stays on ground after snap
+    ensureModelOnGround(root, scene)
+  }
+
+  // Helper function to ensure a model sits on the ground (y=0)
+  const ensureModelOnGround = (root: TransformNode, scene: Scene) => {
+    const meshes = scene.meshes.filter(
+      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+    )
+    if (meshes.length === 0) return
+
+    meshes.forEach(m => m.computeWorldMatrix(true))
+
+    let minY = Infinity
+    for (const mesh of meshes) {
+      const bb = mesh.getBoundingInfo().boundingBox
+      minY = Math.min(minY, bb.minimumWorld.y)
+    }
+
+    // Adjust position so bottom of model is at y=0
+    if (Math.abs(minY) > 0.001) {
+      root.position.y -= minY
+      root.computeWorldMatrix(true)
+      meshes.forEach(m => m.computeWorldMatrix(true))
     }
   }
 
@@ -1489,8 +1528,14 @@ export default function Page() {
       const instCenter = Vector3.Center(instMin, instMax)
       instanceRoot.position.x = -instCenter.x
       instanceRoot.position.z = -instCenter.z
-      // Keep Y so model sits on the ground
+      // Position Y so the bottom of the model is at ground level (y=0)
       instanceRoot.position.y = -instMin.y
+      
+      console.log(`Model ${modelId} initial positioning:`, {
+        instMin: instMin.y,
+        instMax: instMax.y,
+        rootPosY: instanceRoot.position.y
+      })
 
       // Recompute bounds after centering
       instanceRoot.computeWorldMatrix(true)
@@ -1557,6 +1602,36 @@ export default function Page() {
         const bb = clonedMeshes[i].getBoundingInfo().boundingBox
         newMin = Vector3.Minimize(newMin, bb.minimumWorld)
         newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+      }
+
+      // CRITICAL: Ensure model sits exactly on ground (y=0)
+      // This is the final adjustment after all positioning
+      console.log(`Final ground check for model ${modelId}. Current min Y: ${newMin.y}, max Y: ${newMax.y}`)
+      
+      // Always adjust to ensure bottom is at y=0, regardless of floating point errors
+      const yAdjustment = -newMin.y
+      if (Math.abs(yAdjustment) > 0.0001) {
+        console.log(`Applying ground adjustment: ${yAdjustment}`)
+        instanceRoot.position.y += yAdjustment
+        
+        // Force update
+        instanceRoot.computeWorldMatrix(true)
+        clonedMeshes.forEach(m => {
+          m.computeWorldMatrix(true)
+          m.refreshBoundingInfo({})
+        })
+        
+        // Recalculate bounds after ground adjustment
+        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        for (let i = 1; i < clonedMeshes.length; i++) {
+          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        }
+        console.log(`After ground adjustment - new min Y: ${newMin.y}, new max Y: ${newMax.y}`)
+      } else {
+        console.log(`Model already on ground, no adjustment needed`)
       }
 
       // Create bounding box
