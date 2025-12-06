@@ -63,7 +63,7 @@
     "input-otp": "1.4.2",
     "jspdf": "^3.0.4",
     "lucide-react": "^0.555.0",
-    "next": "16.0.5",
+    "next": "16.0.7",
     "next-themes": "latest",
     "nodemailer": "^7.0.11",
     "qrcode": "^1.5.4",
