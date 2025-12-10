@@ -601,7 +601,7 @@ export default function Page() {
     // Snap guides disabled - no orange lines or blue points will be shown
     clearSnapGuides()
     return
-    
+
     /* DISABLED SNAP GUIDE VISUALIZATION
     const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
     const currentSnapPoints = getSnapPoints(root, scene)
@@ -1341,7 +1341,7 @@ export default function Page() {
     // Apply easing for smooth animation
     const easingFunction = new (require('@babylonjs/core').CubicEase)()
     easingFunction.setEasingMode(require('@babylonjs/core').EasingFunction.EASINGMODE_EASEINOUT)
-    
+
     targetAnimation.setEasingFunction(easingFunction)
     alphaAnimation.setEasingFunction(easingFunction)
     betaAnimation.setEasingFunction(easingFunction)
@@ -1529,7 +1529,7 @@ export default function Page() {
       instanceRoot.position.z = -instCenter.z
       // Position Y so the bottom of the model is at ground level (y=0)
       instanceRoot.position.y = -instMin.y
-      
+
       console.log(`Model ${modelId} initial positioning:`, {
         instMin: instMin.y,
         instMax: instMax.y,
@@ -1606,20 +1606,20 @@ export default function Page() {
       // CRITICAL: Ensure model sits exactly on ground (y=0)
       // This is the final adjustment after all positioning
       console.log(`Final ground check for model ${modelId}. Current min Y: ${newMin.y}, max Y: ${newMax.y}`)
-      
+
       // Always adjust to ensure bottom is at y=0, regardless of floating point errors
       const yAdjustment = -newMin.y
       if (Math.abs(yAdjustment) > 0.0001) {
         console.log(`Applying ground adjustment: ${yAdjustment}`)
         instanceRoot.position.y += yAdjustment
-        
+
         // Force update
         instanceRoot.computeWorldMatrix(true)
         clonedMeshes.forEach(m => {
           m.computeWorldMatrix(true)
           m.refreshBoundingInfo({})
         })
-        
+
         // Recalculate bounds after ground adjustment
         newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
         newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -1806,7 +1806,7 @@ export default function Page() {
 
     // Create fabric texture
     const fabricTexture = new Texture(`/textures/${texturePath}`, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE)
-    
+
     // Wait for texture to load
     await new Promise<void>((resolve) => {
       if (fabricTexture.isReady()) {
@@ -1819,11 +1819,11 @@ export default function Page() {
     // Apply material to each mesh
     model.meshes.forEach((mesh, index) => {
       const matName = `${selectedInstanceId}_fabric_${index}`
-      
+
       // Check if mesh has UV coordinates
       const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
       console.log(`Mesh ${index} has UVs: ${hasUVs}`)
-      
+
       // If no UVs, try to generate box projection UVs
       if (!hasUVs && mesh.geometry) {
         try {
@@ -1835,8 +1835,8 @@ export default function Page() {
               // Use X and Z for horizontal surfaces, X and Y for vertical
               const x = positions[i]
               const z = positions[i + 2]
-              // Simple box projection - use the dominant axis
-              uvs.push(x * 2, z * 2)  // Scale for visible texture
+              // Simple box projection
+              uvs.push(x, z)
             }
             mesh.setVerticesData('uv', uvs)
             console.log(`Generated UVs for mesh ${index}`)
@@ -1845,39 +1845,92 @@ export default function Page() {
           console.log(`Could not generate UVs for mesh ${index}`)
         }
       }
-      
+
+      // Calculate mesh dimensions for scaling
+      mesh.computeWorldMatrix(true)
+      const boundingBox = mesh.getBoundingInfo().boundingBox
+      const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+
+      // Determine dominant dimensions for UV mapping scaling
+      // If it's mostly flat (like a cushion top), we scale based on X/Z
+      // If it's vertical, we use Y
+      // A simple heuristic is to scale texture so ~50 units = 1 repeat (assuming cms)
+      // or if using meters, ~0.5 units = 1 repeat.
+      // Adjust this scalar to change texture density globally.
+      const TEXTURE_PHYSICAL_SIZE = 50 // e.g. 50cm per tile
+
       // Create StandardMaterial with fabric texture
       const material = new StandardMaterial(matName, scene)
-      
+
       // Clone texture for this mesh
       const meshTexture = fabricTexture.clone()
-      
-      // Set texture tiling - these values control how the texture repeats
-      // Lower values = larger texture pattern (more visible fabric weave)
-      meshTexture.uScale = 2
-      meshTexture.vScale = 2
-      
+
+      // Dynamic Scaling:
+      // We want the texture to tile based on the physical size of the object
+      // uScale = ObjectWidth / TextureSize
+      // However, usually UVs are normalized 0..1. 
+      // If UVs are already world-space (common in architectural models), scale should be 1/TextureSize.
+      // If UVs are 0..1 per face, we need to multiply by dimensions.
+
+      // Let's try a robust approach: Scale based on the largest dimension to ensure visible pattern
+      const maxDim = Math.max(size.x, size.y, size.z)
+      const scale = Math.max(1, maxDim / TEXTURE_PHYSICAL_SIZE)
+
+      // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
+      // If the model interprets units as millimeters, 50cm = 500 units. 
+      // If meters, 50cm = 0.5 units.
+      // Let's assume standard GLTF meters first, but if dimensions are huge, treat as mm.
+
+      let finalScale = 2.0 // fallback
+
+      if (maxDim > 4) {
+        // Likely Millimeters, Centimeters, or Inches
+        // If object is 1000 units wide (mm), request tiling every 500 units
+        // If object is 30 units wide (inches), 30 / 15 ≈ 2 (using a heuristic divisor)
+
+        // Let's use a divisor that works for mm (500) and inches (approx 15-20)
+        // If 500: 
+        //   2000mm -> 4 tiles (Good)
+        //   30inches -> 0.06 tiles -> Clamped to 2 (Good)
+        //   100cm -> 0.2 tiles -> Clamped to 2 (Good)
+        finalScale = maxDim / 500
+      } else {
+        // Likely Meters
+        // If object is 1.0 units wide, request tiling every 0.5 units
+        finalScale = maxDim / 0.5
+      }
+
+      // Ensure minimum tiling to avoid giant pixelated blur
+      finalScale = Math.max(finalScale, 2.0)
+
+      meshTexture.uScale = finalScale
+      meshTexture.vScale = finalScale
+
       // Enable seamless tiling
       meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
       meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
 
       // Apply texture as diffuse (main color/pattern)
       material.diffuseTexture = meshTexture
-      
+
+      // Fix: Reset diffuseColor to WHITE so the texture shows true colors
+      // Otherwise it multiplies with the default or previous color (often grey/black)
+      material.diffuseColor = new Color3(1, 1, 1)
+
       // Fabric material properties - matte finish
-      material.specularColor = new Color3(0.08, 0.08, 0.08)  // Very low specular
+      material.specularColor = new Color3(0.05, 0.05, 0.05)  // Very low specular
       material.specularPower = 4  // Soft, diffuse highlights
-      material.ambientColor = new Color3(0.3, 0.3, 0.3)  // Some ambient for depth
+      material.ambientColor = new Color3(0.5, 0.5, 0.5)  // Brighten up ambient
       material.emissiveColor = new Color3(0, 0, 0)  // No glow
-      
+
       // Lighting settings
       material.backFaceCulling = true
       material.twoSidedLighting = true
-      
+
       // Apply to mesh
       mesh.material = material
-      
-      console.log(`Applied fabric texture "${texturePath}" to mesh ${index}, texture ready: ${fabricTexture.isReady()}`)
+
+      console.log(`Applied fabric texture "${texturePath}" to mesh ${index}, scale: ${finalScale.toFixed(2)} (dim: ${maxDim.toFixed(2)})`)
     })
 
     // Store the material name for this instance
@@ -2102,7 +2155,7 @@ export default function Page() {
 
       // Save design and get ID
       const designId = saveDesign(designState)
-      
+
       return designId
     } catch (error) {
       console.error('Error generating share link:', error)
@@ -2115,18 +2168,18 @@ export default function Page() {
     const loadSharedDesign = async () => {
       const params = new URLSearchParams(window.location.search)
       const designId = params.get('design')
-      
+
       if (!designId) return
 
       try {
         const designState = loadDesign(designId)
-        
+
         if (!designState) {
-          setToast({ 
-            open: true, 
-            title: 'Design Not Found', 
-            description: 'The shared design could not be loaded.', 
-            type: 'error' 
+          setToast({
+            open: true,
+            title: 'Design Not Found',
+            description: 'The shared design could not be loaded.',
+            type: 'error'
           })
           return
         }
@@ -2144,10 +2197,10 @@ export default function Page() {
         // Load each model from the saved state
         for (const savedModel of designState.models) {
           await addModel(savedModel.modelId)
-          
+
           // Wait a bit for the model to be added
           await new Promise(resolve => setTimeout(resolve, 100))
-          
+
           // Find the newly added model and update its transform
           const placedModel = placedModelsRef.current.find(m => m.id === savedModel.id)
           if (placedModel) {
@@ -2169,19 +2222,19 @@ export default function Page() {
           }
         }
 
-        setToast({ 
-          open: true, 
-          title: 'Design Loaded', 
-          description: 'Shared design loaded successfully!', 
-          type: 'success' 
+        setToast({
+          open: true,
+          title: 'Design Loaded',
+          description: 'Shared design loaded successfully!',
+          type: 'success'
         })
       } catch (error) {
         console.error('Error loading shared design:', error)
-        setToast({ 
-          open: true, 
-          title: 'Load Failed', 
-          description: 'Failed to load the shared design.', 
-          type: 'error' 
+        setToast({
+          open: true,
+          title: 'Load Failed',
+          description: 'Failed to load the shared design.',
+          type: 'error'
         })
       }
     }
@@ -2364,12 +2417,12 @@ export default function Page() {
             >
               <Flex justify="between" align="center" mb="4">
                 <Text size="6" weight="bold" style={{ color: 'white' }}>CONTROLS</Text>
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   onClick={() => setShowControls(false)}
-                  style={{ 
-                    fontSize: '24px', 
-                    lineHeight: 1, 
+                  style={{
+                    fontSize: '24px',
+                    lineHeight: 1,
                     padding: '8px',
                     color: 'white',
                     cursor: 'pointer'
@@ -2436,8 +2489,8 @@ export default function Page() {
             >
               <Flex justify="between" align="center" mb="4">
                 <Text size="5" weight="bold">Select Material</Text>
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   onClick={() => setShowMaterialPicker(false)}
                   style={{ fontSize: '24px', lineHeight: 1, padding: '8px' }}
                 >
@@ -2511,7 +2564,7 @@ export default function Page() {
           >
             <RotateCcw size={16} />
           </IconButton>
-          
+
           {/* Camera Button with Dropdown */}
           <Box style={{ position: 'relative' }}>
             <IconButton
@@ -2527,7 +2580,7 @@ export default function Page() {
             >
               <Camera size={16} />
             </IconButton>
-            
+
             {/* Camera Dropdown Menu */}
             {showCameraMenu && (
               <>
@@ -2676,7 +2729,7 @@ export default function Page() {
               setPanelExpanded(!panelExpanded)
             }}
           />
-          <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))}>
+          <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             <Tabs.List style={{ width: '100%', display: 'flex' }}>
               <Tabs.Trigger value="0" className="tab-trigger">DESIGN</Tabs.Trigger>
               <Tabs.Trigger value="1" className="tab-trigger">SUMMARY</Tabs.Trigger>
@@ -2755,7 +2808,7 @@ export default function Page() {
                     <Text size="5" weight="bold" mb="3" as="div" style={{ color: '#1a1a1a' }}>
                       Modules used
                     </Text>
-                    
+
                     {Object.entries(placedCounts).filter(([, count]) => count > 0).length === 0 ? (
                       <Box style={{ padding: '40px 20px', textAlign: 'center' }}>
                         <Text size="2" style={{ color: '#999' }}>
@@ -2771,16 +2824,16 @@ export default function Page() {
                           // Get material for this specific instance
                           const materialName = modelMaterials[model.id] || 'Default Material'
                           const modelName = `Model ${model.modelId}`
-                          
+
                           // Calculate dimensions from bounding box
                           const width = (model.boundingBox.max.x - model.boundingBox.min.x) * 1000
                           const depth = (model.boundingBox.max.z - model.boundingBox.min.z) * 1000
                           const height = (model.boundingBox.max.y - model.boundingBox.min.y) * 1000
-                          
+
                           return (
-                            <Box 
-                              key={model.id} 
-                              style={{ 
+                            <Box
+                              key={model.id}
+                              style={{
                                 padding: '16px',
                                 border: '1px solid #e5e5e5',
                                 borderRadius: '8px',
@@ -2792,15 +2845,15 @@ export default function Page() {
                                   1 × {modelName}
                                 </Text>
                               </Flex>
-                              
+
                               <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '8px' }}>
                                 RYMS / NORHE200
                               </Text>
-                              
+
                               <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '12px' }}>
                                 w{width.toFixed(0)} d{depth.toFixed(0)} h{height.toFixed(0)} (mm)
                               </Text>
-                              
+
                               <Flex direction="column" gap="1">
                                 <Flex justify="between">
                                   <Text size="2" weight="medium" style={{ color: '#666' }}>Seat:</Text>
@@ -2821,10 +2874,10 @@ export default function Page() {
                   {/* Action Buttons */}
                   <Box style={{ marginTop: 'auto', paddingTop: '20px' }}>
                     <Flex direction="column" gap="2">
-                      <Button 
-                        onClick={clearAll} 
-                        variant="outline" 
-                        style={{ 
+                      <Button
+                        onClick={clearAll}
+                        variant="outline"
+                        style={{
                           width: '100%',
                           height: '48px',
                           backgroundColor: 'black',
@@ -2839,9 +2892,9 @@ export default function Page() {
                         <RotateCcw size={16} style={{ marginRight: 8 }} />
                         Reset
                       </Button>
-                      <Button 
-                        variant="outline" 
-                        style={{ 
+                      <Button
+                        variant="outline"
+                        style={{
                           width: '100%',
                           height: '48px',
                           backgroundColor: 'black',
@@ -2871,7 +2924,7 @@ export default function Page() {
                   <Flex direction="column" gap="2">
                     <Button
                       variant="outline"
-                      style={{ 
+                      style={{
                         width: '100%',
                         height: '48px',
                         backgroundColor: 'black',
@@ -2892,7 +2945,7 @@ export default function Page() {
                     </Button>
                     <Button
                       variant="outline"
-                      style={{ 
+                      style={{
                         width: '100%',
                         height: '48px',
                         backgroundColor: 'black',
@@ -2913,7 +2966,7 @@ export default function Page() {
                     </Button>
                     <Button
                       variant="outline"
-                      style={{ 
+                      style={{
                         width: '100%',
                         height: '48px',
                         backgroundColor: 'black',
