@@ -1,3 +1,13 @@
+/* ===== CSS CUSTOM PROPERTIES ===== */
+:root {
+  --spring-timing: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --smooth-timing: cubic-bezier(0.4, 0, 0.2, 1);
+  --bounce-timing: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+  --panel-bg: rgba(255, 255, 255, 0.98);
+  --shadow-soft: 0 4px 24px rgba(0, 0, 0, 0.12);
+  --shadow-strong: 0 8px 32px rgba(0, 0, 0, 0.18);
+}
+
 * {
   font-family: var(--font-montserrat), 'Montserrat', sans-serif;
   box-sizing: border-box;
@@ -6,6 +16,8 @@
 body {
   font-family: var(--font-montserrat), 'Montserrat', sans-serif;
   font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* Override Radix UI theme fonts */
@@ -141,19 +153,25 @@ body {
   bottom: 0;
   left: 0;
   width: 100%;
-  height: 65vh;
-  max-height: 65vh;
-  background-color: white;
-  border-top: 1px solid #e5e5e5;
-  border-radius: 16px 16px 0 0;
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
+  height: 70vh;
+  max-height: 70vh;
+  background-color: rgba(255, 255, 255, 0.85);
+  /* Translucent for glass effect */
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 28px 28px 0 0;
+  /* Slightly rounder */
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
   z-index: 15;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transform: translateY(calc(100% - 56px));
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* Show handle (approx 28px total) + Tabs (46px) + Padding/Gap (~16px) = ~90px */
+  transform: translateY(calc(100% - 90px));
+  transition: transform 0.4s var(--spring-timing);
   order: 3;
+  will-change: transform;
 }
 
 .right-panel.expanded {
@@ -161,13 +179,21 @@ body {
 }
 
 .right-panel-handle {
-  width: 40px;
-  height: 4px;
-  background: #d0d0d0;
-  border-radius: 2px;
-  margin: 10px auto 6px;
+  width: 48px;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.15);
+  /* More subtle but visible */
+  border-radius: 10px;
+  margin: 12px auto 8px;
   cursor: grab;
   flex-shrink: 0;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+.right-panel-handle:active {
+  transform: scaleX(1.2);
+  background: linear-gradient(90deg, #a0a0a0, #b8b8b8, #a0a0a0);
 }
 
 .right-panel-tabs {
@@ -284,30 +310,60 @@ body {
 .product-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 14px;
   align-items: start;
+  padding-bottom: 20px;
+}
+
+/* Product cards enhanced styling */
+.product-card {
+  border-radius: 12px !important;
+  transition: transform 0.2s var(--smooth-timing), box-shadow 0.2s var(--smooth-timing) !important;
+  overflow: hidden;
+}
+
+.product-card:active {
+  transform: scale(0.98);
+  box-shadow: 0 2px 12px rgba(59, 130, 246, 0.2) !important;
 }
 
 @media (min-width: 768px) {
   .product-grid {
     grid-template-columns: repeat(2, 1fr);
-    gap: 14px;
+    gap: 16px;
+  }
+
+  .product-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1) !important;
   }
 }
 
 @media (min-width: 1024px) {
   .product-grid {
-    gap: 16px;
+    gap: 18px;
   }
 }
 
 /* Tab triggers responsive */
 .tab-trigger {
   flex: 1;
-  height: 40px;
-  font-size: 10px;
-  padding: 0 2px;
+  height: 46px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
   white-space: nowrap;
+  transition: all 0.2s var(--smooth-timing);
+  border-radius: 8px;
+  letter-spacing: 0.5px;
+}
+
+.tab-trigger[data-state='active'] {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.tab-trigger:active {
+  transform: scale(0.95);
 }
 
 /* Keep tab bar visible and visually separate from content */
@@ -315,9 +371,12 @@ body {
   position: sticky;
   top: 0;
   z-index: 12;
-  background: white;
-  padding: 8px 12px;
-  border-bottom: 1px solid #e5e5e5;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 10px 14px;
+  gap: 6px;
+  border-bottom: 1px solid rgba(229, 229, 229, 0.6);
   flex-shrink: 0;
 }
 
@@ -342,6 +401,7 @@ body {
 
 /* Touch-friendly buttons */
 @media (hover: none) and (pointer: coarse) {
+
   button,
   .action-btn {
     min-height: 44px;
@@ -358,7 +418,7 @@ body {
   .right-panel {
     height: 75vh;
     max-height: 75vh;
-    transform: translateY(calc(100% - 48px));
+    transform: translateY(calc(100% - 70px));
   }
 
   .left-sidebar {
@@ -444,7 +504,7 @@ body {
 }
 
 /* Ensure tab content fills and scrolls properly */
-.right-panel-tabs > div[data-state='active'] {
+.right-panel-tabs>div[data-state='active'] {
   flex: 1;
   min-height: 0;
   display: flex !important;
@@ -464,7 +524,7 @@ body {
 }
 
 /* Ensure active right-panel pane scrolls properly */
-.right-panel-tabs > div[data-state='active'] {
+.right-panel-tabs>div[data-state='active'] {
   overflow-y: auto;
 }
 
@@ -489,8 +549,9 @@ input:focus {
 /* Button active states for touch */
 button:active,
 .action-btn:active {
-  transform: scale(0.95);
-  opacity: 0.9;
+  transform: scale(0.92);
+  opacity: 0.85;
+  transition: transform 0.1s ease, opacity 0.1s ease;
 }
 
 /* Prevent pull-to-refresh on mobile */
@@ -531,8 +592,15 @@ body {
 /* Improve tab visibility on small screens */
 @media (max-width: 400px) {
   .tab-trigger {
-    font-size: 9px;
-    padding: 0 1px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 3px;
+    letter-spacing: 0.3px;
+  }
+
+  .right-panel .rt-TabsList {
+    padding: 8px 10px;
+    gap: 4px;
   }
 }
 
@@ -742,6 +810,7 @@ canvas {
 
 /* Additional mobile optimizations */
 @media (max-width: 767px) {
+
   /* Prevent text selection during interactions */
   .canvas-container,
   .left-sidebar,
@@ -771,7 +840,7 @@ canvas {
   }
 
   /* Better spacing for settings items */
-  .right-panel .rt-Flex[gap='4'] > * {
+  .right-panel .rt-Flex[gap='4']>* {
     padding: 12px 0;
   }
 }
@@ -812,6 +881,7 @@ canvas {
 
 /* Prevent zoom on input focus (iOS) */
 @media (max-width: 767px) {
+
   input,
   select,
   textarea {
@@ -832,6 +902,7 @@ canvas {
 
 /* Reduce motion for accessibility */
 @media (prefers-reduced-motion: reduce) {
+
   .right-panel,
   .left-sidebar,
   .selection-toolbar,
@@ -878,7 +949,7 @@ canvas {
     min-width: 140px;
   }
 
-  .camera-dropdown > div {
+  .camera-dropdown>div {
     padding: 10px 12px !important;
     font-size: 13px !important;
   }

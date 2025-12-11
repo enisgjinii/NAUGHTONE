@@ -60,10 +60,11 @@ function ProductThumbnail({ productId }: { productId: number }) {
       alt={`Model ${productId}`}
       style={{
         width: '100%',
-        height: '160px',
+        height: '140px',
         objectFit: 'contain',
         display: 'block',
-        padding: '12px',
+        padding: '10px',
+        transition: 'transform 0.2s ease',
       }}
     />
   )
@@ -187,7 +188,7 @@ export default function ProductCatalog({
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '14px',
+          padding: '16px',
           minHeight: 0,
           backgroundColor: '#fafafa',
           WebkitOverflowScrolling: 'touch',
@@ -252,7 +253,7 @@ export default function ProductCatalog({
                     justifyContent: 'center',
                     overflow: 'hidden',
                     aspectRatio: '1',
-                    minHeight: '120px',
+                    minHeight: '100px',
                   }}
                 >
                   <ProductThumbnail productId={product.id} />

@@ -61,10 +61,90 @@ const modelTemplates: Map<
 > = new Map()
 
 export default function Page() {
+  // Drag physics state for mobile panel
+  const panelRef = useRef<HTMLDivElement>(null)
+  const dragStartY = useRef(0)
+  const dragStartPanelY = useRef(0)
+  const isPanelDragging = useRef(false)
+
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
   const cameraRef = useRef<ArcRotateCamera | null>(null)
+
+  // Helper to get current transform Y value
+  const getPanelTransformY = () => {
+    if (!panelRef.current) return 0
+    const style = window.getComputedStyle(panelRef.current)
+    const matrix = new DOMMatrix(style.transform)
+    return matrix.m42
+  }
+
+  // Mobile panel drag handlers
+  const handlePanelTouchStart = (e: React.TouchEvent) => {
+    if (!panelRef.current) return
+    isPanelDragging.current = true
+    dragStartY.current = e.touches[0].clientY
+    dragStartPanelY.current = getPanelTransformY()
+
+    // Disable transition for direct 1:1 movement
+    panelRef.current.style.transition = 'none'
+  }
+
+  const handlePanelTouchMove = (e: React.TouchEvent) => {
+    if (!isPanelDragging.current || !panelRef.current) return
+
+    const currentY = e.touches[0].clientY
+    const deltaY = currentY - dragStartY.current
+
+    // Calculate new position (negative because up is negative Y in transform usually, 
+    // but here we are using translateY from bottom. 
+    // Actually typically translateY moves element down.
+    // Let's look at the CSS: transform: translateY(calc(100% - 90px)) for collapsed.
+    // 100% is down. So positive Y moves down.
+
+    const newY = dragStartPanelY.current + deltaY
+
+    // Constrain:
+    // Min: 0 (Authorized expanded state)
+    // Max: window.innerHeight * 0.7 (Approx collapsed height offset)
+    // Actually let's just add resistance if going up past 0
+
+    if (newY < 0) {
+      // Resistance when pulling up past expanded
+      const resistance = 0.2
+      panelRef.current.style.transform = `translateY(${newY * resistance}px)`
+    } else {
+      panelRef.current.style.transform = `translateY(${newY}px)`
+    }
+  }
+
+  const handlePanelTouchEnd = (e: React.TouchEvent) => {
+    if (!isPanelDragging.current || !panelRef.current) return
+    isPanelDragging.current = false
+
+    // Re-enable transition
+    panelRef.current.style.transition = 'transform 0.4s var(--spring-timing)'
+    panelRef.current.style.transform = '' // Clear inline style to let class take over
+
+    const currentY = e.changedTouches[0].clientY
+    const deltaY = currentY - dragStartY.current
+
+    // Determine snap
+    if (Math.abs(deltaY) > 50) {
+      if (deltaY > 0) {
+        // Dragged down -> Collapse
+        setPanelExpanded(false)
+      } else {
+        // Dragged up -> Expand
+        setPanelExpanded(true)
+      }
+    } else {
+      // Revert to current state if drag was small
+      // No state change needed, just clearing the inline style does it
+    }
+  }
+
   const placedModelsRef = useRef<PlacedModel[]>([])
   const draggingRef = useRef<{
     root: TransformNode
@@ -89,6 +169,20 @@ export default function Page() {
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
   const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
   const [showDocs, setShowDocs] = useState(false)
+
+  const [panelExpanded, setPanelExpanded] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [showCameraMenu, setShowCameraMenu] = useState(false)
+  const [showControls, setShowControls] = useState(false)
+  const [toast, setToast] = useState<{
+    open: boolean
+    title: string
+    description?: string
+    type?: 'success' | 'error' | 'info'
+  }>({
+    open: false,
+    title: '',
+  })
 
   // Available fabric textures
   const fabricTextures = [
@@ -1563,6 +1657,9 @@ export default function Page() {
 
   // Add model to canvas with proper edge-to-edge snapping
   const addModel = async (modelId: number) => {
+    // Auto-collapse mobile panel
+    setPanelExpanded(false)
+
     const scene = sceneRef.current
     if (!scene) return
 
@@ -2113,19 +2210,7 @@ export default function Page() {
     removeModel(modelId)
   }
 
-  const [panelExpanded, setPanelExpanded] = useState(false)
-  const [isExporting, setIsExporting] = useState(false)
-  const [showCameraMenu, setShowCameraMenu] = useState(false)
-  const [showControls, setShowControls] = useState(false)
-  const [toast, setToast] = useState<{
-    open: boolean
-    title: string
-    description?: string
-    type?: 'success' | 'error' | 'info'
-  }>({
-    open: false,
-    title: '',
-  })
+
 
   // Export handlers
   const handleGeneratePDF = async () => {
@@ -2944,6 +3029,7 @@ export default function Page() {
 
         {/* Right Panel */}
         <Box
+          ref={panelRef}
           className={`right-panel ${panelExpanded ? 'expanded' : ''}`}
           onClick={() => !panelExpanded && setPanelExpanded(true)}
           style={{ order: 2 }}
@@ -2951,6 +3037,9 @@ export default function Page() {
           {/* Mobile drag handle */}
           <Box
             className="right-panel-handle"
+            onTouchStart={handlePanelTouchStart}
+            onTouchMove={handlePanelTouchMove}
+            onTouchEnd={handlePanelTouchEnd}
             onClick={e => {
               e.stopPropagation()
               setPanelExpanded(!panelExpanded)
