@@ -11,7 +11,7 @@ export default [
       '*.config.js',
       '*.config.mjs',
       '*.config.cjs',
-      'Tiled Scans/**',
+
       'EnisGjini/**',
       'update-packages.js',
     ],

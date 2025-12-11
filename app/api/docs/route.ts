@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 
 export async function GET() {
-    const docsDir = process.cwd()
+    const docsDir = path.join(process.cwd(), 'docs')
 
     // List of files to serve in specific order
     const files = [
