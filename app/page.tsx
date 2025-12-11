@@ -2432,7 +2432,13 @@ export default function Page() {
         type={toast.type}
       />
 
-      <DocsModal open={showDocs} onOpenChange={setShowDocs} />
+      <DocsModal
+        open={showDocs}
+        onOpenChange={setShowDocs}
+        onExportPDF={handleGeneratePDF}
+        onExportImage={handleExportImage}
+        onExportGLB={handleExportGLB}
+      />
 
       <Box className="app-container">
         {/* Logo in top-left corner */}
