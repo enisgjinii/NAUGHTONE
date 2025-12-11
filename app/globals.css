@@ -169,13 +169,16 @@ body {
   flex-direction: column;
   /* Show handle (approx 28px total) + Tabs (46px) + Padding/Gap (~16px) = ~90px */
   transform: translateY(calc(100% - 90px));
-  transition: transform 0.4s var(--spring-timing);
+  /* Smoother, premium feel (approximates iOS sheet physics) */
+  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.5s ease;
   order: 3;
   will-change: transform;
 }
 
 .right-panel.expanded {
   transform: translateY(0);
+  /* Deeper shadow when expanded */
+  box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
 }
 
 .right-panel-handle {

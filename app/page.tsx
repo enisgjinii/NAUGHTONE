@@ -27,6 +27,7 @@ import DocsModal from '@/components/docs-modal'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
 import {
   RotateCcw,
   Camera,
@@ -123,8 +124,8 @@ export default function Page() {
     if (!isPanelDragging.current || !panelRef.current) return
     isPanelDragging.current = false
 
-    // Re-enable transition
-    panelRef.current.style.transition = 'transform 0.4s var(--spring-timing)'
+    // Re-enable transition (match CSS)
+    panelRef.current.style.transition = 'transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.5s ease'
     panelRef.current.style.transform = '' // Clear inline style to let class take over
 
     const currentY = e.changedTouches[0].clientY
@@ -2665,183 +2666,210 @@ export default function Page() {
           })()}
 
         {/* Controls Modal */}
-        {showControls && (
-          <Box
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              background: 'rgba(0, 0, 0, 0.7)',
-              zIndex: 40,
-              display: 'flex',
-              alignItems: 'flex-end',
-              justifyContent: 'center',
-              padding: '0',
-            }}
-            onClick={() => setShowControls(false)}
-          >
-            <Box
+        <AnimatePresence>
+          {showControls && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
               style={{
-                background: 'black',
-                width: '100%',
-                maxWidth: '600px',
-                borderRadius: '16px 16px 0 0',
-                padding: '24px',
-                color: 'white',
-                maxHeight: '70vh',
-                overflowY: 'auto',
+                position: 'fixed',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: 'rgba(0, 0, 0, 0.7)',
+                zIndex: 40,
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+                padding: '0',
               }}
-              onClick={e => e.stopPropagation()}
+              onClick={() => setShowControls(false)}
             >
-              <Flex justify="between" align="center" mb="4">
-                <Text size="6" weight="bold" style={{ color: 'white' }}>
-                  CONTROLS
-                </Text>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowControls(false)}
-                  style={{
-                    fontSize: '24px',
-                    lineHeight: 1,
-                    padding: '8px',
-                    color: 'white',
-                    cursor: 'pointer',
-                  }}
-                >
-                  ✕
-                </Button>
-              </Flex>
-
-              <Flex direction="column" gap="4" style={{ marginTop: '24px' }}>
-                {/* Click to select */}
-                <Flex gap="3" align="start">
-                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>👆</Box>
-                  <Box>
-                    <Text
-                      size="3"
-                      weight="medium"
-                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
-                    >
-                      Click an item to select it
-                    </Text>
-                  </Box>
-                </Flex>
-
-                {/* Drag to move */}
-                <Flex gap="3" align="start">
-                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>✋</Box>
-                  <Box>
-                    <Text
-                      size="3"
-                      weight="medium"
-                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
-                    >
-                      Click and hold on an item, then drag to move it
-                    </Text>
-                  </Box>
-                </Flex>
-
-                {/* Rotate camera */}
-                <Flex gap="3" align="start">
-                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>🔄</Box>
-                  <Box>
-                    <Text
-                      size="3"
-                      weight="medium"
-                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
-                    >
-                      Click and hold outside of items, then drag to rotate the camera
-                    </Text>
-                  </Box>
-                </Flex>
-
-                {/* Pinch to zoom */}
-                <Flex gap="3" align="start">
-                  <Box style={{ fontSize: '32px', minWidth: '40px' }}>🤏</Box>
-                  <Box>
-                    <Text
-                      size="3"
-                      weight="medium"
-                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
-                    >
-                      Use two-finger pinch to zoom
-                    </Text>
-                  </Box>
-                </Flex>
-              </Flex>
-            </Box>
-          </Box>
-        )}
-
-        {/* Material Picker Dialog */}
-        {showMaterialPicker && (
-          <Box className="material-picker-overlay" onClick={() => setShowMaterialPicker(false)}>
-            <Box className="material-picker-content" onClick={e => e.stopPropagation()}>
-              <Flex justify="between" align="center" mb="4">
-                <Text size="5" weight="bold">
-                  Select Material
-                </Text>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowMaterialPicker(false)}
-                  style={{ fontSize: '24px', lineHeight: 1, padding: '8px' }}
-                >
-                  ✕
-                </Button>
-              </Flex>
-              <Box className="material-grid">
-                {fabricTextures.map(texture => (
-                  <Box
-                    key={texture}
-                    onClick={() => applyMaterial(texture)}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                style={{
+                  background: 'black',
+                  width: '100%',
+                  maxWidth: '600px',
+                  borderRadius: '16px 16px 0 0',
+                  padding: '24px',
+                  color: 'white',
+                  maxHeight: '70vh',
+                  overflowY: 'auto',
+                }}
+                onClick={e => e.stopPropagation()}
+              >
+                <Flex justify="between" align="center" mb="4">
+                  <Text size="6" weight="bold" style={{ color: 'white' }}>
+                    CONTROLS
+                  </Text>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setShowControls(false)}
                     style={{
+                      fontSize: '24px',
+                      lineHeight: 1,
+                      padding: '8px',
+                      color: 'white',
                       cursor: 'pointer',
-                      border: '2px solid var(--gray-6)',
-                      borderRadius: '8px',
-                      overflow: 'hidden',
-                      transition: 'all 0.2s',
-                      display: 'flex',
-                      flexDirection: 'column',
-                    }}
-                    onMouseEnter={e => {
-                      e.currentTarget.style.borderColor = '#4c8bf5'
-                      e.currentTarget.style.transform = 'scale(1.05)'
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.borderColor = 'var(--gray-6)'
-                      e.currentTarget.style.transform = 'scale(1)'
                     }}
                   >
-                    <Box style={{ aspectRatio: '1', overflow: 'hidden' }}>
-                      <img
-                        src={`/textures/${texture}`}
-                        alt={texture}
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'cover',
-                        }}
-                      />
+                    ✕
+                  </Button>
+                </Flex>
+
+                <Flex direction="column" gap="4" style={{ marginTop: '24px' }}>
+                  {/* Click to select */}
+                  <Flex gap="3" align="start">
+                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>👆</Box>
+                    <Box>
+                      <Text
+                        size="3"
+                        weight="medium"
+                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                      >
+                        Click an item to select it
+                      </Text>
                     </Box>
-                    <Text
-                      size="1"
-                      align="center"
+                  </Flex>
+
+                  {/* Drag to move */}
+                  <Flex gap="3" align="start">
+                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>✋</Box>
+                    <Box>
+                      <Text
+                        size="3"
+                        weight="medium"
+                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                      >
+                        Click and hold on an item, then drag to move it
+                      </Text>
+                    </Box>
+                  </Flex>
+
+                  {/* Rotate camera */}
+                  <Flex gap="3" align="start">
+                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>🔄</Box>
+                    <Box>
+                      <Text
+                        size="3"
+                        weight="medium"
+                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                      >
+                        Click and hold outside of items, then drag to rotate the camera
+                      </Text>
+                    </Box>
+                  </Flex>
+
+                  {/* Pinch to zoom */}
+                  <Flex gap="3" align="start">
+                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>🤏</Box>
+                    <Box>
+                      <Text
+                        size="3"
+                        weight="medium"
+                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                      >
+                        Use two-finger pinch to zoom
+                      </Text>
+                    </Box>
+                  </Flex>
+                </Flex>
+              </motion.div>
+            </motion.div>
+
+          )}
+        </AnimatePresence>
+
+        {/* Material Picker Dialog */}
+        <AnimatePresence>
+          {showMaterialPicker && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="material-picker-overlay"
+              onClick={() => setShowMaterialPicker(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0, y: 20 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.9, opacity: 0, y: 20 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                className="material-picker-content"
+                onClick={e => e.stopPropagation()}
+              >
+                <Flex justify="between" align="center" mb="4">
+                  <Text size="5" weight="bold">
+                    Select Material
+                  </Text>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setShowMaterialPicker(false)}
+                    style={{ fontSize: '24px', lineHeight: 1, padding: '8px' }}
+                  >
+                    ✕
+                  </Button>
+                </Flex>
+                <Box className="material-grid">
+                  {fabricTextures.map(texture => (
+                    <Box
+                      key={texture}
+                      onClick={() => applyMaterial(texture)}
                       style={{
-                        padding: '4px',
-                        background: 'var(--gray-2)',
-                        fontSize: '10px',
+                        cursor: 'pointer',
+                        border: '2px solid var(--gray-6)',
+                        borderRadius: '8px',
+                        overflow: 'hidden',
+                        transition: 'all 0.2s',
+                        display: 'flex',
+                        flexDirection: 'column',
+                      }}
+                      onMouseEnter={e => {
+                        e.currentTarget.style.borderColor = '#4c8bf5'
+                        e.currentTarget.style.transform = 'scale(1.05)'
+                      }}
+                      onMouseLeave={e => {
+                        e.currentTarget.style.borderColor = 'var(--gray-6)'
+                        e.currentTarget.style.transform = 'scale(1)'
                       }}
                     >
-                      {texture.replace('_TILE.jpg', '')}
-                    </Text>
-                  </Box>
-                ))}
-              </Box>
-            </Box>
-          </Box>
-        )}
+                      <Box style={{ aspectRatio: '1', overflow: 'hidden' }}>
+                        <img
+                          src={`/textures/${texture}`}
+                          alt={texture}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                          }}
+                        />
+                      </Box>
+                      <Text
+                        size="1"
+                        align="center"
+                        style={{
+                          padding: '4px',
+                          background: 'var(--gray-2)',
+                          fontSize: '10px',
+                        }}
+                      >
+                        {texture.replace('_TILE.jpg', '')}
+                      </Text>
+                    </Box>
+                  ))}
+                </Box>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Left Sidebar - Action Buttons */}
         <Box className="left-sidebar">
@@ -2876,77 +2904,83 @@ export default function Page() {
             </IconButton>
 
             {/* Camera Dropdown Menu */}
-            {showCameraMenu && (
-              <>
-                <Box
-                  style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    zIndex: 19,
-                  }}
-                  onClick={() => setShowCameraMenu(false)}
-                />
-                <Box
-                  className="camera-dropdown"
-                  style={{
-                    position: 'absolute',
-                    zIndex: 30,
-                    background: 'white',
-                    borderRadius: '8px',
-                    border: '1px solid #e5e5e5',
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
-                    minWidth: '160px',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {[
-                    { label: 'Front View', value: 'front' as const },
-                    { label: 'Top View', value: 'top' as const },
-                    { label: 'Left View', value: 'left' as const },
-                    { label: 'Right View', value: 'right' as const },
-                    { label: 'Center View', value: 'center' as const },
-                    { label: 'divider', value: null },
-                    { label: 'Download Image', value: 'download' as const },
-                  ].map((option, idx) =>
-                    option.label === 'divider' ? (
-                      <Box
-                        key={idx}
-                        style={{ height: '1px', background: '#e5e5e5', margin: '4px 0' }}
-                      />
-                    ) : (
-                      <Box
-                        key={idx}
-                        onClick={() => {
-                          if (option.value === 'download') {
-                            handleExportImage()
-                          } else if (option.value) {
-                            setCameraView(option.value)
-                          }
-                        }}
-                        style={{
-                          padding: '12px 16px',
-                          cursor: 'pointer',
-                          transition: 'background 0.2s',
-                          fontSize: '14px',
-                          color: '#333',
-                        }}
-                        onMouseEnter={e => {
-                          e.currentTarget.style.background = '#f5f5f5'
-                        }}
-                        onMouseLeave={e => {
-                          e.currentTarget.style.background = 'transparent'
-                        }}
-                      >
-                        {option.label}
-                      </Box>
-                    )
-                  )}
-                </Box>
-              </>
-            )}
+            <AnimatePresence>
+              {showCameraMenu && (
+                <>
+                  <Box
+                    style={{
+                      position: 'fixed',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      zIndex: 19,
+                    }}
+                    onClick={() => setShowCameraMenu(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -10 }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="camera-dropdown"
+                    style={{
+                      position: 'absolute',
+                      zIndex: 30,
+                      background: 'white',
+                      borderRadius: '8px',
+                      border: '1px solid #e5e5e5',
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
+                      minWidth: '160px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {[
+                      { label: 'Front View', value: 'front' as const },
+                      { label: 'Top View', value: 'top' as const },
+                      { label: 'Left View', value: 'left' as const },
+                      { label: 'Right View', value: 'right' as const },
+                      { label: 'Center View', value: 'center' as const },
+                      { label: 'divider', value: null },
+                      { label: 'Download Image', value: 'download' as const },
+                    ].map((option, idx) =>
+                      option.label === 'divider' ? (
+                        <Box
+                          key={idx}
+                          style={{ height: '1px', background: '#e5e5e5', margin: '4px 0' }}
+                        />
+                      ) : (
+                        <Box
+                          key={idx}
+                          onClick={() => {
+                            if (option.value === 'download') {
+                              handleExportImage()
+                            } else if (option.value) {
+                              setCameraView(option.value)
+                            }
+                          }}
+                          style={{
+                            padding: '12px 16px',
+                            cursor: 'pointer',
+                            transition: 'background 0.2s',
+                            fontSize: '14px',
+                            color: '#333',
+                          }}
+                          onMouseEnter={e => {
+                            e.currentTarget.style.background = '#f5f5f5'
+                          }}
+                          onMouseLeave={e => {
+                            e.currentTarget.style.background = 'transparent'
+                          }}
+                        >
+                          {option.label}
+                        </Box>
+                      )
+                    )}
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
           </Box>
 
           {/* Fullscreen Button */}
@@ -3674,7 +3708,7 @@ export default function Page() {
             </Box>
           </Tabs.Root>
         </Box>
-      </Box>
+      </Box >
     </>
   )
 }
