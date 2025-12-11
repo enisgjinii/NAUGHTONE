@@ -1,4 +1,4 @@
-const { execSync } = require('child_process');
+const { execSync } = require('child_process')
 
 // List of packages to update
 const packages = [
@@ -42,19 +42,19 @@ const packages = [
   'tailwind-merge',
   'zod',
   '@types/node',
-  'tw-animate-css'
-];
+  'tw-animate-css',
+]
 
-console.log('Updating packages to their latest versions...');
+console.log('Updating packages to their latest versions...')
 
 // Update packages
 packages.forEach(pkg => {
   try {
-    console.log(`Updating ${pkg}...`);
-    execSync(`pnpm add ${pkg}@latest`, { stdio: 'inherit' });
+    console.log(`Updating ${pkg}...`)
+    execSync(`pnpm add ${pkg}@latest`, { stdio: 'inherit' })
   } catch (error) {
-    console.error(`Failed to update ${pkg}:`, error.message);
+    console.error(`Failed to update ${pkg}:`, error.message)
   }
-});
+})
 
-console.log('Package update completed!');
+console.log('Package update completed!')

@@ -1,4 +1,4 @@
-"use client"
+'use client'
 
 import { useEffect } from 'react'
 import * as Toast from '@radix-ui/react-toast'
@@ -16,12 +16,12 @@ export default function ToastNotification({
   onOpenChange,
   title,
   description,
-  type = 'info'
+  type = 'info',
 }: ToastNotificationProps) {
   const colors = {
     success: { bg: '#10b981', border: '#059669' },
     error: { bg: '#ef4444', border: '#dc2626' },
-    info: { bg: '#3b82f6', border: '#2563eb' }
+    info: { bg: '#3b82f6', border: '#2563eb' },
   }
 
   return (
@@ -40,12 +40,10 @@ export default function ToastNotification({
           flexDirection: 'column',
           gap: '4px',
           maxWidth: '350px',
-          border: `2px solid ${colors[type].border}`
+          border: `2px solid ${colors[type].border}`,
         }}
       >
-        <Toast.Title style={{ fontWeight: 600, fontSize: '14px' }}>
-          {title}
-        </Toast.Title>
+        <Toast.Title style={{ fontWeight: 600, fontSize: '14px' }}>{title}</Toast.Title>
         {description && (
           <Toast.Description style={{ fontSize: '13px', opacity: 0.9 }}>
             {description}
@@ -65,7 +63,7 @@ export default function ToastNotification({
           margin: 0,
           listStyle: 'none',
           zIndex: 2147483647,
-          outline: 'none'
+          outline: 'none',
         }}
       />
     </Toast.Provider>

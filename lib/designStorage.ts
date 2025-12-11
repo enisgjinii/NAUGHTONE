@@ -37,25 +37,25 @@ export function generateDesignId(): string {
  */
 export function saveDesign(designState: Omit<DesignState, 'createdAt' | 'version'>): string {
   const designId = generateDesignId()
-  
+
   const fullState: DesignState = {
     ...designState,
     createdAt: new Date().toISOString(),
-    version: CURRENT_VERSION
+    version: CURRENT_VERSION,
   }
 
   try {
     const key = `${STORAGE_PREFIX}${designId}`
     localStorage.setItem(key, JSON.stringify(fullState))
-    
+
     // Also save to a list of all designs for potential future use
     const designList = getDesignList()
     designList.unshift({
       id: designId,
       createdAt: fullState.createdAt,
-      modelCount: designState.models.length
+      modelCount: designState.models.length,
     })
-    
+
     // Keep only last 50 designs
     if (designList.length > 50) {
       const removed = designList.splice(50)
@@ -64,9 +64,9 @@ export function saveDesign(designState: Omit<DesignState, 'createdAt' | 'version
         localStorage.removeItem(`${STORAGE_PREFIX}${d.id}`)
       })
     }
-    
+
     localStorage.setItem('design_list', JSON.stringify(designList))
-    
+
     return designId
   } catch (error) {
     console.error('Error saving design:', error)
@@ -81,13 +81,13 @@ export function loadDesign(designId: string): DesignState | null {
   try {
     const key = `${STORAGE_PREFIX}${designId}`
     const data = localStorage.getItem(key)
-    
+
     if (!data) {
       return null
     }
 
     const state = JSON.parse(data) as DesignState
-    
+
     // Validate version compatibility
     if (state.version !== CURRENT_VERSION) {
       console.warn('Design version mismatch, attempting to load anyway')
@@ -120,12 +120,12 @@ export function deleteDesign(designId: string): boolean {
   try {
     const key = `${STORAGE_PREFIX}${designId}`
     localStorage.removeItem(key)
-    
+
     // Update design list
     const designList = getDesignList()
     const filtered = designList.filter(d => d.id !== designId)
     localStorage.setItem('design_list', JSON.stringify(filtered))
-    
+
     return true
   } catch (error) {
     console.error('Error deleting design:', error)

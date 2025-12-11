@@ -1,6 +1,7 @@
 # 🎨 Applying Fabrics to Sofas - Complete Workflow
 
 ## 🎯 The Goal
+
 Turn your 3D sofa models into realistic furniture by applying fabric textures from your collection of 23 professional textile patterns.
 
 ---
@@ -8,12 +9,14 @@ Turn your 3D sofa models into realistic furniture by applying fabric textures fr
 ## 📦 What You Have
 
 ### 3D Models
+
 - Location: `/public/Models [ UK ]/`
 - Format: GLB (3D models)
 - Content: Various sofa configurations and styles
 - Ready for: Fabric application
 
 ### Fabric Textures
+
 - Location: `/public/textures/`
 - Count: 23 high-quality fabric patterns
 - Format: JPEG tile images
@@ -21,6 +24,7 @@ Turn your 3D sofa models into realistic furniture by applying fabric textures fr
 - Purpose: Applied as upholstery to sofas
 
 ### Application UI
+
 - Location: `page.tsx` (main app)
 - Feature: Material Picker dialog
 - Shows: Thumbnail grid of all 23 fabrics
@@ -33,6 +37,7 @@ Turn your 3D sofa models into realistic furniture by applying fabric textures fr
 ### Method 1: Using the Material Picker (Easiest)
 
 #### Step-by-Step:
+
 ```
 1. OPEN APP
    └─ Navigate to NAUGHTONE application
@@ -81,10 +86,7 @@ export default function MyDesignTool() {
 
   return (
     <div>
-      <FabricSelector 
-        onSelectFabric={setSelectedFabric}
-        selectedFabric={selectedFabric}
-      />
+      <FabricSelector onSelectFabric={setSelectedFabric} selectedFabric={selectedFabric} />
       {/* Use selectedFabric to apply to models */}
     </div>
   )
@@ -98,7 +100,7 @@ Pass the fabric texture directly to BabylonViewer:
 ```tsx
 import BabylonViewer from '@/components/babylon-viewer'
 
-<BabylonViewer
+;<BabylonViewer
   modelPath="/Models [ UK ]/Model_1.glb"
   fabricTexture="/textures/IF020_TILE.jpg"
   width="100%"
@@ -111,15 +113,18 @@ import BabylonViewer from '@/components/babylon-viewer'
 ## 🎨 Understanding the Fabrics
 
 ### What Are These IF### Codes?
+
 - **IF** = Fabric identifier prefix
 - **000-276** = Unique fabric index
-- **_TILE** = Repeating pattern
+- **\_TILE** = Repeating pattern
 - **.jpg** = Image file format
 
 ### Fabric Categories by Appearance
 
 #### 🟦 Subtle/Solid (Minimalist)
+
 Good for: Clean, modern designs
+
 ```
 IF000 - Neutral tone, minimal pattern
 IF011 - Light weave, subtle texture
@@ -128,7 +133,9 @@ IF033 - Soft, understated pattern
 ```
 
 #### 🟩 Textured/Woven (Classic)
+
 Good for: Traditional, comfortable aesthetic
+
 ```
 IF019 - Classic woven pattern
 IF020 - Medium weave, very visible
@@ -138,7 +145,9 @@ IF101 - Subtle texture variations
 ```
 
 #### 🟪 Bold/Patterned (Designer)
+
 Good for: Feature pieces, contemporary design
+
 ```
 IF059 - Striking pattern detail
 IF111 - Bold geometric pattern
@@ -151,7 +160,9 @@ IF149 - Statement pattern
 ```
 
 #### 🟨 Premium/Upscale (Luxury)
+
 Good for: High-end designs, elegant spaces
+
 ```
 IF231 - Fine luxury weave
 IF241 - Premium appearance
@@ -194,18 +205,19 @@ Scene re-renders with realistic lighting
 
 ### PBR Material Properties Explained:
 
-| Property | Value | Why |
-|----------|-------|-----|
-| metallic | 0.0 | Fabric is NOT metallic/shiny |
-| roughness | 0.8 | Fabric is matte and diffuse |
-| albedoTexture | Fabric image | The actual fabric pattern |
-| environmentIntensity | 1.0 | Uses scene lighting for realism |
+| Property             | Value        | Why                             |
+| -------------------- | ------------ | ------------------------------- |
+| metallic             | 0.0          | Fabric is NOT metallic/shiny    |
+| roughness            | 0.8          | Fabric is matte and diffuse     |
+| albedoTexture        | Fabric image | The actual fabric pattern       |
+| environmentIntensity | 1.0          | Uses scene lighting for realism |
 
 ---
 
 ## 💾 Preserving Your Designs
 
 ### When You Export:
+
 ✅ PDF Export - Includes fabric texture preview
 ✅ Image Export - Shows fabric on sofa (PNG/JPG)
 ✅ GLB Export - Includes fabric materials and textures
@@ -218,6 +230,7 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ## 🛠️ Troubleshooting
 
 ### Fabric Isn't Showing?
+
 ```
 ✗ Problem: I applied a fabric but don't see it
 ✓ Solution:
@@ -228,6 +241,7 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ```
 
 ### Fabric Looks Pixelated?
+
 ```
 ✗ Problem: Fabric pattern looks blocky or stretched
 ✓ Solution:
@@ -238,6 +252,7 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ```
 
 ### Only Part of Sofa Has Fabric?
+
 ```
 ✗ Problem: Only one side/section shows texture
 ✓ Solution:
@@ -248,6 +263,7 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ```
 
 ### Applied Fabric to Wrong Sofa?
+
 ```
 ✗ Problem: I applied fabric to the wrong model
 ✓ Solution:
@@ -258,6 +274,7 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ```
 
 ### Can't Find Palette Icon?
+
 ```
 ✗ Problem: Where is the Material Picker button?
 ✓ Solution:
@@ -273,7 +290,9 @@ The fabric choice is **permanent** for that design file, making it easy to recre
 ## 💡 Tips & Tricks
 
 ### 🎯 **Pro Tip 1: Fabric Mixing**
+
 Mix different fabrics on different sofas to create visual interest:
+
 ```
 Sofa 1 → IF020 (classic weave)
 Sofa 2 → IF141 (bold pattern)
@@ -282,7 +301,9 @@ Result: Professional, curated design
 ```
 
 ### 🎯 **Pro Tip 2: Lighting Impact**
+
 Fabric appearance changes with lighting:
+
 ```
 Bright lighting → Shows pattern detail better
 Dim lighting → Fabrics appear darker/uniform
@@ -290,7 +311,9 @@ Dim lighting → Fabrics appear darker/uniform
 ```
 
 ### 🎯 **Pro Tip 3: Test Different Fabrics**
+
 Don't settle on the first choice:
+
 ```
 1. Apply IF020 (classic)
 2. Look at result, take a screenshot
@@ -300,7 +323,9 @@ Don't settle on the first choice:
 ```
 
 ### 🎯 **Pro Tip 4: Export Often**
+
 Save your designs with fabrics:
+
 ```
 Each fabric choice makes your design unique
 Export as PDF/Image before changing
@@ -313,31 +338,31 @@ Easy to recreate or present to clients
 
 **All 23 Available Fabrics:**
 
-| Code | Type | Best For |
-|------|------|----------|
-| IF000 | Solid | Minimalist |
-| IF011 | Weave | Classic |
-| IF019 | Woven | Traditional |
-| IF020 | Weave | Modern |
-| IF027 | Fine | Subtle |
-| IF033 | Soft | Quiet |
-| IF058 | Textured | Detailed |
-| IF059 | Pattern | Bold |
-| IF084 | Complex | Artisan |
-| IF101 | Textured | Sophisticated |
-| IF111 | Geometric | Contemporary |
-| IF112 | Pattern | Designer |
-| IF116 | Modern | Trendy |
-| IF141 | Artistic | Statement |
-| IF142 | Complex | Fashion-forward |
-| IF147 | Unique | Exclusive |
-| IF149 | Statement | Distinctive |
-| IF231 | Luxury | Premium |
-| IF241 | Upscale | Elegant |
-| IF250 | Fine | Refined |
-| IF252 | Sophisticated | Classy |
-| IF272 | Refined | Upmarket |
-| IF276 | Luxurious | Luxury |
+| Code  | Type          | Best For        |
+| ----- | ------------- | --------------- |
+| IF000 | Solid         | Minimalist      |
+| IF011 | Weave         | Classic         |
+| IF019 | Woven         | Traditional     |
+| IF020 | Weave         | Modern          |
+| IF027 | Fine          | Subtle          |
+| IF033 | Soft          | Quiet           |
+| IF058 | Textured      | Detailed        |
+| IF059 | Pattern       | Bold            |
+| IF084 | Complex       | Artisan         |
+| IF101 | Textured      | Sophisticated   |
+| IF111 | Geometric     | Contemporary    |
+| IF112 | Pattern       | Designer        |
+| IF116 | Modern        | Trendy          |
+| IF141 | Artistic      | Statement       |
+| IF142 | Complex       | Fashion-forward |
+| IF147 | Unique        | Exclusive       |
+| IF149 | Statement     | Distinctive     |
+| IF231 | Luxury        | Premium         |
+| IF241 | Upscale       | Elegant         |
+| IF250 | Fine          | Refined         |
+| IF252 | Sophisticated | Classy          |
+| IF272 | Refined       | Upmarket        |
+| IF276 | Luxurious     | Luxury          |
 
 **Recommended Starting Points:**
 🌟 IF020 - Clean, professional
@@ -350,12 +375,14 @@ Easy to recreate or present to clients
 ## 🎓 Technical Notes
 
 ### Files Involved:
+
 - **`babylon-viewer.tsx`** - Applies fabric textures to 3D models
 - **`page.tsx`** - Contains Material Picker UI and application logic
 - **`fabric-selector.tsx`** - Reusable fabric selection component (NEW)
 - **`/public/textures/`** - Directory with all 23 fabric JPEGs
 
 ### How Textures are Applied:
+
 1. User selects fabric from Material Picker
 2. `applyMaterial()` function loads texture
 3. PBR material created with fabric as albedoTexture
@@ -363,6 +390,7 @@ Easy to recreate or present to clients
 5. Scene re-renders with fabric visible
 
 ### Why This Works:
+
 - PBR (Physically Based Rendering) = Realistic lighting
 - Fabric roughness (0.8) = Matte appearance
 - Metallic (0.0) = Non-reflective
@@ -373,6 +401,7 @@ Easy to recreate or present to clients
 ## 🚀 Next Steps
 
 ### You Can Now:
+
 ✅ Place sofa models in scenes
 ✅ Apply any of 23 professional fabrics
 ✅ Switch fabrics instantly
@@ -381,6 +410,7 @@ Easy to recreate or present to clients
 ✅ Share designs with clients or team
 
 ### Future Possibilities:
+
 - [ ] Save favorite fabric combinations
 - [ ] Add custom color tinting
 - [ ] Create fabric material presets
@@ -416,4 +446,4 @@ TO TRY DIFFERENT SOFA:
 
 **Ready to create beautiful fabric-textured sofa designs? Start now! 🎨**
 
-*Last updated: December 4, 2025*
+_Last updated: December 4, 2025_

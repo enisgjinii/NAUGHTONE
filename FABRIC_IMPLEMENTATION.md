@@ -3,9 +3,11 @@
 ## 📋 Changes Made
 
 ### 1. **babylon-viewer.tsx** - Enhanced 3D Viewer
+
 **Status:** ✅ Modified
 
 **Changes:**
+
 - Added `fabricTexture?: string | null` prop to interface
 - Imported `Texture` from `@babylonjs/core`
 - Added fabric texture application in initial model loading
@@ -13,6 +15,7 @@
 - Fabric textures automatically applied to all PBR materials
 
 **Key Code:**
+
 ```tsx
 // Apply fabric texture when it changes
 useEffect(() => {
@@ -21,16 +24,18 @@ useEffect(() => {
   fabricImg.vScale = 2.0
   pbrMat.albedoTexture = fabricImg
   pbrMat.metallic = 0.0
-  pbrMat.roughness = 0.8  // Matte fabric look
+  pbrMat.roughness = 0.8 // Matte fabric look
 }, [fabricTexture])
 ```
 
 ---
 
 ### 2. **fabric-selector.tsx** - New Reusable Component
+
 **Status:** ✅ Created
 
 **Features:**
+
 - Displays all 23 available fabric textures
 - Grid layout with thumbnail previews
 - Click to select fabric
@@ -39,6 +44,7 @@ useEffect(() => {
 - Responsive design
 
 **Props:**
+
 ```tsx
 interface FabricSelectorProps {
   onSelectFabric: (fabricPath: string | null) => void
@@ -49,15 +55,18 @@ interface FabricSelectorProps {
 ---
 
 ### 3. **page.tsx** - Main Application
+
 **Status:** ✅ Already Has Integration
 
 **Already Supports:**
+
 - Material picker dialog with fabric grid
 - `applyMaterial()` function applies selected fabric to sofas
 - Fabric texture list with 23 options
 - Real-time texture preview thumbnails
 
 **How It Works:**
+
 1. User clicks Palette icon
 2. Material picker opens showing fabric thumbnails
 3. User clicks a fabric
@@ -114,7 +123,7 @@ NAUGHTONE/
 │   └── textures/                   (23 fabric JPEGs)
 │       ├── IF000_TILE.jpg
 │       ├── IF011_TILE.jpg
-│       ├── ... 
+│       ├── ...
 │       └── IF276_TILE.jpg
 └── ... config files
 
@@ -130,22 +139,25 @@ NEW DOCS:
 ### Fabric Texture Application Process
 
 1. **Texture Loading:**
+
    ```tsx
    const fabricImg = new Texture(fabricTexture, scene)
    ```
 
 2. **Tiling Setup:**
+
    ```tsx
-   fabricImg.uScale = 2.0  // Tile width
-   fabricImg.vScale = 2.0  // Tile height
+   fabricImg.uScale = 2.0 // Tile width
+   fabricImg.vScale = 2.0 // Tile height
    ```
 
 3. **Material Configuration:**
+
    ```tsx
-   pbrMat.albedoTexture = fabricImg        // Apply as color
-   pbrMat.metallic = 0.0                   // Not metallic
-   pbrMat.roughness = 0.8                  // Matte finish
-   pbrMat.environmentIntensity = 1.0       // Use environment lighting
+   pbrMat.albedoTexture = fabricImg // Apply as color
+   pbrMat.metallic = 0.0 // Not metallic
+   pbrMat.roughness = 0.8 // Matte finish
+   pbrMat.environmentIntensity = 1.0 // Use environment lighting
    ```
 
 4. **Applied To:**
@@ -163,6 +175,7 @@ NEW DOCS:
 **Location:** `/public/textures/IF*_TILE.jpg`
 
 ### All Available Fabrics:
+
 ```
 IF000, IF011, IF019, IF020, IF027, IF033,
 IF058, IF059, IF084, IF101, IF111, IF112,
@@ -190,6 +203,7 @@ IF241, IF250, IF252, IF272, IF276
 ## 🚀 Usage Examples
 
 ### Example 1: Apply Fabric in Main App
+
 ```
 1. Click DESIGN tab
 2. Select sofa from catalog
@@ -201,29 +215,23 @@ IF241, IF250, IF252, IF272, IF276
 ```
 
 ### Example 2: Use FabricSelector Component
+
 ```tsx
 import FabricSelector from '@/components/fabric-selector'
 
 export default function MyComponent() {
   const [fabric, setFabric] = useState<string | null>(null)
-  
-  return (
-    <FabricSelector 
-      onSelectFabric={setFabric}
-      selectedFabric={fabric}
-    />
-  )
+
+  return <FabricSelector onSelectFabric={setFabric} selectedFabric={fabric} />
 }
 ```
 
 ### Example 3: Programmatic Use
+
 ```tsx
 import BabylonViewer from '@/components/babylon-viewer'
 
-<BabylonViewer
-  modelPath="/Models [ UK ]/Model_1.glb"
-  fabricTexture="/textures/IF059_TILE.jpg"
-/>
+;<BabylonViewer modelPath="/Models [ UK ]/Model_1.glb" fabricTexture="/textures/IF059_TILE.jpg" />
 ```
 
 ---
@@ -272,6 +280,7 @@ import BabylonViewer from '@/components/babylon-viewer'
 ## 🎓 Notes for Future Development
 
 ### Potential Enhancements:
+
 - [ ] Save fabric choices with designs
 - [ ] Add fabric normal maps for extra detail
 - [ ] Create fabric category shortcuts
@@ -281,6 +290,7 @@ import BabylonViewer from '@/components/babylon-viewer'
 - [ ] Fabric swatches with actual samples
 
 ### Integration Points:
+
 - ProductCatalog can pass `fabricTexture` to BabylonViewer
 - Email/PDF exports can include fabric information
 - Summary view can show applied fabrics

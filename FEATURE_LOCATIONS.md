@@ -39,10 +39,12 @@
 ## 📍 Export Features Location
 
 ### Step 1: Open Right Panel
+
 - **Desktop:** Panel is always visible on the right
 - **Mobile:** Swipe up from bottom or tap the handle
 
 ### Step 2: Click "NEXT" Tab
+
 ```
 ┌─────────────────────────┐
 │ DESIGN │SUMMARY│ NEXT │⚙️│  ← Click "NEXT"
@@ -170,6 +172,7 @@
 ```
 
 ### Mobile Steps:
+
 1. **Swipe up** on the bottom panel
 2. Panel expands to show full content
 3. Tap **"NEXT"** tab
@@ -181,6 +184,7 @@
 ## 🖱️ Button States
 
 ### Normal State
+
 ```
 ┌─────────────────────────┐
 │ 📄 Generate PDF         │  ← Ready to click
@@ -188,6 +192,7 @@
 ```
 
 ### Loading State
+
 ```
 ┌─────────────────────────┐
 │ ⏳ Generating...        │  ← Processing (disabled)
@@ -195,6 +200,7 @@
 ```
 
 ### Disabled State
+
 ```
 ┌─────────────────────────┐
 │ 📄 Generate PDF         │  ← Grayed out (no models)
@@ -206,6 +212,7 @@
 ## 💬 Dialogs
 
 ### Email Dialog
+
 ```
 ┌─────────────────────────────────┐
 │  Share by Email            [×]  │
@@ -227,6 +234,7 @@
 ```
 
 ### QR Code Dialog
+
 ```
 ┌─────────────────────────────────┐
 │  QR Code                   [×]  │
@@ -250,6 +258,7 @@
 ## 🔔 Notifications
 
 ### Success Notification
+
 ```
 ┌─────────────────────────────┐
 │ ✅ PDF Generated!           │  ← Green background
@@ -259,6 +268,7 @@
 ```
 
 ### Error Notification
+
 ```
 ┌─────────────────────────────┐
 │ ❌ Export Failed            │  ← Red background
@@ -268,6 +278,7 @@
 ```
 
 ### Info Notification
+
 ```
 ┌─────────────────────────────┐
 │ ℹ️ No Models                │  ← Blue background
@@ -284,6 +295,7 @@
 ## 🎨 Visual Indicators
 
 ### Button Icons
+
 - 📄 = PDF
 - 🖼️ = Image
 - 📦 = 3D Model
@@ -291,6 +303,7 @@
 - 📱 = QR Code
 
 ### Status Colors
+
 - 🟢 Green = Success
 - 🔴 Red = Error
 - 🔵 Blue = Info
@@ -340,6 +353,7 @@ App Root
 ## 📋 Quick Access Checklist
 
 To use export features:
+
 - [ ] Open the app
 - [ ] Add models to canvas (DESIGN tab)
 - [ ] Click **NEXT** tab
@@ -353,16 +367,19 @@ To use export features:
 ## 🎯 Pro Tips
 
 ### Desktop Users:
+
 - Right panel is always visible
 - Click buttons directly
 - Files download to Downloads folder
 
 ### Mobile Users:
+
 - Swipe up to expand panel
 - Tap buttons to export
 - Files save to device storage
 
 ### Tablet Users:
+
 - Panel appears on right (landscape)
 - Panel appears at bottom (portrait)
 - Touch-friendly buttons
@@ -390,4 +407,4 @@ To use export features:
 
 **All features are in the NEXT tab of the right panel! 🎉**
 
-*For detailed instructions, see `SETUP_GUIDE.md`*
+_For detailed instructions, see `SETUP_GUIDE.md`_

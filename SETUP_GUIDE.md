@@ -7,6 +7,7 @@ All export features are now fully implemented and ready to use! Follow these ste
 ## 1. Installation Complete ✅
 
 All required dependencies have been installed:
+
 - `jspdf` - PDF generation
 - `qrcode` - QR code generation
 - `@babylonjs/serializers` - 3D model export
@@ -16,12 +17,14 @@ All required dependencies have been installed:
 ## 2. Features Ready to Use
 
 ### Immediately Available (No Setup Required):
+
 - ✅ **Generate PDF** - Works out of the box
 - ✅ **High-res Image Export** - Works out of the box
 - ✅ **GLB 3D Model Export** - Works out of the box
 - ✅ **Generate QR Code** - Works out of the box
 
 ### Requires Configuration:
+
 - ⚙️ **Share by Email** - Needs SMTP setup (see below)
 
 ## 3. Email Configuration (Optional)
@@ -52,6 +55,7 @@ SMTP_FROM=your-email@gmail.com
 ```
 
 **Gmail Setup:**
+
 1. Go to your Google Account settings
 2. Enable 2-Factor Authentication
 3. Generate an App Password:
@@ -63,6 +67,7 @@ SMTP_FROM=your-email@gmail.com
 #### Option B: Other Providers
 
 **Outlook/Hotmail:**
+
 ```env
 SMTP_HOST=smtp-mail.outlook.com
 SMTP_PORT=587
@@ -72,6 +77,7 @@ SMTP_FROM=your-email@outlook.com
 ```
 
 **SendGrid:**
+
 ```env
 SMTP_HOST=smtp.sendgrid.net
 SMTP_PORT=587
@@ -81,6 +87,7 @@ SMTP_FROM=your-verified-sender@yourdomain.com
 ```
 
 **Mailgun:**
+
 ```env
 SMTP_HOST=smtp.mailgun.org
 SMTP_PORT=587
@@ -102,18 +109,21 @@ pnpm dev
 ## 4. Testing the Features
 
 ### Test PDF Generation
+
 1. Add some models to the canvas
 2. Go to the "NEXT" tab
 3. Click "Generate PDF"
 4. PDF should download automatically
 
 ### Test Image Export
+
 1. Arrange your 3D scene
 2. Go to the "NEXT" tab
 3. Click "High-res Image"
 4. 4K PNG image should download
 
 ### Test GLB Export
+
 1. Place models in the scene
 2. Go to the "NEXT" tab
 3. Click "GLB 3D Model"
@@ -121,6 +131,7 @@ pnpm dev
 5. Open in any 3D viewer to verify
 
 ### Test QR Code
+
 1. Go to the "NEXT" tab
 2. Click "Generate QR Code"
 3. QR code appears in dialog
@@ -128,6 +139,7 @@ pnpm dev
 5. Scan with phone to test
 
 ### Test Email (After SMTP Setup)
+
 1. Configure `.env.local` (see above)
 2. Restart server
 3. Go to the "NEXT" tab
@@ -140,15 +152,18 @@ pnpm dev
 ## 5. Troubleshooting
 
 ### PDF/Image Not Downloading
+
 - Check browser download settings
 - Ensure pop-ups are not blocked
 - Check browser console for errors
 
 ### GLB Export Shows "No Models"
+
 - Make sure you've placed models on the canvas
 - Models must be visible (not just previewed)
 
 ### Email Not Sending
+
 - Verify `.env.local` exists and has correct values
 - Check SMTP credentials are correct
 - For Gmail, ensure you're using an App Password, not your regular password
@@ -156,6 +171,7 @@ pnpm dev
 - Verify your email provider allows SMTP access
 
 ### QR Code Not Generating
+
 - Check browser console for errors
 - Ensure JavaScript is enabled
 - Try refreshing the page
@@ -183,13 +199,16 @@ project-root/
 ## 7. Security Notes
 
 ### Important:
+
 - **Never commit `.env.local` to git** (it's already in `.gitignore`)
 - Keep your SMTP credentials secure
 - Use App Passwords instead of main passwords
 - For production, use environment variables from your hosting provider
 
 ### Production Deployment:
+
 When deploying to production (Vercel, Netlify, etc.):
+
 1. Add environment variables in your hosting dashboard
 2. Use the same variable names as in `.env.local`
 3. Never expose SMTP credentials in client-side code
@@ -197,6 +216,7 @@ When deploying to production (Vercel, Netlify, etc.):
 ## 8. Browser Compatibility
 
 All features work in modern browsers:
+
 - ✅ Chrome/Edge (Recommended)
 - ✅ Firefox
 - ✅ Safari

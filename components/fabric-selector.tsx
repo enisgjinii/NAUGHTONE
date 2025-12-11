@@ -1,15 +1,7 @@
-"use client"
+'use client'
 
-import { useState, useEffect } from "react"
-import {
-  Box,
-  Grid,
-  Card,
-  Button,
-  Heading,
-  Text,
-  Flex
-} from '@radix-ui/themes'
+import { useState, useEffect } from 'react'
+import { Box, Grid, Card, Button, Heading, Text, Flex } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 
 interface FabricSelectorProps {
@@ -64,7 +56,7 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
           { id: 'if272', name: 'IF272 Tile', path: '/textures/IF272_TILE.jpg' },
           { id: 'if276', name: 'IF276 Tile', path: '/textures/IF276_TILE.jpg' },
         ]
-        
+
         setFabrics(fabricList)
         setLoading(false)
       } catch (error) {
@@ -88,38 +80,42 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
       style={{
         backgroundColor: 'var(--gray-2)',
         borderRadius: 'var(--radius-3)',
-        border: '1px solid var(--gray-6)'
+        border: '1px solid var(--gray-6)',
       }}
     >
-      <Heading size="3" mb="3">Fabric Textures</Heading>
-      
+      <Heading size="3" mb="3">
+        Fabric Textures
+      </Heading>
+
       {loading ? (
         <Text>Loading fabrics...</Text>
       ) : (
         <Box>
-          <Grid
-            columns="repeat(auto-fill, minmax(100px, 1fr))"
-            gap="2"
-          >
-            {fabrics.map((fabric) => (
+          <Grid columns="repeat(auto-fill, minmax(100px, 1fr))" gap="2">
+            {fabrics.map(fabric => (
               <Card
                 key={fabric.id}
                 onClick={() => handleSelectFabric(fabric.path)}
                 style={{
                   cursor: 'pointer',
-                  border: selectedFabric === fabric.path ? '2px solid var(--accent-9)' : '1px solid var(--gray-6)',
+                  border:
+                    selectedFabric === fabric.path
+                      ? '2px solid var(--accent-9)'
+                      : '1px solid var(--gray-6)',
                   overflow: 'hidden',
-                  transition: 'all 0.2s ease'
+                  transition: 'all 0.2s ease',
                 }}
               >
                 <Box
                   style={{
                     width: '100%',
                     height: '80px',
-                    backgroundImage: fabric.path ? `url(${fabric.path})` : 'linear-gradient(135deg, #ddd 25%, transparent 25%, transparent 75%, #ddd 75%, #ddd), linear-gradient(135deg, #ddd 25%, transparent 25%, transparent 75%, #ddd 75%, #ddd)',
+                    backgroundImage: fabric.path
+                      ? `url(${fabric.path})`
+                      : 'linear-gradient(135deg, #ddd 25%, transparent 25%, transparent 75%, #ddd 75%, #ddd), linear-gradient(135deg, #ddd 25%, transparent 25%, transparent 75%, #ddd 75%, #ddd)',
                     backgroundSize: fabric.path ? 'cover' : '20px 20px',
                     backgroundPosition: '0 0, 10px 10px',
-                    backgroundColor: '#f5f5f5'
+                    backgroundColor: '#f5f5f5',
                   }}
                 />
                 <Box p="2">
@@ -129,7 +125,7 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
                     style={{
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
-                      textOverflow: 'ellipsis'
+                      textOverflow: 'ellipsis',
                     }}
                   >
                     {fabric.name}
@@ -141,10 +137,7 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
 
           {selectedFabric && selectedFabric !== '' && (
             <Flex justify="center" mt="3">
-              <Button
-                color="gray"
-                onClick={() => handleSelectFabric('')}
-              >
+              <Button color="gray" onClick={() => handleSelectFabric('')}>
                 Clear Fabric
               </Button>
             </Flex>

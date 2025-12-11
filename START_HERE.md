@@ -23,15 +23,19 @@ Welcome! You can now apply realistic fabric textures to your 3D sofa models. Thi
 ## 📚 Documentation Guide
 
 ### Just Want to Use It?
+
 → **Read:** [FABRIC_QUICK_TEST.md](FABRIC_QUICK_TEST.md) (5 min)
 
 ### Want to Understand Everything?
+
 → **Read:** [FABRIC_COMPLETE_GUIDE.md](FABRIC_COMPLETE_GUIDE.md) (20 min)
 
 ### Are You a Developer?
+
 → **Read:** [FABRIC_IMPLEMENTATION_SUMMARY.md](FABRIC_IMPLEMENTATION_SUMMARY.md) (10 min)
 
 ### Need the Full Picture?
+
 → **Read:** [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md) (navigation guide)
 
 ---
@@ -52,16 +56,19 @@ Welcome! You can now apply realistic fabric textures to your 3D sofa models. Thi
 You have 23 different fabric patterns to choose from:
 
 **Modern & Clean:**
+
 - IF000 (Neutral)
 - IF020 (Weave)
 - IF250 (Elegant)
 
 **Bold & Artistic:**
+
 - IF059 (Pattern)
 - IF141 (Bold)
 - IF147 (Unique)
 
 **Premium & Luxury:**
+
 - IF231 (Luxury weave)
 - IF241 (Upscale)
 - IF276 (Luxurious)
@@ -73,16 +80,19 @@ You have 23 different fabric patterns to choose from:
 ## 🔍 Troubleshooting
 
 ### Fabric isn't showing?
+
 1. Make sure you **selected the sofa first**
 2. Click Palette icon **after selecting**
 3. Try a different fabric (IF020 or IF059 work best)
 
 ### Fabric looks weird?
+
 1. It might just be the angle - try zooming/rotating
 2. Try a different fabric to compare
 3. Check that lighting isn't too dark
 
 ### Can't find the Palette icon?
+
 1. It's in the TOP-LEFT toolbar
 2. Looks like a palette 🎨
 3. Only appears after selecting a sofa
@@ -108,10 +118,13 @@ We've created comprehensive documentation for everyone:
 ## 🎓 Learn More
 
 ### For Users:
+
 Pick a starting point above and dive in! Each guide is designed to be helpful without requiring others.
 
 ### For Developers:
+
 The fabric system is built with:
+
 - **React + TypeScript** for components
 - **Babylon.js** for 3D rendering
 - **PBR Materials** for realistic appearance
@@ -120,7 +133,9 @@ The fabric system is built with:
 Start with [FABRIC_IMPLEMENTATION_SUMMARY.md](FABRIC_IMPLEMENTATION_SUMMARY.md) for an overview.
 
 ### For Everyone:
+
 All the documentation is in this directory. Choose what suits your needs:
+
 - New user? → Quick guide
 - Need to understand everything? → Complete guide
 - Developer? → Architecture guide
@@ -186,6 +201,7 @@ Documentation:
 ## ✅ You're All Set!
 
 Everything is ready to use. Just:
+
 1. **Pick a guide** from the documentation
 2. **Follow the steps**
 3. **Create beautiful sofa designs!** 🎨
@@ -195,6 +211,7 @@ Everything is ready to use. Just:
 ## 🤔 Questions?
 
 Check the relevant documentation:
+
 - **"How do I use this?"** → FABRIC_QUICK_TEST.md
 - **"What are my options?"** → FABRIC_COMPLETE_GUIDE.md
 - **"How does it work?"** → FABRIC_ARCHITECTURE.md
@@ -214,7 +231,7 @@ Check the relevant documentation:
 
 **Ready? Open FABRIC_QUICK_TEST.md to get started! 📖**
 
-*Or dive straight into the app and try it - it's intuitive!* 🚀
+_Or dive straight into the app and try it - it's intuitive!_ 🚀
 
 ---
 

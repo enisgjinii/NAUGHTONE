@@ -1,4 +1,4 @@
-"use client"
+'use client'
 
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
@@ -16,7 +16,7 @@ import {
   AbstractMesh,
   PointerEventTypes,
   Plane,
-  StandardMaterial
+  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box } from '@radix-ui/themes'
@@ -53,7 +53,7 @@ export default function MultiModelViewer({
   snapEnabled = true,
   snapThreshold = 50,
   onModelPlaced,
-  onModelRemoved
+  onModelRemoved,
 }: MultiModelViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<Scene | null>(null)
@@ -85,7 +85,7 @@ export default function MultiModelViewer({
     const canvas = canvasRef.current
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
-      stencil: true
+      stencil: true,
     })
     engineRef.current = engine
 
@@ -123,7 +123,7 @@ export default function MultiModelViewer({
     ground.isPickable = true
 
     // Pointer events for dragging
-    scene.onPointerObservable.add((pointerInfo) => {
+    scene.onPointerObservable.add(pointerInfo => {
       switch (pointerInfo.type) {
         case PointerEventTypes.POINTERDOWN:
           handlePointerDown(pointerInfo)
@@ -218,7 +218,7 @@ export default function MultiModelViewer({
     draggingRef.current = {
       root: foundRoot,
       offset: foundRoot.position.subtract(intersection),
-      planeY
+      planeY,
     }
 
     // Disable camera controls while dragging
@@ -228,33 +228,36 @@ export default function MultiModelViewer({
   }, [])
 
   // Handle pointer move for dragging
-  const handlePointerMove = useCallback((pointerInfo: any) => {
-    if (!draggingRef.current) return
-    const scene = sceneRef.current
-    if (!scene) return
+  const handlePointerMove = useCallback(
+    (pointerInfo: any) => {
+      if (!draggingRef.current) return
+      const scene = sceneRef.current
+      if (!scene) return
 
-    const { root, offset, planeY } = draggingRef.current
-    const ray = scene.createPickingRay(
-      scene.pointerX,
-      scene.pointerY,
-      null,
-      cameraRef.current || null
-    )
+      const { root, offset, planeY } = draggingRef.current
+      const ray = scene.createPickingRay(
+        scene.pointerX,
+        scene.pointerY,
+        null,
+        cameraRef.current || null
+      )
 
-    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const distance = ray.intersectsPlane(plane)
-    if (typeof distance !== 'number') return
-    const intersection = ray.origin.add(ray.direction.scale(distance))
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+      const distance = ray.intersectsPlane(plane)
+      if (typeof distance !== 'number') return
+      const intersection = ray.origin.add(ray.direction.scale(distance))
 
-    const newPos = intersection.add(offset)
-    newPos.y = planeY
-    root.position = newPos
+      const newPos = intersection.add(offset)
+      newPos.y = planeY
+      root.position = newPos
 
-    // Apply snapping if enabled
-    if (snapEnabled) {
-      snapToNeighbors(root)
-    }
-  }, [snapEnabled, snapThreshold])
+      // Apply snapping if enabled
+      if (snapEnabled) {
+        snapToNeighbors(root)
+      }
+    },
+    [snapEnabled, snapThreshold]
+  )
 
   // Handle pointer up
   const handlePointerUp = useCallback(() => {
@@ -273,53 +276,56 @@ export default function MultiModelViewer({
   }, [snapEnabled])
 
   // Snap to neighboring models
-  const snapToNeighbors = useCallback((root: TransformNode) => {
-    const scene = sceneRef.current
-    if (!scene) return
+  const snapToNeighbors = useCallback(
+    (root: TransformNode) => {
+      const scene = sceneRef.current
+      if (!scene) return
 
-    const currentModel = placedModelsRef.current.find(m => m.rootNode === root)
-    if (!currentModel) return
+      const currentModel = placedModelsRef.current.find(m => m.rootNode === root)
+      if (!currentModel) return
 
-    const threshold = snapThreshold
+      const threshold = snapThreshold
 
-    for (const neighbor of placedModelsRef.current) {
-      if (neighbor.rootNode === root) continue
+      for (const neighbor of placedModelsRef.current) {
+        if (neighbor.rootNode === root) continue
 
-      const currentBounds = getBoundsWorld(root, scene)
-      const neighborBounds = getBoundsWorld(neighbor.rootNode, scene)
-      if (!currentBounds || !neighborBounds) continue
+        const currentBounds = getBoundsWorld(root, scene)
+        const neighborBounds = getBoundsWorld(neighbor.rootNode, scene)
+        if (!currentBounds || !neighborBounds) continue
 
-      // Check X-axis snapping
-      const gapRightToLeft = Math.abs(currentBounds.max.x - neighborBounds.min.x)
-      if (gapRightToLeft < threshold) {
-        const offsetX = neighborBounds.min.x - currentBounds.max.x
-        root.position.x += offsetX
-        return
+        // Check X-axis snapping
+        const gapRightToLeft = Math.abs(currentBounds.max.x - neighborBounds.min.x)
+        if (gapRightToLeft < threshold) {
+          const offsetX = neighborBounds.min.x - currentBounds.max.x
+          root.position.x += offsetX
+          return
+        }
+
+        const gapLeftToRight = Math.abs(currentBounds.min.x - neighborBounds.max.x)
+        if (gapLeftToRight < threshold) {
+          const offsetX = neighborBounds.max.x - currentBounds.min.x
+          root.position.x += offsetX
+          return
+        }
+
+        // Check Z-axis snapping
+        const gapFrontToBack = Math.abs(currentBounds.max.z - neighborBounds.min.z)
+        if (gapFrontToBack < threshold) {
+          const offsetZ = neighborBounds.min.z - currentBounds.max.z
+          root.position.z += offsetZ
+          return
+        }
+
+        const gapBackToFront = Math.abs(currentBounds.min.z - neighborBounds.max.z)
+        if (gapBackToFront < threshold) {
+          const offsetZ = neighborBounds.max.z - currentBounds.min.z
+          root.position.z += offsetZ
+          return
+        }
       }
-
-      const gapLeftToRight = Math.abs(currentBounds.min.x - neighborBounds.max.x)
-      if (gapLeftToRight < threshold) {
-        const offsetX = neighborBounds.max.x - currentBounds.min.x
-        root.position.x += offsetX
-        return
-      }
-
-      // Check Z-axis snapping
-      const gapFrontToBack = Math.abs(currentBounds.max.z - neighborBounds.min.z)
-      if (gapFrontToBack < threshold) {
-        const offsetZ = neighborBounds.min.z - currentBounds.max.z
-        root.position.z += offsetZ
-        return
-      }
-
-      const gapBackToFront = Math.abs(currentBounds.min.z - neighborBounds.max.z)
-      if (gapBackToFront < threshold) {
-        const offsetZ = neighborBounds.max.z - currentBounds.min.z
-        root.position.z += offsetZ
-        return
-      }
-    }
-  }, [snapThreshold])
+    },
+    [snapThreshold]
+  )
 
   // Get bounding box in world space
   const getBoundsWorld = (root: TransformNode, scene: Scene) => {
@@ -370,7 +376,7 @@ export default function MultiModelViewer({
       ;(mesh as any).metadata = {
         ...((mesh as any).metadata || {}),
         isTemplate: true,
-        templateModelId: modelId
+        templateModelId: modelId,
       }
     })
 
@@ -379,99 +385,103 @@ export default function MultiModelViewer({
   }, [])
 
   // Preview model (show bounding box)
-  const previewModelById = useCallback(async (modelId: number) => {
-    const scene = sceneRef.current
-    if (!scene) return
+  const previewModelById = useCallback(
+    async (modelId: number) => {
+      const scene = sceneRef.current
+      if (!scene) return
 
-    // Clear previous preview
-    clearPreview()
+      // Clear previous preview
+      clearPreview()
 
-    setIsLoading(true)
-    setError(null)
+      setIsLoading(true)
+      setError(null)
 
-    try {
-      const templateMeshes = await loadModelTemplate(modelId)
+      try {
+        const templateMeshes = await loadModelTemplate(modelId)
 
-      // Calculate bounding box of template
-      let min = templateMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let max = templateMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        // Calculate bounding box of template
+        let min = templateMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        let max = templateMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
-      for (let i = 1; i < templateMeshes.length; i++) {
-        const bb = templateMeshes[i].getBoundingInfo().boundingBox
-        min = Vector3.Minimize(min, bb.minimumWorld)
-        max = Vector3.Maximize(max, bb.maximumWorld)
+        for (let i = 1; i < templateMeshes.length; i++) {
+          const bb = templateMeshes[i].getBoundingInfo().boundingBox
+          min = Vector3.Minimize(min, bb.minimumWorld)
+          max = Vector3.Maximize(max, bb.maximumWorld)
+        }
+
+        // Create preview root
+        const previewRoot = new TransformNode(`preview_${modelId}`, scene)
+
+        // Calculate preview position in circular arrangement
+        const totalModels = placedModelsRef.current.length + 1
+        const radius = Math.max(5, totalModels * 0.8)
+        const angleStep = (2 * Math.PI) / Math.max(totalModels, 8)
+        const currentIndex = placedModelsRef.current.length
+        const angle = currentIndex * angleStep - Math.PI / 2
+
+        previewRoot.position.x = Math.cos(angle) * radius
+        previewRoot.position.z = Math.sin(angle) * radius
+        previewRoot.rotation.y = angle + Math.PI / 2
+
+        // Create bounding box visualization
+        const boxWidth = max.x - min.x
+        const boxHeight = max.y - min.y
+        const boxDepth = max.z - min.z
+        const center = Vector3.Center(min, max)
+
+        // Create wireframe bounding box
+        const lines: Vector3[][] = [
+          // Bottom face
+          [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
+          [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
+          [new Vector3(max.x, min.y, max.z), new Vector3(min.x, min.y, max.z)],
+          [new Vector3(min.x, min.y, max.z), new Vector3(min.x, min.y, min.z)],
+          // Top face
+          [new Vector3(min.x, max.y, min.z), new Vector3(max.x, max.y, min.z)],
+          [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
+          [new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)],
+          [new Vector3(min.x, max.y, max.z), new Vector3(min.x, max.y, min.z)],
+          // Vertical edges
+          [new Vector3(min.x, min.y, min.z), new Vector3(min.x, max.y, min.z)],
+          [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
+          [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
+          [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)],
+        ]
+
+        // Offset lines to be relative to center (since they'll be parented to previewRoot)
+        const offsetLines = lines.map(line => line.map(v => v.subtract(center)))
+
+        const bboxMesh = MeshBuilder.CreateLineSystem(
+          `previewBBox_${modelId}`,
+          { lines: offsetLines },
+          scene
+        )
+        ;(bboxMesh as any).color = new Color3(0.2, 0.6, 1) // Blue color for preview
+        bboxMesh.isPickable = false
+        bboxMesh.parent = previewRoot
+
+        // Adjust preview root position to account for center offset
+        previewRoot.position.y = center.y
+
+        setPreviewModel({
+          modelId,
+          rootNode: previewRoot,
+          boundingBoxMesh: bboxMesh,
+        })
+
+        setSelectedModelId(modelId)
+
+        // Frame camera to show preview
+        frameCameraToFit()
+      } catch (err) {
+        console.error('Error previewing model:', err)
+        setError(err instanceof Error ? err.message : 'Failed to preview model')
+      } finally {
+        setIsLoading(false)
       }
-
-      // Create preview root
-      const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-
-      // Calculate preview position in circular arrangement
-      const totalModels = placedModelsRef.current.length + 1
-      const radius = Math.max(5, totalModels * 0.8)
-      const angleStep = (2 * Math.PI) / Math.max(totalModels, 8)
-      const currentIndex = placedModelsRef.current.length
-      const angle = currentIndex * angleStep - Math.PI / 2
-      
-      previewRoot.position.x = Math.cos(angle) * radius
-      previewRoot.position.z = Math.sin(angle) * radius
-      previewRoot.rotation.y = angle + Math.PI / 2
-
-      // Create bounding box visualization
-      const boxWidth = max.x - min.x
-      const boxHeight = max.y - min.y
-      const boxDepth = max.z - min.z
-      const center = Vector3.Center(min, max)
-
-      // Create wireframe bounding box
-      const lines: Vector3[][] = [
-        // Bottom face
-        [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
-        [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
-        [new Vector3(max.x, min.y, max.z), new Vector3(min.x, min.y, max.z)],
-        [new Vector3(min.x, min.y, max.z), new Vector3(min.x, min.y, min.z)],
-        // Top face
-        [new Vector3(min.x, max.y, min.z), new Vector3(max.x, max.y, min.z)],
-        [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
-        [new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)],
-        [new Vector3(min.x, max.y, max.z), new Vector3(min.x, max.y, min.z)],
-        // Vertical edges
-        [new Vector3(min.x, min.y, min.z), new Vector3(min.x, max.y, min.z)],
-        [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
-        [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
-        [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)]
-      ]
-
-      // Offset lines to be relative to center (since they'll be parented to previewRoot)
-      const offsetLines = lines.map(line =>
-        line.map(v => v.subtract(center))
-      )
-
-      const bboxMesh = MeshBuilder.CreateLineSystem(`previewBBox_${modelId}`, { lines: offsetLines }, scene)
-      ;(bboxMesh as any).color = new Color3(0.2, 0.6, 1) // Blue color for preview
-      bboxMesh.isPickable = false
-      bboxMesh.parent = previewRoot
-
-      // Adjust preview root position to account for center offset
-      previewRoot.position.y = center.y
-
-      setPreviewModel({
-        modelId,
-        rootNode: previewRoot,
-        boundingBoxMesh: bboxMesh
-      })
-
-      setSelectedModelId(modelId)
-
-      // Frame camera to show preview
-      frameCameraToFit()
-
-    } catch (err) {
-      console.error('Error previewing model:', err)
-      setError(err instanceof Error ? err.message : 'Failed to preview model')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [loadModelTemplate])
+    },
+    [loadModelTemplate]
+  )
 
   // Clear preview
   const clearPreview = useCallback(() => {
@@ -482,164 +492,173 @@ export default function MultiModelViewer({
   }, [previewModel])
 
   // Add model to canvas (confirm placement)
-  const addModelToCanvas = useCallback(async (modelId: number) => {
-    const scene = sceneRef.current
-    if (!scene) return
+  const addModelToCanvas = useCallback(
+    async (modelId: number) => {
+      const scene = sceneRef.current
+      if (!scene) return
 
-    setIsLoading(true)
+      setIsLoading(true)
 
-    try {
-      const templateMeshes = await loadModelTemplate(modelId)
+      try {
+        const templateMeshes = await loadModelTemplate(modelId)
 
-      // Calculate bounding box
-      let min = templateMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let max = templateMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        // Calculate bounding box
+        let min = templateMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        let max = templateMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
-      for (let i = 1; i < templateMeshes.length; i++) {
-        const bb = templateMeshes[i].getBoundingInfo().boundingBox
-        min = Vector3.Minimize(min, bb.minimumWorld)
-        max = Vector3.Maximize(max, bb.maximumWorld)
-      }
-
-      const center = Vector3.Center(min, max)
-      const modelWidth = max.x - min.x
-
-      // Create instance root
-      const instanceCount = (modelCounts[modelId] || 0) + 1
-      const instanceId = `placedModel_${modelId}_${instanceCount}`
-      const instanceRoot = new TransformNode(instanceId, scene)
-
-      // Calculate placement position in a circular arrangement
-      const totalModels = placedModelsRef.current.length + 1
-      const radius = Math.max(5, totalModels * 0.8) // Dynamic radius based on model count
-      const angleStep = (2 * Math.PI) / Math.max(totalModels, 8) // Divide circle evenly
-      const currentIndex = placedModelsRef.current.length
-      const angle = currentIndex * angleStep - Math.PI / 2 // Start from top
-      
-      // Position on circle
-      instanceRoot.position.x = Math.cos(angle) * radius
-      instanceRoot.position.z = Math.sin(angle) * radius
-      
-      // Rotate model to face center of circle
-      instanceRoot.rotation.y = angle + Math.PI / 2
-
-      // Clone meshes
-      const clonedMeshes: AbstractMesh[] = []
-      templateMeshes.forEach((templateMesh, index) => {
-        const clone = templateMesh.clone(`${instanceId}_mesh_${index}`, instanceRoot)
-        if (clone) {
-          // Position relative to center
-          const offset = templateMesh.getAbsolutePosition().subtract(center)
-          clone.position = offset
-          clone.isVisible = true
-          clone.isPickable = true
-          ;(clone as any).metadata = {
-            instanceId,
-            modelId,
-            isPlaced: true
-          }
-          clonedMeshes.push(clone)
+        for (let i = 1; i < templateMeshes.length; i++) {
+          const bb = templateMeshes[i].getBoundingInfo().boundingBox
+          min = Vector3.Minimize(min, bb.minimumWorld)
+          max = Vector3.Maximize(max, bb.maximumWorld)
         }
-      })
 
-      // Update bounding box after cloning
-      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+        const center = Vector3.Center(min, max)
+        const modelWidth = max.x - min.x
 
-      let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        // Create instance root
+        const instanceCount = (modelCounts[modelId] || 0) + 1
+        const instanceId = `placedModel_${modelId}_${instanceCount}`
+        const instanceRoot = new TransformNode(instanceId, scene)
 
-      for (let i = 1; i < clonedMeshes.length; i++) {
-        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-        newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-        newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        // Calculate placement position in a circular arrangement
+        const totalModels = placedModelsRef.current.length + 1
+        const radius = Math.max(5, totalModels * 0.8) // Dynamic radius based on model count
+        const angleStep = (2 * Math.PI) / Math.max(totalModels, 8) // Divide circle evenly
+        const currentIndex = placedModelsRef.current.length
+        const angle = currentIndex * angleStep - Math.PI / 2 // Start from top
+
+        // Position on circle
+        instanceRoot.position.x = Math.cos(angle) * radius
+        instanceRoot.position.z = Math.sin(angle) * radius
+
+        // Rotate model to face center of circle
+        instanceRoot.rotation.y = angle + Math.PI / 2
+
+        // Clone meshes
+        const clonedMeshes: AbstractMesh[] = []
+        templateMeshes.forEach((templateMesh, index) => {
+          const clone = templateMesh.clone(`${instanceId}_mesh_${index}`, instanceRoot)
+          if (clone) {
+            // Position relative to center
+            const offset = templateMesh.getAbsolutePosition().subtract(center)
+            clone.position = offset
+            clone.isVisible = true
+            clone.isPickable = true
+            ;(clone as any).metadata = {
+              instanceId,
+              modelId,
+              isPlaced: true,
+            }
+            clonedMeshes.push(clone)
+          }
+        })
+
+        // Update bounding box after cloning
+        clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+        let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+
+        for (let i = 1; i < clonedMeshes.length; i++) {
+          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        }
+
+        // Create visible bounding box for placed model
+        const bboxLines: Vector3[][] = [
+          [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMin.z)],
+          [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMax.z)],
+          [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMax.z)],
+          [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMin.z)],
+          [new Vector3(newMin.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+          [new Vector3(newMax.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+          [new Vector3(newMax.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
+          [new Vector3(newMin.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+          [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+          [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+          [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+          [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
+        ]
+
+        const placedBBox = MeshBuilder.CreateLineSystem(
+          `${instanceId}_bbox`,
+          { lines: bboxLines },
+          scene
+        )
+        ;(placedBBox as any).color = new Color3(0.2, 0.8, 0.2) // Green for placed
+        placedBBox.isPickable = false
+
+        // Store placed model
+        const placedModel: PlacedModel = {
+          id: instanceId,
+          modelId,
+          rootNode: instanceRoot,
+          meshes: clonedMeshes,
+          boundingBox: { min: newMin, max: newMax },
+        }
+
+        setPlacedModels(prev => {
+          const newList = [...prev, placedModel]
+          placedModelsRef.current = newList
+          return newList
+        })
+
+        // Update count
+        setModelCounts(prev => {
+          const newCount = (prev[modelId] || 0) + 1
+          onModelPlaced?.(modelId, newCount)
+          return { ...prev, [modelId]: newCount }
+        })
+
+        // Clear preview after adding
+        clearPreview()
+
+        // Frame camera
+        frameCameraToFit()
+      } catch (err) {
+        console.error('Error adding model:', err)
+        setError(err instanceof Error ? err.message : 'Failed to add model')
+      } finally {
+        setIsLoading(false)
       }
+    },
+    [loadModelTemplate, modelCounts, clearPreview, onModelPlaced]
+  )
 
-      // Create visible bounding box for placed model
-      const bboxLines: Vector3[][] = [
-        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMax.z)],
-        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMax.z)],
-        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMin.z)],
-        [new Vector3(newMin.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMax.z)],
-        [new Vector3(newMax.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
-        [new Vector3(newMin.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMin.z)],
-        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
-        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)]
-      ]
+  // Remove last instance of a model
+  const removeModelInstance = useCallback(
+    (modelId: number) => {
+      const scene = sceneRef.current
+      if (!scene) return
 
-      const placedBBox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
-      ;(placedBBox as any).color = new Color3(0.2, 0.8, 0.2) // Green for placed
-      placedBBox.isPickable = false
+      // Find last instance of this model
+      const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
+      if (instances.length === 0) return
 
-      // Store placed model
-      const placedModel: PlacedModel = {
-        id: instanceId,
-        modelId,
-        rootNode: instanceRoot,
-        meshes: clonedMeshes,
-        boundingBox: { min: newMin, max: newMax }
-      }
+      const lastInstance = instances[instances.length - 1]
 
+      // Remove from scene
+      lastInstance.rootNode.dispose()
+
+      // Update state
       setPlacedModels(prev => {
-        const newList = [...prev, placedModel]
+        const newList = prev.filter(m => m.id !== lastInstance.id)
         placedModelsRef.current = newList
         return newList
       })
 
       // Update count
       setModelCounts(prev => {
-        const newCount = (prev[modelId] || 0) + 1
-        onModelPlaced?.(modelId, newCount)
+        const newCount = Math.max(0, (prev[modelId] || 0) - 1)
+        onModelRemoved?.(modelId, newCount)
         return { ...prev, [modelId]: newCount }
       })
 
-      // Clear preview after adding
-      clearPreview()
-
-      // Frame camera
       frameCameraToFit()
-
-    } catch (err) {
-      console.error('Error adding model:', err)
-      setError(err instanceof Error ? err.message : 'Failed to add model')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [loadModelTemplate, modelCounts, clearPreview, onModelPlaced])
-
-  // Remove last instance of a model
-  const removeModelInstance = useCallback((modelId: number) => {
-    const scene = sceneRef.current
-    if (!scene) return
-
-    // Find last instance of this model
-    const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
-    if (instances.length === 0) return
-
-    const lastInstance = instances[instances.length - 1]
-
-    // Remove from scene
-    lastInstance.rootNode.dispose()
-
-    // Update state
-    setPlacedModels(prev => {
-      const newList = prev.filter(m => m.id !== lastInstance.id)
-      placedModelsRef.current = newList
-      return newList
-    })
-
-    // Update count
-    setModelCounts(prev => {
-      const newCount = Math.max(0, (prev[modelId] || 0) - 1)
-      onModelRemoved?.(modelId, newCount)
-      return { ...prev, [modelId]: newCount }
-    })
-
-    frameCameraToFit()
-  }, [onModelRemoved])
+    },
+    [onModelRemoved]
+  )
 
   // Calculate scene bounds (all placed models)
   const calculateSceneBounds = useCallback(() => {
@@ -647,9 +666,7 @@ export default function MultiModelViewer({
     if (!scene) return null
 
     const visibleMeshes = scene.meshes.filter(
-      m => m.isVisible &&
-        (m as any).metadata?.isPlaced &&
-        m.getClassName() !== 'LinesMesh'
+      m => m.isVisible && (m as any).metadata?.isPlaced && m.getClassName() !== 'LinesMesh'
     )
 
     if (visibleMeshes.length === 0) return null
@@ -702,18 +719,18 @@ export default function MultiModelViewer({
   // Expose methods for parent component
   useEffect(() => {
     // Attach methods to window for debugging
-    (window as any).__multiModelViewer = {
+    ;(window as any).__multiModelViewer = {
       previewModel: previewModelById,
       addModel: addModelToCanvas,
       removeModel: removeModelInstance,
       clearAll,
       getModelCounts: () => modelCounts,
-      getPlacedModels: () => placedModelsRef.current
+      getPlacedModels: () => placedModelsRef.current,
     }
   }, [previewModelById, addModelToCanvas, removeModelInstance, clearAll, modelCounts])
 
-  const styleWidth = typeof width === 'number' ? `${width}px` : width ?? '100%'
-  const styleHeight = typeof height === 'number' ? `${height}px` : height ?? '100%'
+  const styleWidth = typeof width === 'number' ? `${width}px` : (width ?? '100%')
+  const styleHeight = typeof height === 'number' ? `${height}px` : (height ?? '100%')
 
   return (
     <Box position="relative" style={{ width: styleWidth, height: styleHeight }}>
@@ -723,9 +740,9 @@ export default function MultiModelViewer({
           width: '100%',
           height: '100%',
           display: 'block',
-          outline: 'none'
+          outline: 'none',
         }}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={e => e.preventDefault()}
       />
 
       {isLoading && (
@@ -740,7 +757,7 @@ export default function MultiModelViewer({
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: 'rgba(255,255,255,0.8)',
-            zIndex: 10
+            zIndex: 10,
           }}
         >
           <Box style={{ textAlign: 'center' }}>
@@ -760,7 +777,7 @@ export default function MultiModelViewer({
             backgroundColor: '#fee',
             borderRadius: 4,
             color: '#c00',
-            zIndex: 10
+            zIndex: 10,
           }}
         >
           {error}
@@ -780,7 +797,7 @@ export default function MultiModelViewer({
           padding: '8px 16px',
           borderRadius: 8,
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-          zIndex: 10
+          zIndex: 10,
         }}
       >
         {previewModel && (
@@ -793,7 +810,7 @@ export default function MultiModelViewer({
               border: 'none',
               borderRadius: 4,
               cursor: 'pointer',
-              fontSize: 14
+              fontSize: 14,
             }}
           >
             Add Model {previewModel.modelId}
@@ -809,7 +826,7 @@ export default function MultiModelViewer({
               border: 'none',
               borderRadius: 4,
               cursor: 'pointer',
-              fontSize: 14
+              fontSize: 14,
             }}
           >
             Clear All

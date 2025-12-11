@@ -1,24 +1,27 @@
 # QR Code Share Feature - Complete Implementation
 
 ## Overview
+
 Complete QR code sharing system that allows users to save their 3D designs and share them via QR code or direct link.
 
 ## Features Implemented
 
 ### 1. Design Storage (`lib/designStorage.ts`)
+
 - **Save Design**: Stores complete design state including:
   - All placed models with positions, rotations, and scales
   - Fabric texture selection
   - Fabric scale and rotation
   - Timestamp and version info
 - **Load Design**: Retrieves saved designs from localStorage
-- **Design Management**: 
+- **Design Management**:
   - Automatic cleanup (keeps last 50 designs)
   - Design list tracking
   - Delete functionality
   - Storage availability check
 
 ### 2. Enhanced QR Dialog (`components/qr-dialog.tsx`)
+
 - **State Management**:
   - `open`: Dialog visibility
   - `qrCode`: Generated QR code data URL
@@ -37,7 +40,8 @@ Complete QR code sharing system that allows users to save their 3D designs and s
   - Error handling and retry
 
 ### 3. Main Page Integration (`app/page.tsx`)
-- **handleGenerateShare**: 
+
+- **handleGenerateShare**:
   - Collects current design state
   - Converts Babylon.js transforms to serializable format
   - Saves to localStorage
@@ -53,6 +57,7 @@ Complete QR code sharing system that allows users to save their 3D designs and s
 ## Usage Flow
 
 ### Sharing a Design:
+
 1. User creates a 3D design with models
 2. Clicks "Generate QR Code" button
 3. System saves design state and generates unique ID
@@ -64,6 +69,7 @@ Complete QR code sharing system that allows users to save their 3D designs and s
    - Use native share (mobile)
 
 ### Loading a Shared Design:
+
 1. User scans QR code or opens shared link
 2. Page loads with `?design=ID` parameter
 3. System retrieves design from localStorage
@@ -73,6 +79,7 @@ Complete QR code sharing system that allows users to save their 3D designs and s
 ## Technical Details
 
 ### Storage Format
+
 ```typescript
 interface DesignState {
   models: PlacedModel[]
@@ -85,17 +92,20 @@ interface DesignState {
 ```
 
 ### URL Format
+
 ```
 https://yoursite.com?design=abc123-xyz789
 ```
 
 ### QR Code Settings
+
 - Size: 512x512 pixels
 - Margin: 2
 - Colors: Black on white
 - Format: PNG data URL
 
 ## Future Enhancements
+
 - Backend storage for persistence across devices
 - Design thumbnails
 - Design gallery/history UI

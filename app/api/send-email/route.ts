@@ -7,10 +7,7 @@ export async function POST(request: NextRequest) {
 
     // Validate input
     if (!to || !subject) {
-      return NextResponse.json(
-        { error: 'Email and subject are required' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Email and subject are required' }, { status: 400 })
     }
 
     // Create transporter - Configure with your email service
@@ -54,16 +51,16 @@ export async function POST(request: NextRequest) {
     // Send email
     await transporter.sendMail(mailOptions)
 
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Email sent successfully' 
+    return NextResponse.json({
+      success: true,
+      message: 'Email sent successfully',
     })
   } catch (error) {
     console.error('Error sending email:', error)
     return NextResponse.json(
-      { 
+      {
         error: 'Failed to send email',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        details: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 }
     )

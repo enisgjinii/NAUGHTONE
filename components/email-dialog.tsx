@@ -1,4 +1,4 @@
-"use client"
+'use client'
 
 import { useState } from 'react'
 import { Dialog, Button, Flex, Text, TextField } from '@radix-ui/themes'
@@ -44,9 +44,9 @@ export default function EmailDialog({ onSend }: EmailDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger>
-        <Button 
-          variant="outline" 
-          style={{ 
+        <Button
+          variant="outline"
+          style={{
             width: '100%',
             height: '48px',
             backgroundColor: 'black',
@@ -57,7 +57,7 @@ export default function EmailDialog({ onSend }: EmailDialogProps) {
             fontSize: '14px',
             fontWeight: '500',
             justifyContent: 'flex-start',
-            paddingLeft: '16px'
+            paddingLeft: '16px',
           }}
         >
           <Mail size={16} style={{ marginRight: 8 }} />
@@ -79,7 +79,7 @@ export default function EmailDialog({ onSend }: EmailDialogProps) {
             <TextField.Root
               placeholder="recipient@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={e => setEmail(e.target.value)}
               disabled={loading}
             />
           </label>
@@ -91,7 +91,7 @@ export default function EmailDialog({ onSend }: EmailDialogProps) {
             <textarea
               placeholder="Add a personal message..."
               value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={e => setMessage(e.target.value)}
               disabled={loading}
               style={{
                 width: '100%',
@@ -101,7 +101,7 @@ export default function EmailDialog({ onSend }: EmailDialogProps) {
                 border: '1px solid var(--gray-7)',
                 fontFamily: 'inherit',
                 fontSize: '14px',
-                resize: 'vertical'
+                resize: 'vertical',
               }}
             />
           </label>

@@ -1,4 +1,4 @@
-"use client"
+'use client'
 
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -21,11 +21,11 @@ import {
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
   ShadowGenerator,
-  Texture
+  Texture,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
-import { Box } from '@radix-ui/themes';
-import '@radix-ui/themes/styles.css';
+import { Box } from '@radix-ui/themes'
+import '@radix-ui/themes/styles.css'
 
 interface MeshInfo {
   id: string
@@ -53,9 +53,32 @@ interface BabylonViewerProps {
   fabricTexture?: string | null
 }
 
-export default function BabylonViewer({ modelPath, width, height, onMeshes, onCameraReady, onSceneReady, showGrid, activeModel, addSignal, addModelId, snapStep = 100, placementMode = 'right', removeSignal, removeModelId, isThumbnail = false, fabricTexture }: BabylonViewerProps) {
-  console.log('🚀 BabylonViewer component rendered with props:', { modelPath, activeModel, addSignal, addModelId, fabricTexture })
-  
+export default function BabylonViewer({
+  modelPath,
+  width,
+  height,
+  onMeshes,
+  onCameraReady,
+  onSceneReady,
+  showGrid,
+  activeModel,
+  addSignal,
+  addModelId,
+  snapStep = 100,
+  placementMode = 'right',
+  removeSignal,
+  removeModelId,
+  isThumbnail = false,
+  fabricTexture,
+}: BabylonViewerProps) {
+  console.log('🚀 BabylonViewer component rendered with props:', {
+    modelPath,
+    activeModel,
+    addSignal,
+    addModelId,
+    fabricTexture,
+  })
+
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -70,7 +93,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     const canvas = canvasRef.current
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
-      stencil: true
+      stencil: true,
     })
     engineRef.current = engine
 
@@ -79,50 +102,65 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       sceneRef.current = scene
 
       // Disable Babylon's default loading screen if available
-      try { (SceneLoader as any).ShowLoadingScreen = false } catch (_e) { /* ignore */ }
+      try {
+        ;(SceneLoader as any).ShowLoadingScreen = false
+      } catch (_e) {
+        /* ignore */
+      }
 
       scene.clearColor = new Color4(0, 0, 0, 0)
 
       // Camera
-      const camera = new ArcRotateCamera('camera', Math.PI / 2, Math.PI / 2.5, 10, Vector3.Zero(), scene)
+      const camera = new ArcRotateCamera(
+        'camera',
+        Math.PI / 2,
+        Math.PI / 2.5,
+        10,
+        Vector3.Zero(),
+        scene
+      )
       scene.activeCamera = camera
       if (!isThumbnail) {
         camera.attachControl(canvas, true)
       }
-      
+
       // Restrict camera movement to external views only
-      camera.lowerBetaLimit = 0.1;
-      camera.upperBetaLimit = Math.PI / 2 - 0.1; // Prevent viewing from below
-      camera.lowerRadiusLimit = 5;
-      camera.checkCollisions = true;
-      camera.collisionRadius = new Vector3(0.1, 0.1, 0.1);
-      
+      camera.lowerBetaLimit = 0.1
+      camera.upperBetaLimit = Math.PI / 2 - 0.1 // Prevent viewing from below
+      camera.lowerRadiusLimit = 5
+      camera.checkCollisions = true
+      camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
+
       // Disable panning to prevent moving inside models
-      camera.panningSensibility = 0;
+      camera.panningSensibility = 0
 
       if (onCameraReady) {
-        try { onCameraReady(camera) } catch (_e) { /* ignore */ }
+        try {
+          onCameraReady(camera)
+        } catch (_e) {
+          /* ignore */
+        }
       }
 
       // === ENHANCED PBR LIGHTING SETUP ===
-      
+
       // 1. Ambient/Fill light (softer)
       const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
       hemiLight.intensity = 0.3
       hemiLight.groundColor = new Color3(0.2, 0.2, 0.25) // Subtle cool bounce from ground
-      
+
       // 2. Main directional light (key light) with shadows
       const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
       dirLight.position = new Vector3(10, 20, 10)
       dirLight.intensity = 1.2
       dirLight.shadowEnabled = true
-      
+
       // 3. Shadow generator for realistic shadows
       const shadowGenerator = new ShadowGenerator(1024, dirLight)
       shadowGenerator.useBlurExponentialShadowMap = true
       shadowGenerator.blurKernel = 32
       shadowGenerator.darkness = 0.4
-      
+
       // 4. Environment texture for realistic reflections (using Babylon's built-in)
       const envTexture = CubeTexture.CreateFromPrefilteredData(
         'https://assets.babylonjs.com/environments/environmentSpecular.env',
@@ -130,13 +168,14 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       )
       scene.environmentTexture = envTexture
       scene.environmentIntensity = 0.8
-      
+
       // 5. Image processing for tone mapping and better color
       scene.imageProcessingConfiguration.toneMappingEnabled = true
-      scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES
+      scene.imageProcessingConfiguration.toneMappingType =
+        ImageProcessingConfiguration.TONEMAPPING_ACES
       scene.imageProcessingConfiguration.exposure = 1.1
       scene.imageProcessingConfiguration.contrast = 1.1
-      
+
       // 6. Default rendering pipeline for post-processing effects
       if (!isThumbnail && scene && camera && engine) {
         try {
@@ -146,11 +185,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           pipeline.bloomWeight = 0.3
           pipeline.bloomKernel = 64
           pipeline.bloomScale = 0.5
-          
+
           // Anti-aliasing
           pipeline.fxaaEnabled = true
           pipeline.samples = 4
-          
+
           // Subtle vignette for depth
           pipeline.imageProcessingEnabled = true
           if (pipeline.imageProcessing) {
@@ -158,7 +197,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             pipeline.imageProcessing.vignetteWeight = 1.5
             pipeline.imageProcessing.vignetteCameraFov = 0.5
           }
-          
+
           // Sharpen for crisp details
           pipeline.sharpenEnabled = true
           if (pipeline.sharpen) {
@@ -168,16 +207,17 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           console.warn('Failed to create rendering pipeline:', error)
         }
       }
-      
+
       // 7. Glow layer for subtle material highlights
       const glowLayer = new GlowLayer('glow', scene, {
         mainTextureFixedSize: 512,
-        blurKernelSize: 32
+        blurKernelSize: 32,
       })
       glowLayer.intensity = 0.3
 
       try {
-        const modelPathUrl = typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
+        const modelPathUrl =
+          typeof window !== 'undefined' ? `${window.location.origin}${modelPath}` : modelPath
         setIsLoading(true)
         setError(null)
 
@@ -193,7 +233,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
         await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
         setIsLoading(false)
-        
+
         // === ENHANCE MATERIALS FOR PBR ===
         scene.meshes.forEach(mesh => {
           // Add mesh to shadow generator
@@ -201,29 +241,29 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             shadowGenerator.addShadowCaster(mesh)
             mesh.receiveShadows = true
           }
-          
+
           // Upgrade standard materials to PBR if needed
           if (mesh.material && mesh.material.getClassName() === 'StandardMaterial') {
             const stdMat = mesh.material as any
             const pbrMat = new PBRMaterial(`${mesh.material.name}_pbr`, scene)
-            
+
             // Transfer properties
             if (stdMat.diffuseColor) pbrMat.albedoColor = stdMat.diffuseColor
             if (stdMat.diffuseTexture) pbrMat.albedoTexture = stdMat.diffuseTexture
             if (stdMat.bumpTexture) pbrMat.bumpTexture = stdMat.bumpTexture
-            
+
             // PBR defaults for furniture (slightly rough, non-metallic)
             pbrMat.metallic = 0.0
             pbrMat.roughness = 0.5
             pbrMat.environmentIntensity = 1.0
-            
+
             // Enable micro-surface for better light interaction
             pbrMat.useRadianceOcclusion = true
             pbrMat.useHorizonOcclusion = true
-            
+
             mesh.material = pbrMat
           }
-          
+
           // If already PBR, ensure environment is used
           if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
             const pbrMat = mesh.material as PBRMaterial
@@ -242,15 +282,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
               try {
                 // Create fabric texture from the image
                 const fabricImg = new Texture(fabricTexture, scene)
-                fabricImg.uScale = 2.0  // tile the fabric for detail
+                fabricImg.uScale = 2.0 // tile the fabric for detail
                 fabricImg.vScale = 2.0
-                
+
                 // Apply to albedo (color) channel
                 pbrMat.albedoTexture = fabricImg
-                
+
                 // Fabric-like properties
                 pbrMat.metallic = 0.0
-                pbrMat.roughness = 0.8  // Fabric is rough/matte
+                pbrMat.roughness = 0.8 // Fabric is rough/matte
                 pbrMat.ambientColor = new Color3(1, 1, 1)
               } catch (e) {
                 console.warn('Failed to apply fabric texture to mesh:', mesh.name, e)
@@ -260,13 +300,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
 
         // collect meshes (exclude cameras/lights)
-        const meshes = scene.meshes.filter(m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
+        const meshes = scene.meshes.filter(
+          m => m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight'
+        )
 
         if (isThumbnail) {
           // For thumbnails, show all meshes and fit camera
           meshes.forEach(m => {
-            m.isVisible = true;
-            m.checkCollisions = false; // No need for collisions in thumbnail
+            m.isVisible = true
+            m.checkCollisions = false // No need for collisions in thumbnail
           })
 
           // Compute bounding box of all meshes
@@ -285,7 +327,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           const maxDimension = Math.max(size.x, size.y, size.z)
 
           // Create a TransformNode to center and scale the model
-          const root = new TransformNode("thumbnailRoot", scene)
+          const root = new TransformNode('thumbnailRoot', scene)
           meshes.forEach(mesh => {
             mesh.parent = root
           })
@@ -308,10 +350,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
           // Determine canvas aspect ratio
           const canvasEl = canvasRef.current
-          const aspect = canvasEl && canvasEl.clientHeight > 0 ? (canvasEl.clientWidth / canvasEl.clientHeight) : 1
+          const aspect =
+            canvasEl && canvasEl.clientHeight > 0 ? canvasEl.clientWidth / canvasEl.clientHeight : 1
 
           // Camera fov is vertical fov (radians). Compute horizontal fov from aspect
-          const vFov = camera.fov || (Math.PI / 4)
+          const vFov = camera.fov || Math.PI / 4
           const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.0001, aspect))
 
           // Choose the limiting half-FOV (vertical or horizontal) then apply a fill fraction
@@ -335,43 +378,61 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
         // hide all meshes initially and enable collisions
         meshes.forEach(m => {
-          m.isVisible = false;
-          m.checkCollisions = true;
+          m.isVisible = false
+          m.checkCollisions = true
         })
 
         // mark model groups by mesh name
         const model1MeshNames = [
-          "Solid074", "Solid073", "Solid072", "Solid080", "Solid081",
-          "Solid082", "Solid076", "Solid075", "Solid078", "Solid077", "Solid079"
-        ];
+          'Solid074',
+          'Solid073',
+          'Solid072',
+          'Solid080',
+          'Solid081',
+          'Solid082',
+          'Solid076',
+          'Solid075',
+          'Solid078',
+          'Solid077',
+          'Solid079',
+        ]
         const model2MeshNames = [
-          "Solid064", "Solid061", "Solid065", "Solid066", "Solid062",
-          "Solid067", "Solid063", "Solid068", "Solid069", "Solid070", "Solid071"
-        ];
-        const model1Set = new Set(model1MeshNames);
-        const model2Set = new Set(model2MeshNames);
+          'Solid064',
+          'Solid061',
+          'Solid065',
+          'Solid066',
+          'Solid062',
+          'Solid067',
+          'Solid063',
+          'Solid068',
+          'Solid069',
+          'Solid070',
+          'Solid071',
+        ]
+        const model1Set = new Set(model1MeshNames)
+        const model2Set = new Set(model2MeshNames)
 
         meshes.forEach(mesh => {
           if (model1Set.has(mesh.name)) {
             // @ts-ignore
-            mesh.metadata = mesh.metadata || {};
+            mesh.metadata = mesh.metadata || {}
             // @ts-ignore
-            mesh.metadata.modelGroup = 1;
+            mesh.metadata.modelGroup = 1
             // mark original source meshes so clones aren't re-cloned
             // @ts-ignore
-            mesh.metadata.original = true;
-            mesh.isVisible = false;
+            mesh.metadata.original = true
+            mesh.isVisible = false
           } else if (model2Set.has(mesh.name)) {
             // @ts-ignore
-            mesh.metadata = mesh.metadata || {};
+            mesh.metadata = mesh.metadata || {}
             // @ts-ignore
-            mesh.metadata.modelGroup = 2;
+            mesh.metadata.modelGroup = 2
             // mark original source meshes so clones aren't re-cloned
             // @ts-ignore
-            mesh.metadata.original = true;
-            mesh.isVisible = false;
+            mesh.metadata.original = true
+            mesh.isVisible = false
           }
-        });
+        })
 
         // store initial placed counts (start at 0)
         // (we rely on placedCountRef when adding clones later)
@@ -390,13 +451,22 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             const info = meshes.map(m => ({
               id: m.uniqueId.toString(),
               name: m.name,
-              center: { x: m.getBoundingInfo().boundingBox.centerWorld.x, y: m.getBoundingInfo().boundingBox.centerWorld.y, z: m.getBoundingInfo().boundingBox.centerWorld.z },
-              size: { x: m.getBoundingInfo().boundingBox.extendSize.x * 2, y: m.getBoundingInfo().boundingBox.extendSize.y * 2, z: m.getBoundingInfo().boundingBox.extendSize.z * 2 }
+              center: {
+                x: m.getBoundingInfo().boundingBox.centerWorld.x,
+                y: m.getBoundingInfo().boundingBox.centerWorld.y,
+                z: m.getBoundingInfo().boundingBox.centerWorld.z,
+              },
+              size: {
+                x: m.getBoundingInfo().boundingBox.extendSize.x * 2,
+                y: m.getBoundingInfo().boundingBox.extendSize.y * 2,
+                z: m.getBoundingInfo().boundingBox.extendSize.z * 2,
+              },
             }))
             onMeshes(info)
-          } catch (e) { /* ignore */ }
+          } catch (e) {
+            /* ignore */
+          }
         }
-
       } catch (err) {
         console.error('Error loading model:', err)
         setIsLoading(false)
@@ -404,7 +474,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
 
       if (onSceneReady) {
-        try { onSceneReady(scene) } catch (_e) { /* ignore */ }
+        try {
+          onSceneReady(scene)
+        } catch (_e) {
+          /* ignore */
+        }
       }
 
       return scene
@@ -434,9 +508,17 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
 
     return () => {
       window.removeEventListener('resize', handleResize)
-      try { engine.dispose() } catch (_e) { /* ignore */ }
+      try {
+        engine.dispose()
+      } catch (_e) {
+        /* ignore */
+      }
       if (sceneRef.current) {
-        try { sceneRef.current.dispose() } catch (_e) { /* ignore */ }
+        try {
+          sceneRef.current.dispose()
+        } catch (_e) {
+          /* ignore */
+        }
       }
     }
   }, [modelPath])
@@ -449,7 +531,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
   // respond to add-signal: clone original meshes belonging to addModelId and place them as exact duplicate
   useEffect(() => {
     console.log('🔵 addSignal effect triggered. addSignal:', addSignal, 'addModelId:', addModelId)
-    
+
     const scene = sceneRef.current
     if (!scene) {
       console.log('❌ No scene available')
@@ -469,18 +551,19 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       return
     }
     lastAddSignalRef.current = addSignal
-    
+
     console.log('✅ Processing addSignal:', addSignal, 'for model:', addModelId)
 
     const computeSceneBounds = () => {
       // Only count actual model meshes (with modelGroup metadata), not bounding box lines
-      const relevant = scene.meshes.filter(m => 
-        m.isVisible && 
-        (m as any).metadata?.modelGroup && 
-        m.getClassName() !== 'ArcRotateCamera' && 
-        m.getClassName() !== 'HemisphericLight' &&
-        !m.name.startsWith('bbox_') &&
-        !m.name.startsWith('bboxLines')
+      const relevant = scene.meshes.filter(
+        m =>
+          m.isVisible &&
+          (m as any).metadata?.modelGroup &&
+          m.getClassName() !== 'ArcRotateCamera' &&
+          m.getClassName() !== 'HemisphericLight' &&
+          !m.name.startsWith('bbox_') &&
+          !m.name.startsWith('bboxLines')
       )
       if (!relevant.length) return null
       if (!relevant[0] || !relevant[0].getBoundingInfo()) return null
@@ -501,7 +584,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     try {
       const groupId = addModelId
       // only original source meshes (avoid cloning previously cloned instances)
-      const originals = scene.meshes.filter(m => (m as any).metadata?.modelGroup === groupId && (m as any).metadata?.original)
+      const originals = scene.meshes.filter(
+        m => (m as any).metadata?.modelGroup === groupId && (m as any).metadata?.original
+      )
       if (originals.length === 0) return
       if (!originals[0] || !originals[0].getBoundingInfo()) {
         console.error('Original mesh missing bounding info')
@@ -509,10 +594,15 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
 
       const sceneBounds = computeSceneBounds()
-      console.log('📏 Scene bounds before placement:', sceneBounds ? {
-        min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
-        max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z }
-      } : 'empty scene')
+      console.log(
+        '📏 Scene bounds before placement:',
+        sceneBounds
+          ? {
+              min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
+              max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
+            }
+          : 'empty scene'
+      )
 
       // compute group bounding box in world space for the originals
       let min = originals[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -527,9 +617,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         max.z = Math.max(max.z, bi.maximumWorld.z)
       }
       const groupWidth = max.x - min.x
-      const originalMaxX = max.x  // Right edge of the original model's bounding box
+      const originalMaxX = max.x // Right edge of the original model's bounding box
       const originalMinX = min.x
-      
+
       console.log('=== ORIGINAL MODEL BOUNDING BOX ===')
       console.log('Model Group:', groupId)
       console.log('Min:', { x: min.x, y: min.y, z: min.z })
@@ -540,7 +630,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Calculate offset to place new instance snapped next to existing ones
       // First instance: place so left edge is at X=0
       // Subsequent: place so left edge touches scene's right edge exactly (snapped)
-      
+
       let targetLeftEdgeX = 0
       if (sceneBounds) {
         // Default: snap right edge of new model to right side of scene
@@ -556,19 +646,19 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         if (sceneBounds) targetLeftEdgeX = sceneBounds.min.x - groupWidth
       } else if (placementMode === 'alternate') {
         // even -> place right, odd -> place left
-        if ((placedCount % 2) === 0) {
+        if (placedCount % 2 === 0) {
           if (sceneBounds) targetLeftEdgeX = sceneBounds.max.x
         } else {
           if (sceneBounds) targetLeftEdgeX = sceneBounds.min.x - groupWidth
         }
       }
-      
+
       // Ensure perfect snap by rounding to avoid floating point drift
       targetLeftEdgeX = Math.round(targetLeftEdgeX * 1000) / 1000
-      
+
       // The offset we need to apply to each mesh
       const offsetX = targetLeftEdgeX - originalMinX
-      
+
       // Z-axis alignment: keep models aligned on the same Z plane
       // If there are existing models, align to the first one's Z position
       let offsetZ = 0
@@ -595,7 +685,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       // Create a container for organization (position at origin)
       const newRoot = new TransformNode(`model${groupId}_inst_${idx}`, scene)
       newRoot.position = Vector3.Zero()
-      
+
       console.log('\n=== NEW INSTANCE CREATED ===')
       console.log('Instance name:', `model${groupId}_inst_${idx}`)
 
@@ -610,7 +700,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             if (meta.original) delete meta.original
             meta.modelGroup = groupId
             ;(clone as any).metadata = meta
-            
+
             // Get original's world position and apply offset for snapped placement
             const origWorldPos = orig.getAbsolutePosition()
             clone.position = new Vector3(
@@ -633,7 +723,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         if (clonedMeshes.length > 0 && clonedMeshes[0] && clonedMeshes[0].getBoundingInfo()) {
           // Force bounding info update
           clonedMeshes.forEach(m => m.computeWorldMatrix(true))
-          
+
           let cmin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let cmax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
           for (let i = 1; i < clonedMeshes.length; i++) {
@@ -649,7 +739,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           console.log('🟩 New instance bounding box:', {
             min: { x: cmin.x, y: cmin.y, z: cmin.z },
             max: { x: cmax.x, y: cmax.y, z: cmax.z },
-            width: cmax.x - cmin.x
+            width: cmax.x - cmin.x,
           })
 
           const lines: Vector3[][] = [
@@ -664,7 +754,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             [new Vector3(cmin.x, cmin.y, cmin.z), new Vector3(cmin.x, cmin.y, cmax.z)],
             [new Vector3(cmax.x, cmin.y, cmin.z), new Vector3(cmax.x, cmin.y, cmax.z)],
             [new Vector3(cmax.x, cmax.y, cmin.z), new Vector3(cmax.x, cmax.y, cmax.z)],
-            [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)]
+            [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
           ;(bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
@@ -709,8 +799,13 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
       }
       if (targetRoot) {
-        try { targetRoot.dispose() } catch (e) { /* ignore */ }
-        if (placedCountRef.current[groupId]) placedCountRef.current[groupId] = Math.max(0, placedCountRef.current[groupId] - 1)
+        try {
+          targetRoot.dispose()
+        } catch (e) {
+          /* ignore */
+        }
+        if (placedCountRef.current[groupId])
+          placedCountRef.current[groupId] = Math.max(0, placedCountRef.current[groupId] - 1)
         console.log(`Removed instance model${groupId}_inst_${maxIdx}`)
       }
     } catch (e) {
@@ -732,7 +827,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
       })
       // Reframe camera to visible model(s)
-      const visibleMeshes = scene.meshes.filter(m => m.isVisible && m.getClassName() !== 'ArcRotateCamera' && m.getClassName() !== 'HemisphericLight')
+      const visibleMeshes = scene.meshes.filter(
+        m =>
+          m.isVisible &&
+          m.getClassName() !== 'ArcRotateCamera' &&
+          m.getClassName() !== 'HemisphericLight'
+      )
       if (visibleMeshes.length > 0 && visibleMeshes[0] && visibleMeshes[0].getBoundingInfo()) {
         try {
           let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -770,7 +870,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       if (bboxRoot) {
         bboxRoot.dispose()
       }
-      if ((activeModel === 1 || activeModel === 2) && visibleMeshes.length > 0 && visibleMeshes[0] && visibleMeshes[0].getBoundingInfo()) {
+      if (
+        (activeModel === 1 || activeModel === 2) &&
+        visibleMeshes.length > 0 &&
+        visibleMeshes[0] &&
+        visibleMeshes[0].getBoundingInfo()
+      ) {
         try {
           let min = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let max = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -783,7 +888,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             max.y = Math.max(max.y, bi.maximumWorld.y)
             max.z = Math.max(max.z, bi.maximumWorld.z)
           }
-          
+
           console.log('\n=== ORIGINAL MODEL BBOX (activeModel changed) ===')
           console.log('Original model visible meshes:', visibleMeshes.length)
           console.log('Original Min:', { x: min.x, y: min.y, z: min.z })
@@ -792,7 +897,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           console.log('Original Left Edge:', min.x)
           console.log('Original Right Edge:', max.x)
           console.log('============================================\n')
-          
+
           const r = new TransformNode('__bboxRoot', scene)
           const lines: Vector3[][] = [
             [new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z)],
@@ -806,10 +911,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
             [new Vector3(min.x, min.y, min.z), new Vector3(min.x, min.y, max.z)],
             [new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z)],
             [new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)],
-            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)]
+            [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
-            ; (bboxMesh as any).color = Color3.Green()
+          ;(bboxMesh as any).color = Color3.Green()
           bboxMesh.isPickable = false
           bboxMesh.parent = r
         } catch (err) {
@@ -835,14 +940,17 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     function getInstanceRoots(): TransformNode[] {
       // Return instance roots for both model 1 and model 2
       if (!scene) return []
-      return scene.transformNodes.filter(t => 
-        (t.name.startsWith('model1') || t.name.startsWith('model2')) && t.name.includes('_inst_')
+      return scene.transformNodes.filter(
+        t =>
+          (t.name.startsWith('model1') || t.name.startsWith('model2')) && t.name.includes('_inst_')
       )
     }
 
     function getBoundingBoxWorld(root: TransformNode) {
       if (!scene) return null
-      const meshes = scene.meshes.filter(m => m.parent === root || m.parent?.parent === root || m === root)
+      const meshes = scene.meshes.filter(
+        m => m.parent === root || m.parent?.parent === root || m === root
+      )
       if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) {
         // no meshes, fallback
         return null
@@ -861,8 +969,6 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       return { min, max }
     }
 
-
-
     function setRootPositionWorld(root: TransformNode, worldPos: Vector3) {
       const p = root.parent
       if (!p) {
@@ -880,10 +986,14 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       }
     }
 
-    function snapToNeighbor(draggedRoot: TransformNode, neighbors: TransformNode[], threshold = (typeof snapStep === 'number' && snapStep > 0 ? snapStep : 50)) {
+    function snapToNeighbor(
+      draggedRoot: TransformNode,
+      neighbors: TransformNode[],
+      threshold = typeof snapStep === 'number' && snapStep > 0 ? snapStep : 50
+    ) {
       const draggedBounds = getBoundingBoxWorld(draggedRoot)
       if (!draggedBounds) return
-      
+
       // Use bounding box edges directly for more accurate snapping
       const draggedMinX = draggedBounds.min.x
       const draggedMaxX = draggedBounds.max.x
@@ -891,10 +1001,14 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
       const draggedMaxZ = draggedBounds.max.z
 
       for (const n of neighbors) {
-        if (n === draggedRoot) { continue }
+        if (n === draggedRoot) {
+          continue
+        }
         const nb = getBoundingBoxWorld(n)
-        if (!nb) { continue }
-        
+        if (!nb) {
+          continue
+        }
+
         const neighborMinX = nb.min.x
         const neighborMaxX = nb.max.x
         const neighborMinZ = nb.min.z
@@ -906,7 +1020,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // Snap: move dragged so its right edge aligns with neighbor's left edge
           const offsetX = neighborMinX - draggedMaxX
           const currentPos = draggedRoot.getAbsolutePosition()
-          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z))
+          setRootPositionWorld(
+            draggedRoot,
+            new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z)
+          )
           console.log('Snapped right-to-left, offset:', offsetX)
           return
         }
@@ -917,7 +1034,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // Snap: move dragged so its left edge aligns with neighbor's right edge
           const offsetX = neighborMaxX - draggedMinX
           const currentPos = draggedRoot.getAbsolutePosition()
-          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z))
+          setRootPositionWorld(
+            draggedRoot,
+            new Vector3(currentPos.x + offsetX, currentPos.y, currentPos.z)
+          )
           console.log('Snapped left-to-right, offset:', offsetX)
           return
         }
@@ -928,7 +1048,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // Snap: move dragged so its front edge aligns with neighbor's back edge
           const offsetZ = neighborMinZ - draggedMaxZ
           const currentPos = draggedRoot.getAbsolutePosition()
-          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ))
+          setRootPositionWorld(
+            draggedRoot,
+            new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ)
+          )
           console.log('Snapped front-to-back, offset:', offsetZ)
           return
         }
@@ -939,7 +1062,10 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // Snap: move dragged so its back edge aligns with neighbor's front edge
           const offsetZ = neighborMaxZ - draggedMinZ
           const currentPos = draggedRoot.getAbsolutePosition()
-          setRootPositionWorld(draggedRoot, new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ))
+          setRootPositionWorld(
+            draggedRoot,
+            new Vector3(currentPos.x, currentPos.y, currentPos.z + offsetZ)
+          )
           console.log('Snapped back-to-front, offset:', offsetZ)
           return
         }
@@ -947,7 +1073,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     }
 
     // Pointer handlers
-    const pointerCallback = scene.onPointerObservable.add((pi) => {
+    const pointerCallback = scene.onPointerObservable.add(pi => {
       switch (pi.type) {
         case PointerEventTypes.POINTERDOWN: {
           const pick = scene.pick(scene.pointerX, scene.pointerY)
@@ -960,7 +1086,11 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           let node: any = pickedMesh
           let root: TransformNode | null = null
           while (node) {
-            if (node.name && (node.name.startsWith('model1') || node.name.startsWith('model2')) && node.name.includes('_inst_')) {
+            if (
+              node.name &&
+              (node.name.startsWith('model1') || node.name.startsWith('model2')) &&
+              node.name.includes('_inst_')
+            ) {
               root = node as unknown as TransformNode
               break
             }
@@ -985,7 +1115,12 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
         case PointerEventTypes.POINTERMOVE: {
           if (!draggingRoot || !scene) return
-          const pick = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera || null)
+          const pick = scene.createPickingRay(
+            scene.pointerX,
+            scene.pointerY,
+            null,
+            scene.activeCamera || null
+          )
           const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), new Vector3(0, 1, 0))
           const distance = pick.intersectsPlane(plane)
           if (typeof distance !== 'number') return
@@ -994,7 +1129,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
           // keep height constant
           newWorld.y = draggingRoot.getAbsolutePosition().y
           setRootPositionWorld(draggingRoot, newWorld)
-          
+
           // Real-time snapping while dragging (with visual feedback)
           const roots = getInstanceRoots()
           snapToNeighbor(draggingRoot, roots)
@@ -1015,7 +1150,9 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     return () => {
       try {
         scene.onPointerObservable.remove(pointerCallback)
-      } catch (_e) { /* ignore */ }
+      } catch (_e) {
+        /* ignore */
+      }
     }
   }, [sceneRef.current, snapStep])
 
@@ -1025,12 +1162,13 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     if (!scene || !fabricTexture) return
 
     console.log('🧵 Applying fabric texture to all visible meshes:', fabricTexture)
-    
+
     // Find all meshes (including cloned instances)
-    const allMeshes = scene.meshes.filter(m => 
-      m.getClassName() !== 'ArcRotateCamera' && 
-      m.getClassName() !== 'HemisphericLight' &&
-      m.getClassName() !== 'LinesMesh'
+    const allMeshes = scene.meshes.filter(
+      m =>
+        m.getClassName() !== 'ArcRotateCamera' &&
+        m.getClassName() !== 'HemisphericLight' &&
+        m.getClassName() !== 'LinesMesh'
     )
 
     allMeshes.forEach(mesh => {
@@ -1045,16 +1183,16 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         try {
           // Create or get fabric texture
           const fabricImg = new Texture(fabricTexture, scene)
-          fabricImg.uScale = 2.0  // tile the fabric
+          fabricImg.uScale = 2.0 // tile the fabric
           fabricImg.vScale = 2.0
-          
+
           // Apply to albedo (color) channel
           pbrMat.albedoTexture = fabricImg
-          
+
           // Fabric-like properties
           pbrMat.metallic = 0.0
-          pbrMat.roughness = 0.8  // Fabric is matte
-          
+          pbrMat.roughness = 0.8 // Fabric is matte
+
           console.log(`✅ Fabric texture applied to mesh: ${mesh.name}`)
         } catch (e) {
           console.warn(`Failed to apply fabric texture to mesh ${mesh.name}:`, e)
@@ -1086,7 +1224,7 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
         }
         try {
           const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-            ; (grid as any).color = new Color3(0.78, 0.78, 0.78)
+          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)
@@ -1101,53 +1239,107 @@ export default function BabylonViewer({ modelPath, width, height, onMeshes, onCa
     }
   }, [showGrid])
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  const styleWidth = typeof width === 'number' ? `${width}px` : width ?? '100%'
-  const styleHeight = typeof height === 'number' ? `${height}px` : height ?? '100%'
+  const styleWidth = typeof width === 'number' ? `${width}px` : (width ?? '100%')
+  const styleHeight = typeof height === 'number' ? `${height}px` : (height ?? '100%')
 
   return (
     <Box position="relative" width={styleWidth as string} height={styleHeight as string}>
       <canvas
         ref={canvasRef}
-        style={{ width: '100%', height: '100%', display: 'block', outline: 'none', WebkitTapHighlightColor: 'transparent' }}
-        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          outline: 'none',
+          WebkitTapHighlightColor: 'transparent',
+        }}
+        onContextMenu={e => e.preventDefault()}
       />
 
       {isLoading && !error && (
-        <Box position="absolute" top="0" left="0" right="0" bottom="0" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.9)', zIndex: 1000 }}>
+        <Box
+          position="absolute"
+          top="0"
+          left="0"
+          right="0"
+          bottom="0"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255,255,255,0.9)',
+            zIndex: 1000,
+          }}
+        >
           <Box style={{ width: '48px', height: '48px' }} className="rt-rotate-animation">
             <svg viewBox="0 0 24 24" style={{ width: '100%', height: '100%' }}>
-              <circle cx="12" cy="12" r="10" fill="none" stroke="var(--accent-9)" strokeWidth="4" strokeLinecap="round" strokeDasharray="60" strokeDashoffset="15" />
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
+                fill="none"
+                stroke="var(--accent-9)"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray="60"
+                strokeDashoffset="15"
+              />
             </svg>
           </Box>
-          <Box as="span" style={{ marginTop: '16px', fontSize: '14px', color: 'var(--gray-12)', fontWeight: 500 }}>Loading 3D model...</Box>
+          <Box
+            as="span"
+            style={{
+              marginTop: '16px',
+              fontSize: '14px',
+              color: 'var(--gray-12)',
+              fontWeight: 500,
+            }}
+          >
+            Loading 3D model...
+          </Box>
         </Box>
       )}
 
       {error && (
-        <Box position="absolute" top="0" left="0" right="0" bottom="0" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.9)', zIndex: 1000, padding: '20px', textAlign: 'center' }}>
+        <Box
+          position="absolute"
+          top="0"
+          left="0"
+          right="0"
+          bottom="0"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255,255,255,0.9)',
+            zIndex: 1000,
+            padding: '20px',
+            textAlign: 'center',
+          }}
+        >
           <Box style={{ width: '48px', height: '48px', marginBottom: '16px' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="red" strokeWidth="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="red" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
           </Box>
-          <Box as="span" style={{ fontSize: '14px', color: 'var(--gray-12)', fontWeight: 500, marginBottom: '8px' }}>Error Loading Model</Box>
-          <Box as="span" style={{ fontSize: '12px', color: 'var(--gray-11)', maxWidth: '80%' }}>{error}</Box>
+          <Box
+            as="span"
+            style={{
+              fontSize: '14px',
+              color: 'var(--gray-12)',
+              fontWeight: 500,
+              marginBottom: '8px',
+            }}
+          >
+            Error Loading Model
+          </Box>
+          <Box as="span" style={{ fontSize: '12px', color: 'var(--gray-11)', maxWidth: '80%' }}>
+            {error}
+          </Box>
         </Box>
       )}
     </Box>

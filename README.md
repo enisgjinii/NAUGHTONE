@@ -1,6 +1,6 @@
 # MUI component recreation
 
-*Automatically synced with your [v0.app](https://v0.app) deployments*
+_Automatically synced with your [v0.app](https://v0.app) deployments_
 
 [![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com/enisenisnisis-projects/v0-mui-component-recreation)
 [![Built with v0](https://img.shields.io/badge/Built%20with-v0.app-black?style=for-the-badge)](https://v0.app/chat/uqBE4av4R6d)
@@ -32,6 +32,7 @@ Continue building your app on:
 ## Features
 
 ### 3D Design & Modeling
+
 - **Interactive 3D Canvas** - Powered by Babylon.js for high-quality rendering
 - **Model Placement** - Add and arrange 3D furniture models
 - **Drag & Snap** - Furniture-style dragging with automatic edge-to-edge snapping
@@ -39,18 +40,22 @@ Continue building your app on:
 - **Real-time Preview** - See changes instantly in the 3D viewport
 
 ### Export & Share ✨ NEW
+
 Complete export functionality for sharing and downloading your 3D designs:
 
 #### Download Options
+
 - **📄 Generate PDF** - Professional PDF with scene image and model summary
 - **🖼️ High-res Image** - Export 4K PNG images (3840x2160)
 - **📦 GLB 3D Model** - Export complete scene as GLB file (compatible with Blender, Unity, etc.)
 
 #### Share Options
+
 - **📧 Share by Email** - Send designs via email with PDF and image attachments
 - **📱 Generate QR Code** - Create scannable QR codes for easy sharing
 
 ### User Interface
+
 - **Responsive Design** - Works on desktop, tablet, and mobile
 - **Product Catalog** - Browse and select from available models
 - **Settings Panel** - Customize snap behavior, grid, camera, and more
@@ -79,6 +84,7 @@ pnpm build
 4. **Click any export button** to download or share
 
 For detailed instructions, see:
+
 - 📖 [Setup Guide](SETUP_GUIDE.md) - Complete setup instructions
 - 📚 [Export Features](EXPORT_FEATURES.md) - Technical documentation
 - 🎯 [Quick Reference](QUICK_REFERENCE.md) - Quick tips and shortcuts

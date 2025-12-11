@@ -1,4 +1,4 @@
-"use client"
+'use client'
 
 import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box } from '@radix-ui/themes'
@@ -41,9 +41,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
 
       // Generate shareable URL
       const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
-      const url = finalDesignId 
-        ? `${baseUrl}?design=${finalDesignId}`
-        : baseUrl
+      const url = finalDesignId ? `${baseUrl}?design=${finalDesignId}` : baseUrl
 
       setShareUrl(url)
 
@@ -83,7 +81,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
         await navigator.share({
           title: '3D Design',
           text: 'Check out my 3D design!',
-          url: shareUrl
+          url: shareUrl,
         })
       } catch (error) {
         // User cancelled or share failed
@@ -95,9 +93,9 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger>
-        <Button 
-          variant="outline" 
-          style={{ 
+        <Button
+          variant="outline"
+          style={{
             width: '100%',
             height: '48px',
             backgroundColor: 'black',
@@ -108,7 +106,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
             fontSize: '14px',
             fontWeight: '500',
             justifyContent: 'flex-start',
-            paddingLeft: '16px'
+            paddingLeft: '16px',
           }}
         >
           <QrCode size={16} style={{ marginRight: 8 }} />
@@ -137,22 +135,22 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
           ) : qrCode ? (
             <>
               {/* QR Code Display */}
-              <Box 
-                style={{ 
-                  padding: '20px', 
+              <Box
+                style={{
+                  padding: '20px',
                   backgroundColor: 'white',
                   borderRadius: '8px',
-                  border: '1px solid var(--gray-6)'
+                  border: '1px solid var(--gray-6)',
                 }}
               >
-                <img 
-                  src={qrCode} 
-                  alt="QR Code" 
-                  style={{ 
-                    width: '256px', 
+                <img
+                  src={qrCode}
+                  alt="QR Code"
+                  style={{
+                    width: '256px',
                     height: '256px',
-                    display: 'block'
-                  }} 
+                    display: 'block',
+                  }}
                 />
               </Box>
 
@@ -163,8 +161,8 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
                     Share Link:
                   </Text>
                   <Flex gap="2" align="center">
-                    <Box 
-                      style={{ 
+                    <Box
+                      style={{
                         flex: 1,
                         padding: '8px 12px',
                         backgroundColor: 'var(--gray-2)',
@@ -173,15 +171,15 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
                         fontSize: '12px',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       <Text size="1" style={{ color: 'var(--gray-11)' }}>
                         {shareUrl}
                       </Text>
                     </Box>
-                    <Button 
-                      onClick={handleCopyUrl} 
+                    <Button
+                      onClick={handleCopyUrl}
                       variant="soft"
                       size="2"
                       style={{ minWidth: '80px' }}

@@ -1,24 +1,45 @@
-"use client"
+'use client'
 
-import { useState, useRef, useEffect } from "react"
-import { ArcRotateCamera, Scene, AbstractMesh, Vector3, TransformNode, MeshBuilder, Color3, SceneLoader, Engine, HemisphericLight, DirectionalLight, Color4, PointerEventTypes, Plane, Matrix } from "@babylonjs/core"
-import '@babylonjs/loaders'
-import ProductCatalog from "@/components/product-catalog"
-import EmailDialog from "@/components/email-dialog"
-import QRDialog from "@/components/qr-dialog"
-import ToastNotification from "@/components/toast-notification"
+import { useState, useRef, useEffect } from 'react'
 import {
-  Box,
-  Text,
-  IconButton,
-  Button,
-  Flex,
-  Tabs,
-  Switch
-} from '@radix-ui/themes'
+  ArcRotateCamera,
+  Scene,
+  AbstractMesh,
+  Vector3,
+  TransformNode,
+  MeshBuilder,
+  Color3,
+  SceneLoader,
+  Engine,
+  HemisphericLight,
+  DirectionalLight,
+  Color4,
+  PointerEventTypes,
+  Plane,
+  Matrix,
+} from '@babylonjs/core'
+import '@babylonjs/loaders'
+import ProductCatalog from '@/components/product-catalog'
+import EmailDialog from '@/components/email-dialog'
+import QRDialog from '@/components/qr-dialog'
+import ToastNotification from '@/components/toast-notification'
+import DocsModal from '@/components/docs-modal'
+import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
-import { RotateCcw, Camera, Download, Settings, RotateCw, Copy, Trash2, Palette, Maximize, MousePointer2 } from 'lucide-react'
+import {
+  RotateCcw,
+  Camera,
+  Download,
+  Settings,
+  RotateCw,
+  Copy,
+  Trash2,
+  Palette,
+  Maximize,
+  MousePointer2,
+  Info,
+} from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 
@@ -34,7 +55,10 @@ interface PlacedModel {
 }
 
 // Store model templates
-const modelTemplates: Map<number, { meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> = new Map()
+const modelTemplates: Map<
+  number,
+  { meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 } }
+> = new Map()
 
 export default function Page() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -64,15 +88,33 @@ export default function Page() {
   const [placementMode, setPlacementMode] = useState<'right' | 'left' | 'alternate'>('right')
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
   const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
+  const [showDocs, setShowDocs] = useState(false)
 
   // Available fabric textures
   const fabricTextures = [
-    'IF000_TILE.jpg', 'IF011_TILE.jpg', 'IF019_TILE.jpg', 'IF020_TILE.jpg',
-    'IF027_TILE.jpg', 'IF033_TILE.jpg', 'IF058_TILE.jpg', 'IF059_TILE.jpg',
-    'IF084_TILE.jpg', 'IF101_TILE.jpg', 'IF111_TILE.jpg', 'IF112_TILE.jpg',
-    'IF116_TILE.jpg', 'IF141_TILE.jpg', 'IF142_TILE.jpg', 'IF147_TILE.jpg',
-    'IF149_TILE.jpg', 'IF231_TILE.jpg', 'IF241_TILE.jpg', 'IF250_TILE.jpg',
-    'IF252_TILE.jpg', 'IF272_TILE.jpg', 'IF276_TILE.jpg'
+    'IF000_TILE.jpg',
+    'IF011_TILE.jpg',
+    'IF019_TILE.jpg',
+    'IF020_TILE.jpg',
+    'IF027_TILE.jpg',
+    'IF033_TILE.jpg',
+    'IF058_TILE.jpg',
+    'IF059_TILE.jpg',
+    'IF084_TILE.jpg',
+    'IF101_TILE.jpg',
+    'IF111_TILE.jpg',
+    'IF112_TILE.jpg',
+    'IF116_TILE.jpg',
+    'IF141_TILE.jpg',
+    'IF142_TILE.jpg',
+    'IF147_TILE.jpg',
+    'IF149_TILE.jpg',
+    'IF231_TILE.jpg',
+    'IF241_TILE.jpg',
+    'IF250_TILE.jpg',
+    'IF252_TILE.jpg',
+    'IF272_TILE.jpg',
+    'IF276_TILE.jpg',
   ]
 
   // Settings state
@@ -102,7 +144,7 @@ export default function Page() {
     const canvas = canvasRef.current
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
-      stencil: true
+      stencil: true,
     })
     engineRef.current = engine
 
@@ -163,7 +205,7 @@ export default function Page() {
     ground.material = groundMat
 
     // Pointer events
-    scene.onPointerObservable.add((pointerInfo) => {
+    scene.onPointerObservable.add(pointerInfo => {
       switch (pointerInfo.type) {
         case PointerEventTypes.POINTERDOWN:
           handlePointerDown(pointerInfo, scene, camera, canvas)
@@ -226,9 +268,13 @@ export default function Page() {
     return () => window.removeEventListener('keydown', handleKeyPress)
   }, [])
 
-
   // Handle pointer down - allow dragging even when snap is ON
-  const handlePointerDown = (pointerInfo: any, scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+  const handlePointerDown = (
+    pointerInfo: any,
+    scene: Scene,
+    camera: ArcRotateCamera,
+    canvas: HTMLCanvasElement
+  ) => {
     // Prevent editing if lock for edit is enabled
     if (settingsRef.current.lockForEdit) return
 
@@ -284,7 +330,7 @@ export default function Page() {
       offset: foundRoot.position.subtract(pickPoint),
       planeY,
       startPosition: foundRoot.position.clone(),
-      originalColor: originalColors
+      originalColor: originalColors,
     }
     dragTargetRef.current = foundRoot.position.clone()
     isDraggingRef.current = true
@@ -293,16 +339,24 @@ export default function Page() {
   }
 
   // Helper to check if models collide (overlap in 3D space)
-  const checkCollision = (posA: Vector3, boundsA: { min: Vector3; max: Vector3 }, posB: Vector3, boundsB: { min: Vector3; max: Vector3 }): boolean => {
+  const checkCollision = (
+    posA: Vector3,
+    boundsA: { min: Vector3; max: Vector3 },
+    posB: Vector3,
+    boundsB: { min: Vector3; max: Vector3 }
+  ): boolean => {
     const minA = boundsA.min.add(posA)
     const maxA = boundsA.max.add(posA)
     const minB = boundsB.min.add(posB)
     const maxB = boundsB.max.add(posB)
 
     return (
-      minA.x < maxB.x && maxA.x > minB.x &&
-      minA.y < maxB.y && maxA.y > minB.y &&
-      minA.z < maxB.z && maxA.z > minB.z
+      minA.x < maxB.x &&
+      maxA.x > minB.x &&
+      minA.y < maxB.y &&
+      maxA.y > minB.y &&
+      minA.z < maxB.z &&
+      maxA.z > minB.z
     )
   }
 
@@ -316,11 +370,14 @@ export default function Page() {
   // Get connection points in world space (Oriented Bounding Box)
   function getSnapPoints(root: TransformNode, scene: Scene): SnapPoint[] | null {
     // 1. Calculate Local Bounds (relative to root)
-    // We assume the root scale is 1,1,1 for simplicity in this logic, 
+    // We assume the root scale is 1,1,1 for simplicity in this logic,
     // or we apply scale to the dimensions.
 
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0) return null
 
@@ -329,7 +386,7 @@ export default function Page() {
     let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
 
     // Calculate bounds in LOCAL space of the root
-    // We do this by taking each mesh's local coords (if they are direct children) 
+    // We do this by taking each mesh's local coords (if they are direct children)
     // or by taking World coords and transforming by the inverse of the Root World Matrix.
     // The inverse method is robust for any hierarchy.
 
@@ -358,7 +415,7 @@ export default function Page() {
 
     // 2. Define Connector Points in LOCAL Space
     const center = min.add(max).scale(0.5)
-    // Adjust center Y to be the floor if needed, or mid-height. 
+    // Adjust center Y to be the floor if needed, or mid-height.
     // Usually dragging is on XZ plane, so we care about the XZ center.
 
     // Points: Right (+X), Left (-X), Front (+Z), Back (-Z)
@@ -369,7 +426,7 @@ export default function Page() {
       { pos: new Vector3(max.x, center.y, center.z), type: 'right', normal: new Vector3(1, 0, 0) },
       { pos: new Vector3(min.x, center.y, center.z), type: 'left', normal: new Vector3(-1, 0, 0) },
       { pos: new Vector3(center.x, center.y, max.z), type: 'front', normal: new Vector3(0, 0, 1) },
-      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) }
+      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) },
     ]
 
     // 3. Transform Points to WORLD Space
@@ -377,7 +434,7 @@ export default function Page() {
     return localPoints.map(p => ({
       position: Vector3.TransformCoordinates(p.pos, rootWorldMatrix),
       type: p.type as any,
-      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize()
+      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize(),
     }))
   }
 
@@ -399,7 +456,8 @@ export default function Page() {
         const canvas = scene.getEngine().getRenderingCanvas()
         if (canvas) {
           // Don't show grab cursor if lock is enabled
-          canvas.style.cursor = (isPlacedModel && !settingsRef.current.lockForEdit) ? 'grab' : 'default'
+          canvas.style.cursor =
+            isPlacedModel && !settingsRef.current.lockForEdit ? 'grab' : 'default'
         }
       }
     }
@@ -542,7 +600,10 @@ export default function Page() {
 
     // Get current world bounds of the model
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
 
@@ -571,7 +632,7 @@ export default function Page() {
       [new Vector3(min.x, min.y, min.z), new Vector3(min.x, max.y, min.z)],
       [new Vector3(max.x, min.y, min.z), new Vector3(max.x, max.y, min.z)],
       [new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, max.z)],
-      [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)]
+      [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)],
     ]
 
     const newBbox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
@@ -691,7 +752,10 @@ export default function Page() {
   // Helper function to ensure a model sits on the ground (y=0)
   const ensureModelOnGround = (root: TransformNode, scene: Scene) => {
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0) return
 
@@ -720,7 +784,10 @@ export default function Page() {
     if (!placedModel) return
 
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !(m.name?.includes('_bbox'))
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
 
@@ -932,7 +999,11 @@ export default function Page() {
       // Background sized to match the smaller label plane
       const bgWidth = opts?.flat ? 0.9 : 0.8
       const bgHeight = opts?.flat ? 0.28 : 0.25
-      const bgPlane = MeshBuilder.CreatePlane(`label_bg_${uid}`, { width: bgWidth, height: bgHeight }, scene)
+      const bgPlane = MeshBuilder.CreatePlane(
+        `label_bg_${uid}`,
+        { width: bgWidth, height: bgHeight },
+        scene
+      )
       // Position background slightly behind the label relative to camera to avoid z-fighting.
       const camForBg = scene.activeCamera
       if (opts?.flat) {
@@ -1008,112 +1079,141 @@ export default function Page() {
     // --- WIDTH (Along X axis, static position at front) ---
     // Line along X axis, always at the front (min Z) regardless of camera rotation
     const widthY = min.y
-    const widthZ = min.z - offset  // Always at front (minimum Z)
+    const widthZ = min.z - offset // Always at front (minimum Z)
 
-    const widthLine = MeshBuilder.CreateLines('totalDim_width', {
-      points: [
-        new Vector3(min.x, widthY, widthZ),
-        new Vector3(max.x, widthY, widthZ)
-      ]
-    }, scene)
+    const widthLine = MeshBuilder.CreateLines(
+      'totalDim_width',
+      {
+        points: [new Vector3(min.x, widthY, widthZ), new Vector3(max.x, widthY, widthZ)],
+      },
+      scene
+    )
     widthLine.color = lineColor
     widthLine.parent = totalRoot
 
     // Ticks for Width (Vertical)
-    const widthTick1 = MeshBuilder.CreateLines('totalDim_width_tick1', {
-      points: [
-        new Vector3(min.x, widthY - tickSize, widthZ),
-        new Vector3(min.x, widthY + tickSize, widthZ)
-      ]
-    }, scene)
+    const widthTick1 = MeshBuilder.CreateLines(
+      'totalDim_width_tick1',
+      {
+        points: [
+          new Vector3(min.x, widthY - tickSize, widthZ),
+          new Vector3(min.x, widthY + tickSize, widthZ),
+        ],
+      },
+      scene
+    )
     widthTick1.color = lineColor
     widthTick1.parent = totalRoot
 
-    const widthTick2 = MeshBuilder.CreateLines('totalDim_width_tick2', {
-      points: [
-        new Vector3(max.x, widthY - tickSize, widthZ),
-        new Vector3(max.x, widthY + tickSize, widthZ)
-      ]
-    }, scene)
+    const widthTick2 = MeshBuilder.CreateLines(
+      'totalDim_width_tick2',
+      {
+        points: [
+          new Vector3(max.x, widthY - tickSize, widthZ),
+          new Vector3(max.x, widthY + tickSize, widthZ),
+        ],
+      },
+      scene
+    )
     widthTick2.color = lineColor
     widthTick2.parent = totalRoot
 
     // Width Label - flat on the ground at the front
-    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), { flat: true })
-
+    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), {
+      flat: true,
+    })
 
     // --- HEIGHT (Along Y axis, static position at left-front corner) ---
     // Line along Y axis, always at the left-front corner regardless of camera rotation
-    const heightX = min.x - offset  // Always at left side (minimum X)
-    const heightZ = min.z - offset  // Always at front (minimum Z)
+    const heightX = min.x - offset // Always at left side (minimum X)
+    const heightZ = min.z - offset // Always at front (minimum Z)
 
-    const heightLine = MeshBuilder.CreateLines('totalDim_height', {
-      points: [
-        new Vector3(heightX, min.y, heightZ),
-        new Vector3(heightX, max.y, heightZ)
-      ]
-    }, scene)
+    const heightLine = MeshBuilder.CreateLines(
+      'totalDim_height',
+      {
+        points: [new Vector3(heightX, min.y, heightZ), new Vector3(heightX, max.y, heightZ)],
+      },
+      scene
+    )
     heightLine.color = lineColor
     heightLine.parent = totalRoot
 
     // Ticks for Height (Horizontal along X)
-    const heightTick1 = MeshBuilder.CreateLines('totalDim_height_tick1', {
-      points: [
-        new Vector3(heightX - tickSize, min.y, heightZ),
-        new Vector3(heightX + tickSize, min.y, heightZ)
-      ]
-    }, scene)
+    const heightTick1 = MeshBuilder.CreateLines(
+      'totalDim_height_tick1',
+      {
+        points: [
+          new Vector3(heightX - tickSize, min.y, heightZ),
+          new Vector3(heightX + tickSize, min.y, heightZ),
+        ],
+      },
+      scene
+    )
     heightTick1.color = lineColor
     heightTick1.parent = totalRoot
 
-    const heightTick2 = MeshBuilder.CreateLines('totalDim_height_tick2', {
-      points: [
-        new Vector3(heightX - tickSize, max.y, heightZ),
-        new Vector3(heightX + tickSize, max.y, heightZ)
-      ]
-    }, scene)
+    const heightTick2 = MeshBuilder.CreateLines(
+      'totalDim_height_tick2',
+      {
+        points: [
+          new Vector3(heightX - tickSize, max.y, heightZ),
+          new Vector3(heightX + tickSize, max.y, heightZ),
+        ],
+      },
+      scene
+    )
     heightTick2.color = lineColor
     heightTick2.parent = totalRoot
 
     // Height Label - upright billboard
     createLabel(formatMeasurement(height), new Vector3(heightX - 0.5, (min.y + max.y) / 2, heightZ))
 
-
     // --- DEPTH (Along Z axis, static position at right side) ---
     // Line along Z axis, always at the right (max X) regardless of camera rotation
-    const depthX = max.x + offset  // Always at right side (maximum X)
+    const depthX = max.x + offset // Always at right side (maximum X)
     const depthY = min.y
 
-    const depthLine = MeshBuilder.CreateLines('totalDim_depth', {
-      points: [
-        new Vector3(depthX, depthY, min.z),
-        new Vector3(depthX, depthY, max.z)
-      ]
-    }, scene)
+    const depthLine = MeshBuilder.CreateLines(
+      'totalDim_depth',
+      {
+        points: [new Vector3(depthX, depthY, min.z), new Vector3(depthX, depthY, max.z)],
+      },
+      scene
+    )
     depthLine.color = lineColor
     depthLine.parent = totalRoot
 
     // Ticks for Depth (Horizontal along X)
-    const depthTick1 = MeshBuilder.CreateLines('totalDim_depth_tick1', {
-      points: [
-        new Vector3(depthX - tickSize, depthY, min.z),
-        new Vector3(depthX + tickSize, depthY, min.z)
-      ]
-    }, scene)
+    const depthTick1 = MeshBuilder.CreateLines(
+      'totalDim_depth_tick1',
+      {
+        points: [
+          new Vector3(depthX - tickSize, depthY, min.z),
+          new Vector3(depthX + tickSize, depthY, min.z),
+        ],
+      },
+      scene
+    )
     depthTick1.color = lineColor
     depthTick1.parent = totalRoot
 
-    const depthTick2 = MeshBuilder.CreateLines('totalDim_depth_tick2', {
-      points: [
-        new Vector3(depthX - tickSize, depthY, max.z),
-        new Vector3(depthX + tickSize, depthY, max.z)
-      ]
-    }, scene)
+    const depthTick2 = MeshBuilder.CreateLines(
+      'totalDim_depth_tick2',
+      {
+        points: [
+          new Vector3(depthX - tickSize, depthY, max.z),
+          new Vector3(depthX + tickSize, depthY, max.z),
+        ],
+      },
+      scene
+    )
     depthTick2.color = lineColor
     depthTick2.parent = totalRoot
 
     // Depth Label - flat on the ground at the right side
-    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), { flat: true })
+    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), {
+      flat: true,
+    })
   }
 
   // Shadow control effect
@@ -1149,10 +1249,10 @@ export default function Page() {
     updateTotalDimensions()
   }, [settings.showMeasurements, settings.useImperialUnits])
 
-
-
   // Load model template
-  const loadModelTemplate = async (modelId: number): Promise<{ meshes: AbstractMesh[], bounds: { min: Vector3, max: Vector3 } }> => {
+  const loadModelTemplate = async (
+    modelId: number
+  ): Promise<{ meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 } }> => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
 
@@ -1172,7 +1272,7 @@ export default function Page() {
     console.log(`Loaded model ${modelId}:`, {
       totalMeshes: result.meshes.length,
       filteredMeshes: meshes.length,
-      meshNames: meshes.map(m => m.name)
+      meshNames: meshes.map(m => m.name),
     })
 
     if (meshes.length === 0) {
@@ -1208,9 +1308,7 @@ export default function Page() {
     const scene = sceneRef.current
     if (!scene) return null
 
-    const meshes = scene.meshes.filter(
-      m => m.isVisible && (m as any).metadata?.isPlaced
-    )
+    const meshes = scene.meshes.filter(m => m.isVisible && (m as any).metadata?.isPlaced)
     if (meshes.length === 0) return null
 
     let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -1296,7 +1394,7 @@ export default function Page() {
     )
     targetAnimation.setKeys([
       { frame: 0, value: camera.target.clone() },
-      { frame: 60, value: center }
+      { frame: 60, value: center },
     ])
 
     // Animate alpha (horizontal rotation)
@@ -1309,7 +1407,7 @@ export default function Page() {
     )
     alphaAnimation.setKeys([
       { frame: 0, value: camera.alpha },
-      { frame: 60, value: targetAlpha }
+      { frame: 60, value: targetAlpha },
     ])
 
     // Animate beta (vertical rotation)
@@ -1322,7 +1420,7 @@ export default function Page() {
     )
     betaAnimation.setKeys([
       { frame: 0, value: camera.beta },
-      { frame: 60, value: targetBeta }
+      { frame: 60, value: targetBeta },
     ])
 
     // Animate radius (zoom)
@@ -1335,7 +1433,7 @@ export default function Page() {
     )
     radiusAnimation.setKeys([
       { frame: 0, value: camera.radius },
-      { frame: 60, value: targetRadius }
+      { frame: 60, value: targetRadius },
     ])
 
     // Apply easing for smooth animation
@@ -1348,7 +1446,13 @@ export default function Page() {
     radiusAnimation.setEasingFunction(easingFunction)
 
     // Run animations
-    scene.beginDirectAnimation(camera, [targetAnimation, alphaAnimation, betaAnimation, radiusAnimation], 0, 60, false)
+    scene.beginDirectAnimation(
+      camera,
+      [targetAnimation, alphaAnimation, betaAnimation, radiusAnimation],
+      0,
+      60,
+      false
+    )
 
     setShowCameraMenu(false)
   }
@@ -1356,7 +1460,7 @@ export default function Page() {
   // Toggle fullscreen
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch((err) => {
+      document.documentElement.requestFullscreen().catch(err => {
         console.error('Error attempting to enable fullscreen:', err)
       })
     } else {
@@ -1422,7 +1526,7 @@ export default function Page() {
         [new Vector3(-halfW, -halfH, -halfD), new Vector3(-halfW, halfH, -halfD)],
         [new Vector3(halfW, -halfH, -halfD), new Vector3(halfW, halfH, -halfD)],
         [new Vector3(halfW, -halfH, halfD), new Vector3(halfW, halfH, halfD)],
-        [new Vector3(-halfW, -halfH, halfD), new Vector3(-halfW, halfH, halfD)]
+        [new Vector3(-halfW, -halfH, halfD), new Vector3(-halfW, halfH, halfD)],
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
@@ -1533,7 +1637,7 @@ export default function Page() {
       console.log(`Model ${modelId} initial positioning:`, {
         instMin: instMin.y,
         instMax: instMax.y,
-        rootPosY: instanceRoot.position.y
+        rootPosY: instanceRoot.position.y,
       })
 
       // Recompute bounds after centering
@@ -1579,7 +1683,6 @@ export default function Page() {
         const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
         const instZCenter = (instMin.z + instMax.z) / 2
         instanceRoot.position.z += sceneZCenter - instZCenter
-
       } else {
         // First model - place at origin
         instanceRoot.position.x = 0
@@ -1605,7 +1708,9 @@ export default function Page() {
 
       // CRITICAL: Ensure model sits exactly on ground (y=0)
       // This is the final adjustment after all positioning
-      console.log(`Final ground check for model ${modelId}. Current min Y: ${newMin.y}, max Y: ${newMax.y}`)
+      console.log(
+        `Final ground check for model ${modelId}. Current min Y: ${newMin.y}, max Y: ${newMax.y}`
+      )
 
       // Always adjust to ensure bottom is at y=0, regardless of floating point errors
       const yAdjustment = -newMin.y
@@ -1646,10 +1751,14 @@ export default function Page() {
         [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
         [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
         [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
-        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)]
+        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
       ]
 
-      const bboxMesh = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
+      const bboxMesh = MeshBuilder.CreateLineSystem(
+        `${instanceId}_bbox`,
+        { lines: bboxLines },
+        scene
+      )
         ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide bounding box
@@ -1673,7 +1782,7 @@ export default function Page() {
         modelId,
         rootNode: instanceRoot,
         meshes: clonedMeshes,
-        boundingBox: { min: newMin, max: newMax }
+        boundingBox: { min: newMin, max: newMax },
       }
 
       placedModelsRef.current = [...placedModelsRef.current, placedModel]
@@ -1714,7 +1823,7 @@ export default function Page() {
     placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== instanceId)
     setPlacedCounts(prev => ({
       ...prev,
-      [model.modelId]: Math.max(0, (prev[model.modelId] || 0) - 1)
+      [model.modelId]: Math.max(0, (prev[model.modelId] || 0) - 1),
     }))
 
     // Clear selection if this was selected
@@ -1805,10 +1914,16 @@ export default function Page() {
     const { Texture, StandardMaterial } = await import('@babylonjs/core')
 
     // Create fabric texture
-    const fabricTexture = new Texture(`/textures/${texturePath}`, scene, false, true, Texture.TRILINEAR_SAMPLINGMODE)
+    const fabricTexture = new Texture(
+      `/textures/${texturePath}`,
+      scene,
+      false,
+      true,
+      Texture.TRILINEAR_SAMPLINGMODE
+    )
 
     // Wait for texture to load
-    await new Promise<void>((resolve) => {
+    await new Promise<void>(resolve => {
       if (fabricTexture.isReady()) {
         resolve()
       } else {
@@ -1868,7 +1983,7 @@ export default function Page() {
       // Dynamic Scaling:
       // We want the texture to tile based on the physical size of the object
       // uScale = ObjectWidth / TextureSize
-      // However, usually UVs are normalized 0..1. 
+      // However, usually UVs are normalized 0..1.
       // If UVs are already world-space (common in architectural models), scale should be 1/TextureSize.
       // If UVs are 0..1 per face, we need to multiply by dimensions.
 
@@ -1877,7 +1992,7 @@ export default function Page() {
       const scale = Math.max(1, maxDim / TEXTURE_PHYSICAL_SIZE)
 
       // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
-      // If the model interprets units as millimeters, 50cm = 500 units. 
+      // If the model interprets units as millimeters, 50cm = 500 units.
       // If meters, 50cm = 0.5 units.
       // Let's assume standard GLTF meters first, but if dimensions are huge, treat as mm.
 
@@ -1889,7 +2004,7 @@ export default function Page() {
         // If object is 30 units wide (inches), 30 / 15 ≈ 2 (using a heuristic divisor)
 
         // Let's use a divisor that works for mm (500) and inches (approx 15-20)
-        // If 500: 
+        // If 500:
         //   2000mm -> 4 tiles (Good)
         //   30inches -> 0.06 tiles -> Clamped to 2 (Good)
         //   100cm -> 0.2 tiles -> Clamped to 2 (Good)
@@ -1918,10 +2033,10 @@ export default function Page() {
       material.diffuseColor = new Color3(1, 1, 1)
 
       // Fabric material properties - matte finish
-      material.specularColor = new Color3(0.05, 0.05, 0.05)  // Very low specular
-      material.specularPower = 4  // Soft, diffuse highlights
-      material.ambientColor = new Color3(0.5, 0.5, 0.5)  // Brighten up ambient
-      material.emissiveColor = new Color3(0, 0, 0)  // No glow
+      material.specularColor = new Color3(0.05, 0.05, 0.05) // Very low specular
+      material.specularPower = 4 // Soft, diffuse highlights
+      material.ambientColor = new Color3(0.5, 0.5, 0.5) // Brighten up ambient
+      material.emissiveColor = new Color3(0, 0, 0) // No glow
 
       // Lighting settings
       material.backFaceCulling = true
@@ -1930,18 +2045,25 @@ export default function Page() {
       // Apply to mesh
       mesh.material = material
 
-      console.log(`Applied fabric texture "${texturePath}" to mesh ${index}, scale: ${finalScale.toFixed(2)} (dim: ${maxDim.toFixed(2)})`)
+      console.log(
+        `Applied fabric texture "${texturePath}" to mesh ${index}, scale: ${finalScale.toFixed(2)} (dim: ${maxDim.toFixed(2)})`
+      )
     })
 
     // Store the material name for this instance
     const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
     setModelMaterials(prev => ({
       ...prev,
-      [selectedInstanceId]: fabricName
+      [selectedInstanceId]: fabricName,
     }))
 
     setShowMaterialPicker(false)
-    setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} texture`, type: 'success' })
+    setToast({
+      open: true,
+      title: 'Fabric Applied',
+      description: `Applied ${fabricName} texture`,
+      type: 'success',
+    })
   }
 
   // Clear all
@@ -1995,9 +2117,14 @@ export default function Page() {
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
   const [showControls, setShowControls] = useState(false)
-  const [toast, setToast] = useState<{ open: boolean; title: string; description?: string; type?: 'success' | 'error' | 'info' }>({
+  const [toast, setToast] = useState<{
+    open: boolean
+    title: string
+    description?: string
+    type?: 'success' | 'error' | 'info'
+  }>({
     open: false,
-    title: ''
+    title: '',
   })
 
   // Export handlers
@@ -2013,10 +2140,20 @@ export default function Page() {
 
       const pdfBlob = await generatePDF(scene, modelsSummary)
       downloadBlob(pdfBlob, `design-${Date.now()}.pdf`)
-      setToast({ open: true, title: 'PDF Generated!', description: 'Your design has been downloaded.', type: 'success' })
+      setToast({
+        open: true,
+        title: 'PDF Generated!',
+        description: 'Your design has been downloaded.',
+        type: 'success',
+      })
     } catch (error) {
       console.error('Error generating PDF:', error)
-      setToast({ open: true, title: 'Export Failed', description: 'Failed to generate PDF. Please try again.', type: 'error' })
+      setToast({
+        open: true,
+        title: 'Export Failed',
+        description: 'Failed to generate PDF. Please try again.',
+        type: 'error',
+      })
     } finally {
       setIsExporting(false)
     }
@@ -2030,10 +2167,20 @@ export default function Page() {
     try {
       const imageBlob = await generateHighResImage(scene, 3840, 2160)
       downloadBlob(imageBlob, `design-${Date.now()}.png`)
-      setToast({ open: true, title: 'Image Exported!', description: 'High-resolution image downloaded.', type: 'success' })
+      setToast({
+        open: true,
+        title: 'Image Exported!',
+        description: 'High-resolution image downloaded.',
+        type: 'success',
+      })
     } catch (error) {
       console.error('Error exporting image:', error)
-      setToast({ open: true, title: 'Export Failed', description: 'Failed to export image. Please try again.', type: 'error' })
+      setToast({
+        open: true,
+        title: 'Export Failed',
+        description: 'Failed to export image. Please try again.',
+        type: 'error',
+      })
     } finally {
       setIsExporting(false)
     }
@@ -2044,7 +2191,12 @@ export default function Page() {
     if (!scene) return
 
     if (placedModelsRef.current.length === 0) {
-      setToast({ open: true, title: 'No Models', description: 'Please add some models before exporting.', type: 'info' })
+      setToast({
+        open: true,
+        title: 'No Models',
+        description: 'Please add some models before exporting.',
+        type: 'info',
+      })
       return
     }
 
@@ -2052,10 +2204,20 @@ export default function Page() {
     try {
       const glbBlob = await exportGLB(scene)
       downloadBlob(glbBlob, `design-${Date.now()}.glb`)
-      setToast({ open: true, title: '3D Model Exported!', description: 'GLB file downloaded successfully.', type: 'success' })
+      setToast({
+        open: true,
+        title: '3D Model Exported!',
+        description: 'GLB file downloaded successfully.',
+        type: 'success',
+      })
     } catch (error) {
       console.error('Error exporting GLB:', error)
-      setToast({ open: true, title: 'Export Failed', description: 'Failed to export 3D model. Please try again.', type: 'error' })
+      setToast({
+        open: true,
+        title: 'Export Failed',
+        description: 'Failed to export 3D model. Please try again.',
+        type: 'error',
+      })
     } finally {
       setIsExporting(false)
     }
@@ -2104,10 +2266,20 @@ export default function Page() {
         throw new Error(error.details || 'Failed to send email')
       }
 
-      setToast({ open: true, title: 'Email Sent!', description: 'Your design has been shared successfully.', type: 'success' })
+      setToast({
+        open: true,
+        title: 'Email Sent!',
+        description: 'Your design has been shared successfully.',
+        type: 'success',
+      })
     } catch (error) {
       console.error('Error sending email:', error)
-      setToast({ open: true, title: 'Send Failed', description: error instanceof Error ? error.message : 'Failed to send email', type: 'error' })
+      setToast({
+        open: true,
+        title: 'Send Failed',
+        description: error instanceof Error ? error.message : 'Failed to send email',
+        type: 'error',
+      })
       throw error
     }
   }
@@ -2131,18 +2303,18 @@ export default function Page() {
         position: {
           x: model.rootNode.position.x,
           y: model.rootNode.position.y,
-          z: model.rootNode.position.z
+          z: model.rootNode.position.z,
         },
         rotation: {
           x: model.rootNode.rotation.x,
           y: model.rootNode.rotation.y,
-          z: model.rootNode.rotation.z
+          z: model.rootNode.rotation.z,
         },
         scale: {
           x: model.rootNode.scaling.x,
           y: model.rootNode.scaling.y,
-          z: model.rootNode.scaling.z
-        }
+          z: model.rootNode.scaling.z,
+        },
       }))
 
       // Get fabric state (if you have it - for now using defaults)
@@ -2150,7 +2322,7 @@ export default function Page() {
         models,
         fabricId: null, // Add fabric state when available
         fabricScale: 1,
-        fabricRotation: 0
+        fabricRotation: 0,
       }
 
       // Save design and get ID
@@ -2179,7 +2351,7 @@ export default function Page() {
             open: true,
             title: 'Design Not Found',
             description: 'The shared design could not be loaded.',
-            type: 'error'
+            type: 'error',
           })
           return
         }
@@ -2226,7 +2398,7 @@ export default function Page() {
           open: true,
           title: 'Design Loaded',
           description: 'Shared design loaded successfully!',
-          type: 'success'
+          type: 'success',
         })
       } catch (error) {
         console.error('Error loading shared design:', error)
@@ -2234,7 +2406,7 @@ export default function Page() {
           open: true,
           title: 'Load Failed',
           description: 'Failed to load the shared design.',
-          type: 'error'
+          type: 'error',
         })
       }
     }
@@ -2244,9 +2416,9 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    (window as any).__page = {
+    ; (window as any).__page = {
       addModel: (id: number) => addModel(id),
-      clearAll
+      clearAll,
     }
   }, []) // Depend on nothing to avoid re-binding loop, or [addModel] if it's stable
 
@@ -2254,11 +2426,14 @@ export default function Page() {
     <>
       <ToastNotification
         open={toast.open}
-        onOpenChange={(open) => setToast({ ...toast, open })}
+        onOpenChange={open => setToast({ ...toast, open })}
         title={toast.title}
         description={toast.description}
         type={toast.type}
       />
+
+      <DocsModal open={showDocs} onOpenChange={setShowDocs} />
+
       <Box className="app-container">
         {/* Logo in top-left corner */}
         <Box
@@ -2269,7 +2444,7 @@ export default function Page() {
             left: '20px',
             zIndex: 30,
             pointerEvents: 'none',
-            userSelect: 'none'
+            userSelect: 'none',
           }}
         >
           <img
@@ -2278,111 +2453,125 @@ export default function Page() {
             style={{
               height: '48px',
               width: 'auto',
-              display: 'block'
+              display: 'block',
             }}
           />
         </Box>
 
-
         {/* Selection Toolbar */}
-        {selectedInstanceId && (() => {
-          const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
-          if (!selectedModel) return null
+        {selectedInstanceId &&
+          (() => {
+            const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+            if (!selectedModel) return null
 
-          return (
-            <Box
-              className="selection-toolbar"
-            >
-              <IconButton
-                onClick={() => rotateModel(selectedInstanceId, -90)}
-                style={{
-                  backgroundColor: 'black',
-                  color: 'white',
-                  border: '1px solid white',
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0
-                }}
-                title="Rotate Left"
-              >
-                <RotateCcw size={16} />
-              </IconButton>
-              <IconButton
-                onClick={() => rotateModel(selectedInstanceId, 90)}
-                style={{
-                  backgroundColor: 'black',
-                  color: 'white',
-                  border: '1px solid white',
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0
-                }}
-                title="Rotate Right"
-              >
-                <RotateCw size={16} />
-              </IconButton>
-              <Box className="divider" style={{ width: '1px', height: '32px', background: 'var(--gray-6)', flexShrink: 0 }} />
-              <IconButton
-                onClick={() => duplicateModel(selectedInstanceId)}
-                style={{
-                  backgroundColor: 'black',
-                  color: 'white',
-                  border: '1px solid white',
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0
-                }}
-                title="Duplicate"
-              >
-                <Copy size={16} />
-              </IconButton>
-              <IconButton
-                onClick={() => removeModelByInstanceId(selectedInstanceId)}
-                style={{
-                  backgroundColor: '#d32f2f',
-                  color: 'white',
-                  border: '1px solid #d32f2f',
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0
-                }}
-                title="Delete"
-              >
-                <Trash2 size={16} />
-              </IconButton>
-              <Box className="divider" style={{ width: '1px', height: '32px', background: 'var(--gray-6)', flexShrink: 0 }} />
-              <IconButton
-                onClick={() => setShowMaterialPicker(true)}
-                style={{
-                  backgroundColor: 'black',
-                  color: 'white',
-                  border: '1px solid white',
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0
-                }}
-                title="Materials"
-              >
-                <Palette size={16} />
-              </IconButton>
-            </Box>
-          )
-        })()}
+            return (
+              <Box className="selection-toolbar">
+                <IconButton
+                  onClick={() => rotateModel(selectedInstanceId, -90)}
+                  style={{
+                    backgroundColor: 'black',
+                    color: 'white',
+                    border: '1px solid white',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Rotate Left"
+                >
+                  <RotateCcw size={16} />
+                </IconButton>
+                <IconButton
+                  onClick={() => rotateModel(selectedInstanceId, 90)}
+                  style={{
+                    backgroundColor: 'black',
+                    color: 'white',
+                    border: '1px solid white',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Rotate Right"
+                >
+                  <RotateCw size={16} />
+                </IconButton>
+                <Box
+                  className="divider"
+                  style={{
+                    width: '1px',
+                    height: '32px',
+                    background: 'var(--gray-6)',
+                    flexShrink: 0,
+                  }}
+                />
+                <IconButton
+                  onClick={() => duplicateModel(selectedInstanceId)}
+                  style={{
+                    backgroundColor: 'black',
+                    color: 'white',
+                    border: '1px solid white',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Duplicate"
+                >
+                  <Copy size={16} />
+                </IconButton>
+                <IconButton
+                  onClick={() => removeModelByInstanceId(selectedInstanceId)}
+                  style={{
+                    backgroundColor: '#d32f2f',
+                    color: 'white',
+                    border: '1px solid #d32f2f',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Delete"
+                >
+                  <Trash2 size={16} />
+                </IconButton>
+                <Box
+                  className="divider"
+                  style={{
+                    width: '1px',
+                    height: '32px',
+                    background: 'var(--gray-6)',
+                    flexShrink: 0,
+                  }}
+                />
+                <IconButton
+                  onClick={() => setShowMaterialPicker(true)}
+                  style={{
+                    backgroundColor: 'black',
+                    color: 'white',
+                    border: '1px solid white',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Materials"
+                >
+                  <Palette size={16} />
+                </IconButton>
+              </Box>
+            )
+          })()}
 
         {/* Controls Modal */}
         {showControls && (
@@ -2398,7 +2587,7 @@ export default function Page() {
               display: 'flex',
               alignItems: 'flex-end',
               justifyContent: 'center',
-              padding: '0'
+              padding: '0',
             }}
             onClick={() => setShowControls(false)}
           >
@@ -2411,12 +2600,14 @@ export default function Page() {
                 padding: '24px',
                 color: 'white',
                 maxHeight: '70vh',
-                overflowY: 'auto'
+                overflowY: 'auto',
               }}
-              onClick={(e) => e.stopPropagation()}
+              onClick={e => e.stopPropagation()}
             >
               <Flex justify="between" align="center" mb="4">
-                <Text size="6" weight="bold" style={{ color: 'white' }}>CONTROLS</Text>
+                <Text size="6" weight="bold" style={{ color: 'white' }}>
+                  CONTROLS
+                </Text>
                 <Button
                   variant="ghost"
                   onClick={() => setShowControls(false)}
@@ -2425,7 +2616,7 @@ export default function Page() {
                     lineHeight: 1,
                     padding: '8px',
                     color: 'white',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
                   }}
                 >
                   ✕
@@ -2437,7 +2628,11 @@ export default function Page() {
                 <Flex gap="3" align="start">
                   <Box style={{ fontSize: '32px', minWidth: '40px' }}>👆</Box>
                   <Box>
-                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                    <Text
+                      size="3"
+                      weight="medium"
+                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                    >
                       Click an item to select it
                     </Text>
                   </Box>
@@ -2447,7 +2642,11 @@ export default function Page() {
                 <Flex gap="3" align="start">
                   <Box style={{ fontSize: '32px', minWidth: '40px' }}>✋</Box>
                   <Box>
-                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                    <Text
+                      size="3"
+                      weight="medium"
+                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                    >
                       Click and hold on an item, then drag to move it
                     </Text>
                   </Box>
@@ -2457,7 +2656,11 @@ export default function Page() {
                 <Flex gap="3" align="start">
                   <Box style={{ fontSize: '32px', minWidth: '40px' }}>🔄</Box>
                   <Box>
-                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                    <Text
+                      size="3"
+                      weight="medium"
+                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                    >
                       Click and hold outside of items, then drag to rotate the camera
                     </Text>
                   </Box>
@@ -2467,7 +2670,11 @@ export default function Page() {
                 <Flex gap="3" align="start">
                   <Box style={{ fontSize: '32px', minWidth: '40px' }}>🤏</Box>
                   <Box>
-                    <Text size="3" weight="medium" style={{ color: 'white', display: 'block', marginBottom: '4px' }}>
+                    <Text
+                      size="3"
+                      weight="medium"
+                      style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                    >
                       Use two-finger pinch to zoom
                     </Text>
                   </Box>
@@ -2479,16 +2686,12 @@ export default function Page() {
 
         {/* Material Picker Dialog */}
         {showMaterialPicker && (
-          <Box
-            className="material-picker-overlay"
-            onClick={() => setShowMaterialPicker(false)}
-          >
-            <Box
-              className="material-picker-content"
-              onClick={(e) => e.stopPropagation()}
-            >
+          <Box className="material-picker-overlay" onClick={() => setShowMaterialPicker(false)}>
+            <Box className="material-picker-content" onClick={e => e.stopPropagation()}>
               <Flex justify="between" align="center" mb="4">
-                <Text size="5" weight="bold">Select Material</Text>
+                <Text size="5" weight="bold">
+                  Select Material
+                </Text>
                 <Button
                   variant="ghost"
                   onClick={() => setShowMaterialPicker(false)}
@@ -2498,7 +2701,7 @@ export default function Page() {
                 </Button>
               </Flex>
               <Box className="material-grid">
-                {fabricTextures.map((texture) => (
+                {fabricTextures.map(texture => (
                   <Box
                     key={texture}
                     onClick={() => applyMaterial(texture)}
@@ -2509,13 +2712,13 @@ export default function Page() {
                       overflow: 'hidden',
                       transition: 'all 0.2s',
                       display: 'flex',
-                      flexDirection: 'column'
+                      flexDirection: 'column',
                     }}
-                    onMouseEnter={(e) => {
+                    onMouseEnter={e => {
                       e.currentTarget.style.borderColor = '#4c8bf5'
                       e.currentTarget.style.transform = 'scale(1.05)'
                     }}
-                    onMouseLeave={(e) => {
+                    onMouseLeave={e => {
                       e.currentTarget.style.borderColor = 'var(--gray-6)'
                       e.currentTarget.style.transform = 'scale(1)'
                     }}
@@ -2527,7 +2730,7 @@ export default function Page() {
                         style={{
                           width: '100%',
                           height: '100%',
-                          objectFit: 'cover'
+                          objectFit: 'cover',
                         }}
                       />
                     </Box>
@@ -2537,7 +2740,7 @@ export default function Page() {
                       style={{
                         padding: '4px',
                         background: 'var(--gray-2)',
-                        fontSize: '10px'
+                        fontSize: '10px',
                       }}
                     >
                       {texture.replace('_TILE.jpg', '')}
@@ -2555,9 +2758,9 @@ export default function Page() {
           <IconButton
             className="action-btn"
             style={{
-              backgroundColor: "black",
-              color: "white",
-              border: "1px solid white",
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
             }}
             variant="solid"
             title="Undo"
@@ -2571,9 +2774,9 @@ export default function Page() {
               onClick={() => setShowCameraMenu(!showCameraMenu)}
               className="action-btn"
               style={{
-                backgroundColor: "black",
-                color: "white",
-                border: "1px solid white",
+                backgroundColor: 'black',
+                color: 'white',
+                border: '1px solid white',
               }}
               variant="solid"
               title="Camera Views"
@@ -2591,7 +2794,7 @@ export default function Page() {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    zIndex: 19
+                    zIndex: 19,
                   }}
                   onClick={() => setShowCameraMenu(false)}
                 />
@@ -2605,7 +2808,7 @@ export default function Page() {
                     border: '1px solid #e5e5e5',
                     boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
                     minWidth: '160px',
-                    overflow: 'hidden'
+                    overflow: 'hidden',
                   }}
                 >
                   {[
@@ -2615,10 +2818,13 @@ export default function Page() {
                     { label: 'Right View', value: 'right' as const },
                     { label: 'Center View', value: 'center' as const },
                     { label: 'divider', value: null },
-                    { label: 'Download Image', value: 'download' as const }
-                  ].map((option, idx) => (
+                    { label: 'Download Image', value: 'download' as const },
+                  ].map((option, idx) =>
                     option.label === 'divider' ? (
-                      <Box key={idx} style={{ height: '1px', background: '#e5e5e5', margin: '4px 0' }} />
+                      <Box
+                        key={idx}
+                        style={{ height: '1px', background: '#e5e5e5', margin: '4px 0' }}
+                      />
                     ) : (
                       <Box
                         key={idx}
@@ -2634,19 +2840,19 @@ export default function Page() {
                           cursor: 'pointer',
                           transition: 'background 0.2s',
                           fontSize: '14px',
-                          color: '#333'
+                          color: '#333',
                         }}
-                        onMouseEnter={(e) => {
+                        onMouseEnter={e => {
                           e.currentTarget.style.background = '#f5f5f5'
                         }}
-                        onMouseLeave={(e) => {
+                        onMouseLeave={e => {
                           e.currentTarget.style.background = 'transparent'
                         }}
                       >
                         {option.label}
                       </Box>
                     )
-                  ))}
+                  )}
                 </Box>
               </>
             )}
@@ -2657,9 +2863,9 @@ export default function Page() {
             onClick={toggleFullscreen}
             className="action-btn"
             style={{
-              backgroundColor: "black",
-              color: "white",
-              border: "1px solid white",
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
             }}
             variant="solid"
             title="Fullscreen"
@@ -2667,19 +2873,36 @@ export default function Page() {
             <Maximize size={16} />
           </IconButton>
 
-          {/* Controls Button */}
           <IconButton
             onClick={() => setShowControls(true)}
             className="action-btn"
             style={{
-              backgroundColor: "black",
-              color: "white",
-              border: "1px solid white",
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
             }}
             variant="solid"
             title="Controls"
           >
             <MousePointer2 size={16} />
+          </IconButton>
+
+          {/* Info Button */}
+          <IconButton
+            onClick={() => {
+              console.log('Info button clicked')
+              setShowDocs(true)
+            }}
+            className="action-btn"
+            style={{
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
+            }}
+            variant="solid"
+            title="Documentation"
+          >
+            <Info size={16} />
           </IconButton>
         </Box>
 
@@ -2693,9 +2916,9 @@ export default function Page() {
                 height: '100%',
                 display: 'block',
                 outline: 'none',
-                touchAction: 'none'
+                touchAction: 'none',
               }}
-              onContextMenu={(e) => e.preventDefault()}
+              onContextMenu={e => e.preventDefault()}
             />
 
             {isLoading && (
@@ -2707,9 +2930,7 @@ export default function Page() {
             {/* Drag hint - show when snap is disabled */}
             {!settings.snapItems && placedModelsRef.current.length > 0 && (
               <Box className="drag-hint">
-                <Text size="1">
-                  💡 Drag models to reposition
-                </Text>
+                <Text size="1">💡 Drag models to reposition</Text>
               </Box>
             )}
           </Box>
@@ -2724,16 +2945,26 @@ export default function Page() {
           {/* Mobile drag handle */}
           <Box
             className="right-panel-handle"
-            onClick={(e) => {
+            onClick={e => {
               e.stopPropagation()
               setPanelExpanded(!panelExpanded)
             }}
           />
-          <Tabs.Root value={activeTab.toString()} onValueChange={(value) => setActiveTab(parseInt(value))} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <Tabs.Root
+            value={activeTab.toString()}
+            onValueChange={value => setActiveTab(parseInt(value))}
+            style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
+          >
             <Tabs.List style={{ width: '100%', display: 'flex' }}>
-              <Tabs.Trigger value="0" className="tab-trigger">DESIGN</Tabs.Trigger>
-              <Tabs.Trigger value="1" className="tab-trigger">SUMMARY</Tabs.Trigger>
-              <Tabs.Trigger value="2" className="tab-trigger">NEXT</Tabs.Trigger>
+              <Tabs.Trigger value="0" className="tab-trigger">
+                DESIGN
+              </Tabs.Trigger>
+              <Tabs.Trigger value="1" className="tab-trigger">
+                SUMMARY
+              </Tabs.Trigger>
+              <Tabs.Trigger value="2" className="tab-trigger">
+                NEXT
+              </Tabs.Trigger>
               <Tabs.Trigger value="3" className="tab-trigger" style={{ justifyContent: 'center' }}>
                 <Settings size={16} />
               </Tabs.Trigger>
@@ -2751,7 +2982,15 @@ export default function Page() {
               </Tabs.Content>
 
               <Tabs.Content value="1">
-                <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto' }}>
+                <Box
+                  p="5"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    height: '100%',
+                    overflowY: 'auto',
+                  }}
+                >
                   {/* Total Size of Design */}
                   <Box mb="5">
                     <Text size="5" weight="bold" mb="3" as="div" style={{ color: '#1a1a1a' }}>
@@ -2759,7 +2998,12 @@ export default function Page() {
                     </Text>
                     <Flex gap="4" style={{ marginBottom: '8px' }}>
                       <Box style={{ flex: 1 }}>
-                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                        <Text
+                          size="2"
+                          weight="medium"
+                          as="div"
+                          style={{ color: '#666', marginBottom: '4px' }}
+                        >
                           Width
                         </Text>
                         <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
@@ -2772,7 +3016,12 @@ export default function Page() {
                         </Text>
                       </Box>
                       <Box style={{ flex: 1 }}>
-                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                        <Text
+                          size="2"
+                          weight="medium"
+                          as="div"
+                          style={{ color: '#666', marginBottom: '4px' }}
+                        >
                           Height
                         </Text>
                         <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
@@ -2785,7 +3034,12 @@ export default function Page() {
                         </Text>
                       </Box>
                       <Box style={{ flex: 1 }}>
-                        <Text size="2" weight="medium" as="div" style={{ color: '#666', marginBottom: '4px' }}>
+                        <Text
+                          size="2"
+                          weight="medium"
+                          as="div"
+                          style={{ color: '#666', marginBottom: '4px' }}
+                        >
                           Depth
                         </Text>
                         <Text size="3" weight="bold" as="div" style={{ color: '#1a1a1a' }}>
@@ -2814,13 +3068,16 @@ export default function Page() {
                         <Text size="2" style={{ color: '#999' }}>
                           No items in configuration.
                         </Text>
-                        <Text size="2" style={{ color: '#999', display: 'block', marginTop: '8px' }}>
+                        <Text
+                          size="2"
+                          style={{ color: '#999', display: 'block', marginTop: '8px' }}
+                        >
                           Click here to add your first item!
                         </Text>
                       </Box>
                     ) : (
                       <Flex direction="column" gap="3">
-                        {placedModelsRef.current.map((model) => {
+                        {placedModelsRef.current.map(model => {
                           // Get material for this specific instance
                           const materialName = modelMaterials[model.id] || 'Default Material'
                           const modelName = `Model ${model.modelId}`
@@ -2837,7 +3094,7 @@ export default function Page() {
                                 padding: '16px',
                                 border: '1px solid #e5e5e5',
                                 borderRadius: '8px',
-                                backgroundColor: 'white'
+                                backgroundColor: 'white',
                               }}
                             >
                               <Flex justify="between" align="start" mb="2">
@@ -2846,22 +3103,36 @@ export default function Page() {
                                 </Text>
                               </Flex>
 
-                              <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '8px' }}>
+                              <Text
+                                size="2"
+                                style={{ color: '#666', display: 'block', marginBottom: '8px' }}
+                              >
                                 RYMS / NORHE200
                               </Text>
 
-                              <Text size="2" style={{ color: '#666', display: 'block', marginBottom: '12px' }}>
+                              <Text
+                                size="2"
+                                style={{ color: '#666', display: 'block', marginBottom: '12px' }}
+                              >
                                 w{width.toFixed(0)} d{depth.toFixed(0)} h{height.toFixed(0)} (mm)
                               </Text>
 
                               <Flex direction="column" gap="1">
                                 <Flex justify="between">
-                                  <Text size="2" weight="medium" style={{ color: '#666' }}>Seat:</Text>
-                                  <Text size="2" style={{ color: '#1a1a1a' }}>{materialName}</Text>
+                                  <Text size="2" weight="medium" style={{ color: '#666' }}>
+                                    Seat:
+                                  </Text>
+                                  <Text size="2" style={{ color: '#1a1a1a' }}>
+                                    {materialName}
+                                  </Text>
                                 </Flex>
                                 <Flex justify="between">
-                                  <Text size="2" weight="medium" style={{ color: '#666' }}>Plinth:</Text>
-                                  <Text size="2" style={{ color: '#1a1a1a' }}>Black Steel</Text>
+                                  <Text size="2" weight="medium" style={{ color: '#666' }}>
+                                    Plinth:
+                                  </Text>
+                                  <Text size="2" style={{ color: '#1a1a1a' }}>
+                                    Black Steel
+                                  </Text>
                                 </Flex>
                               </Flex>
                             </Box>
@@ -2886,7 +3157,7 @@ export default function Page() {
                           borderRadius: '8px',
                           cursor: 'pointer',
                           fontSize: '14px',
-                          fontWeight: '500'
+                          fontWeight: '500',
                         }}
                       >
                         <RotateCcw size={16} style={{ marginRight: 8 }} />
@@ -2903,7 +3174,7 @@ export default function Page() {
                           borderRadius: '8px',
                           cursor: 'pointer',
                           fontSize: '14px',
-                          fontWeight: '500'
+                          fontWeight: '500',
                         }}
                       >
                         <Download size={16} style={{ marginRight: 8 }} />
@@ -2916,7 +3187,9 @@ export default function Page() {
 
               <Tabs.Content value="2">
                 <Box p="5" style={{ height: '100%' }}>
-                  <Text size="5" weight="bold" mb="2" as="div">Download</Text>
+                  <Text size="5" weight="bold" mb="2" as="div">
+                    Download
+                  </Text>
                   <Text size="2" mb="5" as="div" style={{ color: 'var(--gray-11)' }}>
                     Export your design in various formats
                   </Text>
@@ -2935,7 +3208,7 @@ export default function Page() {
                         fontSize: '14px',
                         fontWeight: '500',
                         justifyContent: 'flex-start',
-                        paddingLeft: '16px'
+                        paddingLeft: '16px',
                       }}
                       onClick={handleGeneratePDF}
                       disabled={isExporting || placedModelsRef.current.length === 0}
@@ -2956,7 +3229,7 @@ export default function Page() {
                         fontSize: '14px',
                         fontWeight: '500',
                         justifyContent: 'flex-start',
-                        paddingLeft: '16px'
+                        paddingLeft: '16px',
                       }}
                       onClick={handleExportImage}
                       disabled={isExporting || placedModelsRef.current.length === 0}
@@ -2977,7 +3250,7 @@ export default function Page() {
                         fontSize: '14px',
                         fontWeight: '500',
                         justifyContent: 'flex-start',
-                        paddingLeft: '16px'
+                        paddingLeft: '16px',
                       }}
                       onClick={handleExportGLB}
                       disabled={isExporting || placedModelsRef.current.length === 0}
@@ -2987,7 +3260,9 @@ export default function Page() {
                     </Button>
                   </Flex>
 
-                  <Text size="5" weight="bold" mt="6" mb="2" as="div">Share</Text>
+                  <Text size="5" weight="bold" mt="6" mb="2" as="div">
+                    Share
+                  </Text>
                   <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
                     Share your design with others
                   </Text>
@@ -3000,45 +3275,55 @@ export default function Page() {
 
               <Tabs.Content value="3">
                 <Box p="5" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                  <Text size="5" weight="bold" mb="4" as="div">Settings</Text>
+                  <Text size="5" weight="bold" mb="4" as="div">
+                    Settings
+                  </Text>
 
                   <Flex direction="column" gap="4">
                     {/* Snap Items */}
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Copy size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Snap items</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Snap items
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Easily align items to each other
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             S
                           </Box>
                           <Switch
                             checked={settings.snapItems}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, snapItems: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, snapItems: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>
@@ -3048,38 +3333,46 @@ export default function Page() {
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Camera size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Camera auto-framing</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Camera auto-framing
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Automatically center in viewport
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             C
                           </Box>
                           <Switch
                             checked={settings.cameraAutoFraming}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, cameraAutoFraming: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>
@@ -3089,38 +3382,46 @@ export default function Page() {
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Ruler size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Show measurements</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Show measurements
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Display measurement of your combined configuration
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             M
                           </Box>
                           <Switch
                             checked={settings.showMeasurements}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showMeasurements: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, showMeasurements: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>
@@ -3130,38 +3431,46 @@ export default function Page() {
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Grid3x3 size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Show grid</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Show grid
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Display grid on floor
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             G
                           </Box>
                           <Switch
                             checked={settings.showGrid}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, showGrid: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, showGrid: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>
@@ -3171,38 +3480,46 @@ export default function Page() {
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Ruler size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Use imperial units</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Use imperial units
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Show measurements in feet and inches
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             U
                           </Box>
                           <Switch
                             checked={settings.useImperialUnits}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, useImperialUnits: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, useImperialUnits: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>
@@ -3212,38 +3529,46 @@ export default function Page() {
                     <Box>
                       <Flex align="center" justify="between" mb="2">
                         <Flex align="center" gap="3">
-                          <Box style={{
-                            width: '32px',
-                            height: '32px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--gray-3)',
-                            borderRadius: '6px'
-                          }}>
+                          <Box
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--gray-3)',
+                              borderRadius: '6px',
+                            }}
+                          >
                             <Lock size={16} />
                           </Box>
                           <Box>
-                            <Text size="3" weight="medium" as="div">Lock for edit – 'view only' mode</Text>
+                            <Text size="3" weight="medium" as="div">
+                              Lock for edit – 'view only' mode
+                            </Text>
                             <Text size="1" style={{ color: 'var(--gray-11)' }}>
                               Prevent items from being unintentionally moved around
                             </Text>
                           </Box>
                         </Flex>
                         <Flex align="center" gap="2">
-                          <Box style={{
-                            backgroundColor: 'var(--gray-12)',
-                            color: 'white',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '500'
-                          }}>
+                          <Box
+                            style={{
+                              backgroundColor: 'var(--gray-12)',
+                              color: 'white',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: '500',
+                            }}
+                          >
                             X
                           </Box>
                           <Switch
                             checked={settings.lockForEdit}
-                            onCheckedChange={(checked) => setSettings(prev => ({ ...prev, lockForEdit: checked }))}
+                            onCheckedChange={checked =>
+                              setSettings(prev => ({ ...prev, lockForEdit: checked }))
+                            }
                           />
                         </Flex>
                       </Flex>

@@ -17,7 +17,7 @@ export async function generateHighResImage(
         scene.getEngine(),
         scene.activeCamera!,
         { width, height },
-        (data) => {
+        data => {
           // Convert base64 to blob
           fetch(data)
             .then(res => res.blob())
@@ -42,7 +42,7 @@ export async function generatePDF(
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: 'a4'
+    format: 'a4',
   })
 
   // Add title
@@ -56,7 +56,7 @@ export async function generatePDF(
   // Capture scene screenshot
   const imageBlob = await generateHighResImage(scene, 1920, 1080)
   const imageUrl = URL.createObjectURL(imageBlob)
-  
+
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
@@ -69,10 +69,10 @@ export async function generatePDF(
       let yPos = 40 + imgHeight + 15
       pdf.setFontSize(14)
       pdf.text('Model Summary', 20, yPos)
-      
+
       yPos += 10
       pdf.setFontSize(10)
-      
+
       if (placedModels.length === 0) {
         pdf.text('No models placed', 20, yPos)
       } else {
@@ -115,20 +115,24 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
       }
 
       GLTF2Export.GLBAsync(scene, 'design', {
-        shouldExportNode: (node) => {
+        shouldExportNode: node => {
           // Only export visible meshes and their parents
-          return node.isEnabled() && 
-                 !node.name.includes('_bbox') && 
-                 !node.name.includes('ground') &&
-                 !node.name.includes('camera') &&
-                 !node.name.includes('light')
-        }
-      }).then((glb) => {
-        const blob = new Blob([glb.glTFFiles['design.glb']], { 
-          type: 'model/gltf-binary' 
+          return (
+            node.isEnabled() &&
+            !node.name.includes('_bbox') &&
+            !node.name.includes('ground') &&
+            !node.name.includes('camera') &&
+            !node.name.includes('light')
+          )
+        },
+      })
+        .then(glb => {
+          const blob = new Blob([glb.glTFFiles['design.glb']], {
+            type: 'model/gltf-binary',
+          })
+          resolve(blob)
         })
-        resolve(blob)
-      }).catch(reject)
+        .catch(reject)
     } catch (error) {
       reject(error)
     }
@@ -145,8 +149,8 @@ export async function generateQRCode(url: string): Promise<string> {
       margin: 2,
       color: {
         dark: '#000000',
-        light: '#FFFFFF'
-      }
+        light: '#FFFFFF',
+      },
     })
     return qrDataUrl
   } catch (error) {
