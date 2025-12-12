@@ -2133,7 +2133,8 @@ export default function Page() {
       // Fabric material properties - matte finish
       material.specularColor = new Color3(0.05, 0.05, 0.05) // Very low specular
       material.specularPower = 4 // Soft, diffuse highlights
-      material.ambientColor = new Color3(0.5, 0.5, 0.5) // Brighten up ambient
+      // Do NOT set ambientColor - it washes out the texture and removes shadows
+      // material.ambientColor = new Color3(0.5, 0.5, 0.5)
       material.emissiveColor = new Color3(0, 0, 0) // No glow
 
       // Lighting settings
