@@ -103,7 +103,7 @@ export default function BabylonViewer({
 
       // Disable Babylon's default loading screen if available
       try {
-        ;(SceneLoader as any).ShowLoadingScreen = false
+        ; (SceneLoader as any).ShowLoadingScreen = false
       } catch (_e) {
         /* ignore */
       }
@@ -280,18 +280,76 @@ export default function BabylonViewer({
             if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
               const pbrMat = mesh.material as PBRMaterial
               try {
-                // Create fabric texture from the image
+                // 1. Check if mesh has UV coordinates
+                const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+                console.log(`Mesh ${mesh.name} has UVs: ${hasUVs}`)
+
+                // 2. Generate UVs if missing (simple box projection)
+                if (!hasUVs && mesh.geometry) {
+                  try {
+                    const positions = mesh.getVerticesData('position')
+                    if (positions) {
+                      const uvs: number[] = []
+                      for (let i = 0; i < positions.length; i += 3) {
+                        const x = positions[i]
+                        const z = positions[i + 2]
+                        // Simple box projection using X and Z
+                        uvs.push(x, z)
+                      }
+                      mesh.setVerticesData('uv', uvs)
+                      console.log(`Generated UVs for mesh ${mesh.name}`)
+                    }
+                  } catch (e) {
+                    console.log(`Could not generate UVs for mesh ${mesh.name}`)
+                  }
+                }
+
+                // 3. Calculate mesh dimensions for dynamic scaling
+                mesh.computeWorldMatrix(true)
+                const boundingBox = mesh.getBoundingInfo().boundingBox
+                const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+                const maxDim = Math.max(size.x, size.y, size.z)
+
+                // 4. Calculate dynamic texture scale based on mesh size
+                let finalScale = 2.0 // fallback
+
+                if (maxDim > 4) {
+                  // Likely Millimeters, Centimeters, or Inches
+                  finalScale = maxDim / 500
+                } else {
+                  // Likely Meters
+                  finalScale = maxDim / 0.5
+                }
+
+                // Ensure minimum tiling to avoid giant blurry texture
+                finalScale = Math.max(finalScale, 2.0)
+
+                console.log(
+                  `Applying fabric to ${mesh.name}: maxDim=${maxDim.toFixed(2)}, scale=${finalScale.toFixed(2)}`
+                )
+
+                // 5. Create and configure fabric texture
                 const fabricImg = new Texture(fabricTexture, scene)
-                fabricImg.uScale = 2.0 // tile the fabric for detail
-                fabricImg.vScale = 2.0
+                fabricImg.uScale = finalScale
+                fabricImg.vScale = finalScale
+                fabricImg.wrapU = Texture.WRAP_ADDRESSMODE
+                fabricImg.wrapV = Texture.WRAP_ADDRESSMODE
 
                 // Apply to albedo (color) channel
                 pbrMat.albedoTexture = fabricImg
 
-                // Fabric-like properties
+                // Use as bump map for surface depth
+                pbrMat.bumpTexture = fabricImg.clone()
+                pbrMat.bumpTexture.level = 0.5 // Subtle depth
+
+                // Fabric-like PBR properties
                 pbrMat.metallic = 0.0
-                pbrMat.roughness = 0.8 // Fabric is rough/matte
-                pbrMat.ambientColor = new Color3(1, 1, 1)
+                pbrMat.roughness = 0.8 // Matte fabric
+
+                // Enable Sheen for realistic fabric appearance (simulates micro-fibers)
+                pbrMat.sheen.isEnabled = true
+                pbrMat.sheen.intensity = 0.5 // Softer sheen
+                pbrMat.sheen.color = new Color3(1, 1, 1)
               } catch (e) {
                 console.warn('Failed to apply fabric texture to mesh:', mesh.name, e)
               }
@@ -598,9 +656,9 @@ export default function BabylonViewer({
         '📏 Scene bounds before placement:',
         sceneBounds
           ? {
-              min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
-              max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
-            }
+            min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
+            max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
+          }
           : 'empty scene'
       )
 
@@ -699,7 +757,7 @@ export default function BabylonViewer({
             const meta = { ...(orig as any).metadata }
             if (meta.original) delete meta.original
             meta.modelGroup = groupId
-            ;(clone as any).metadata = meta
+              ; (clone as any).metadata = meta
 
             // Get original's world position and apply offset for snapped placement
             const origWorldPos = orig.getAbsolutePosition()
@@ -757,7 +815,7 @@ export default function BabylonViewer({
             [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
-          ;(bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
+            ; (bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
           bboxMesh.isPickable = false
           bboxMesh.parent = newRoot
         }
@@ -914,7 +972,7 @@ export default function BabylonViewer({
             [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
-          ;(bboxMesh as any).color = Color3.Green()
+            ; (bboxMesh as any).color = Color3.Green()
           bboxMesh.isPickable = false
           bboxMesh.parent = r
         } catch (err) {
@@ -1224,7 +1282,7 @@ export default function BabylonViewer({
         }
         try {
           const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
+            ; (grid as any).color = new Color3(0.78, 0.78, 0.78)
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)
