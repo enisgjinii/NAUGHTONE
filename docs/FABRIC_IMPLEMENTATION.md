@@ -230,7 +230,6 @@ export default function MyComponent() {
 
 ```tsx
 import BabylonViewer from '@/components/babylon-viewer'
-
 ;<BabylonViewer modelPath="/Models [ UK ]/Model_1.glb" fabricTexture="/textures/IF059_TILE.jpg" />
 ```
 

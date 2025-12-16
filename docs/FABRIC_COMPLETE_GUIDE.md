@@ -99,7 +99,6 @@ Pass the fabric texture directly to BabylonViewer:
 
 ```tsx
 import BabylonViewer from '@/components/babylon-viewer'
-
 ;<BabylonViewer
   modelPath="/Models [ UK ]/Model_1.glb"
   fabricTexture="/textures/IF020_TILE.jpg"

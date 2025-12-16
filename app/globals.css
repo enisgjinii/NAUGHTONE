@@ -162,7 +162,9 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 28px 28px 0 0;
   /* Slightly rounder */
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  box-shadow:
+    0 -10px 40px rgba(0, 0, 0, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.5) inset;
   z-index: 15;
   overflow: hidden;
   display: flex;
@@ -170,7 +172,9 @@ body {
   /* Show handle (approx 28px total) + Tabs (46px) + Padding/Gap (~16px) = ~90px */
   transform: translateY(calc(100% - 90px));
   /* Smoother, premium feel (approximates iOS sheet physics) */
-  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.5s ease;
+  transition:
+    transform 0.5s cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 0.5s ease;
   order: 3;
   will-change: transform;
 }
@@ -178,7 +182,9 @@ body {
 .right-panel.expanded {
   transform: translateY(0);
   /* Deeper shadow when expanded */
-  box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  box-shadow:
+    0 -20px 50px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(255, 255, 255, 0.5) inset;
 }
 
 .right-panel-handle {
@@ -321,7 +327,9 @@ body {
 /* Product cards enhanced styling */
 .product-card {
   border-radius: 12px !important;
-  transition: transform 0.2s var(--smooth-timing), box-shadow 0.2s var(--smooth-timing) !important;
+  transition:
+    transform 0.2s var(--smooth-timing),
+    box-shadow 0.2s var(--smooth-timing) !important;
   overflow: hidden;
 }
 
@@ -404,7 +412,6 @@ body {
 
 /* Touch-friendly buttons */
 @media (hover: none) and (pointer: coarse) {
-
   button,
   .action-btn {
     min-height: 44px;
@@ -507,7 +514,7 @@ body {
 }
 
 /* Ensure tab content fills and scrolls properly */
-.right-panel-tabs>div[data-state='active'] {
+.right-panel-tabs > div[data-state='active'] {
   flex: 1;
   min-height: 0;
   display: flex !important;
@@ -527,7 +534,7 @@ body {
 }
 
 /* Ensure active right-panel pane scrolls properly */
-.right-panel-tabs>div[data-state='active'] {
+.right-panel-tabs > div[data-state='active'] {
   overflow-y: auto;
 }
 
@@ -554,7 +561,9 @@ button:active,
 .action-btn:active {
   transform: scale(0.92);
   opacity: 0.85;
-  transition: transform 0.1s ease, opacity 0.1s ease;
+  transition:
+    transform 0.1s ease,
+    opacity 0.1s ease;
 }
 
 /* Prevent pull-to-refresh on mobile */
@@ -813,7 +822,6 @@ canvas {
 
 /* Additional mobile optimizations */
 @media (max-width: 767px) {
-
   /* Prevent text selection during interactions */
   .canvas-container,
   .left-sidebar,
@@ -843,7 +851,7 @@ canvas {
   }
 
   /* Better spacing for settings items */
-  .right-panel .rt-Flex[gap='4']>* {
+  .right-panel .rt-Flex[gap='4'] > * {
     padding: 12px 0;
   }
 }
@@ -884,7 +892,6 @@ canvas {
 
 /* Prevent zoom on input focus (iOS) */
 @media (max-width: 767px) {
-
   input,
   select,
   textarea {
@@ -905,7 +912,6 @@ canvas {
 
 /* Reduce motion for accessibility */
 @media (prefers-reduced-motion: reduce) {
-
   .right-panel,
   .left-sidebar,
   .selection-toolbar,
@@ -952,7 +958,7 @@ canvas {
     min-width: 140px;
   }
 
-  .camera-dropdown>div {
+  .camera-dropdown > div {
     padding: 10px 12px !important;
     font-size: 13px !important;
   }

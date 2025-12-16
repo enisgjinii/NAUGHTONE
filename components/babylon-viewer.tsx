@@ -103,7 +103,7 @@ export default function BabylonViewer({
 
       // Disable Babylon's default loading screen if available
       try {
-        ; (SceneLoader as any).ShowLoadingScreen = false
+        ;(SceneLoader as any).ShowLoadingScreen = false
       } catch (_e) {
         /* ignore */
       }
@@ -656,9 +656,9 @@ export default function BabylonViewer({
         '📏 Scene bounds before placement:',
         sceneBounds
           ? {
-            min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
-            max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
-          }
+              min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
+              max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
+            }
           : 'empty scene'
       )
 
@@ -757,7 +757,7 @@ export default function BabylonViewer({
             const meta = { ...(orig as any).metadata }
             if (meta.original) delete meta.original
             meta.modelGroup = groupId
-              ; (clone as any).metadata = meta
+            ;(clone as any).metadata = meta
 
             // Get original's world position and apply offset for snapped placement
             const origWorldPos = orig.getAbsolutePosition()
@@ -815,7 +815,7 @@ export default function BabylonViewer({
             [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
-            ; (bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
+          ;(bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
           bboxMesh.isPickable = false
           bboxMesh.parent = newRoot
         }
@@ -972,7 +972,7 @@ export default function BabylonViewer({
             [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
-            ; (bboxMesh as any).color = Color3.Green()
+          ;(bboxMesh as any).color = Color3.Green()
           bboxMesh.isPickable = false
           bboxMesh.parent = r
         } catch (err) {
@@ -1282,7 +1282,7 @@ export default function BabylonViewer({
         }
         try {
           const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-            ; (grid as any).color = new Color3(0.78, 0.78, 0.78)
+          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)

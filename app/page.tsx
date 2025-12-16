@@ -98,8 +98,8 @@ export default function Page() {
     const currentY = e.touches[0].clientY
     const deltaY = currentY - dragStartY.current
 
-    // Calculate new position (negative because up is negative Y in transform usually, 
-    // but here we are using translateY from bottom. 
+    // Calculate new position (negative because up is negative Y in transform usually,
+    // but here we are using translateY from bottom.
     // Actually typically translateY moves element down.
     // Let's look at the CSS: transform: translateY(calc(100% - 90px)) for collapsed.
     // 100% is down. So positive Y moves down.
@@ -125,7 +125,8 @@ export default function Page() {
     isPanelDragging.current = false
 
     // Re-enable transition (match CSS)
-    panelRef.current.style.transition = 'transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.5s ease'
+    panelRef.current.style.transition =
+      'transform 0.5s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.5s ease'
     panelRef.current.style.transform = '' // Clear inline style to let class take over
 
     const currentY = e.changedTouches[0].clientY
@@ -669,7 +670,7 @@ export default function Page() {
       // Restore original colors
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -734,7 +735,7 @@ export default function Page() {
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
-      ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+    ;(newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
 
     newBbox.isPickable = false
     newBbox.isVisible = false // Hide bounding box
@@ -746,7 +747,7 @@ export default function Page() {
       const bbox = scene.getMeshByName(`${model.id}_bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId
-          ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+        ;(bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
         bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
@@ -985,7 +986,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-        ; (gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+      ;(gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -1054,127 +1055,74 @@ export default function Page() {
     const totalRoot = new TransformNode('__totalDimensions', scene)
 
     // Helper to create text label
-    const createLabel = (text: string, position: Vector3, opts?: { flat?: boolean }) => {
+    const createLabel = (
+      text: string,
+      position: Vector3,
+      opts?: { flat?: boolean; rotationY?: number }
+    ) => {
       const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.0, height: 0.3 }, scene)
-      labelPlane.position = position
-
-      // Optionally render flat on the ground (no billboard) or billboard to face camera
-      if (opts?.flat) {
-        // Flat: lie on the ground but rotate around Y each frame to face the camera
-        labelPlane.billboardMode = 0
-        labelPlane.rotation.x = Math.PI / 2
-        // small lift to avoid z-fighting with ground
-        labelPlane.position.y = Math.max(position.y, min.y + 0.01)
-      } else {
-        // Upright billboard that only rotates around Y so text stays readable (no upside-down flipping)
-        labelPlane.billboardMode = 2 // BillboardMode.Y
-      }
+      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.5, height: 0.5 }, scene)
+      labelPlane.position = position.clone()
 
       // Ensure labels render on top of geometry so they don't get occluded
       labelPlane.renderingGroupId = 2
       labelPlane.isPickable = false
       labelPlane.parent = totalRoot
 
-      // Use a smaller dynamic texture (still high enough res for crisp text)
-      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 512, height: 128 }, scene)
+      // Use a larger dynamic texture for crisp text
+      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 512, height: 170 }, scene)
       texture.hasAlpha = true
       const ctx = texture.getContext()
-      ctx.clearRect(0, 0, 512, 128)
+      ctx.clearRect(0, 0, 512, 170)
+
       // Use the project's UI font (Montserrat) and larger size for better readability
-      ctx.font = '600 42px "Montserrat", sans-serif'
-      ctx.fillStyle = '#000000'
+      ctx.font = 'bold 72px "Montserrat", sans-serif'
+      ctx.fillStyle = '#111111'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(text, 256, 64)
+
+      // Add a small whitespace buffer or shadow for readability if needed (optional)
+      // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
+      // ctx.shadowBlur = 4;
+
+      ctx.fillText(text, 256, 85)
       texture.update()
-
-      // Create a small semi-transparent background behind the label so lines don't cut through it.
-      // Use smaller sizes so the bg doesn't block too much of the scene.
-      // Background sized to match the smaller label plane
-      const bgWidth = opts?.flat ? 0.9 : 0.8
-      const bgHeight = opts?.flat ? 0.28 : 0.25
-      const bgPlane = MeshBuilder.CreatePlane(
-        `label_bg_${uid}`,
-        { width: bgWidth, height: bgHeight },
-        scene
-      )
-      // Position background slightly behind the label relative to camera to avoid z-fighting.
-      const camForBg = scene.activeCamera
-      if (opts?.flat) {
-        // Flat background lies on ground and follows label rotation on Y
-        bgPlane.rotation.x = Math.PI / 2
-        bgPlane.position = labelPlane.position.clone()
-        bgPlane.position.y = Math.max(labelPlane.position.y, min.y + 0.005)
-      } else {
-        // For billboarded labels, offset background slightly along camera direction
-        if (camForBg) {
-          const dir = labelPlane.position.subtract(camForBg.position).normalize()
-          bgPlane.position = labelPlane.position.add(dir.scale(-0.02))
-        } else {
-          bgPlane.position = labelPlane.position.add(new Vector3(0, 0, -0.02))
-        }
-      }
-      bgPlane.isPickable = false
-      // Draw background in earlier rendering group so label (group 2) sits above it
-      bgPlane.renderingGroupId = 1
-      bgPlane.parent = totalRoot
-
-      const bgMat = new StandardMaterial(`label_bg_mat_${uid}`, scene)
-      bgMat.diffuseColor = new Color3(1, 1, 1)
-      bgMat.emissiveColor = new Color3(1, 1, 1)
-      bgMat.alpha = 0.95
-      bgMat.disableLighting = true
-      bgMat.backFaceCulling = false
-      bgPlane.material = bgMat
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-        // Use the alpha channel of the diffuse texture for transparency
-        ; (mat as any).useAlphaFromDiffuseTexture = true
-      mat.emissiveColor = new Color3(0.0, 0.0, 0.0)
+      // Use the alpha channel of the diffuse texture for transparency
+      ;(mat as any).useAlphaFromDiffuseTexture = true
+      mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
       mat.disableLighting = true
       mat.backFaceCulling = false
-        // Draw labels on top of the scene by disabling depth write
-        ; (mat as any).disableDepthWrite = true
+      // Draw labels on top of the scene by disabling depth write
+      ;(mat as any).disableDepthWrite = true
       labelPlane.material = mat
 
-      // If flat, keep the label and its background rotated to face the camera around Y
+      // Orientation Logic
       if (opts?.flat) {
-        const rotationOffset = 0
-        const observer = scene.onBeforeRenderObservable.add(() => {
-          // Clean up observer if the plane was disposed
-          if (labelPlane.isDisposed()) {
-            scene.onBeforeRenderObservable.remove(observer)
-            return
-          }
-          const cam = scene.activeCamera
-          if (!cam) return
-          const dx = cam.position.x - labelPlane.position.x
-          const dz = cam.position.z - labelPlane.position.z
-          // Compute angle so the front of the plane faces the camera
-          const angleY = Math.atan2(dx, dz) + rotationOffset
-          labelPlane.rotation.y = angleY
-          // Keep background aligned with the label
-          if (!bgPlane.isDisposed()) bgPlane.rotation.y = angleY
-        })
-        // Initialize orientation immediately
-        const camInit = scene.activeCamera
-        if (camInit) {
-          const dx = camInit.position.x - labelPlane.position.x
-          const dz = camInit.position.z - labelPlane.position.z
-          labelPlane.rotation.y = Math.atan2(dx, dz) + rotationOffset
-          if (!bgPlane.isDisposed()) bgPlane.rotation.y = labelPlane.rotation.y
-        }
+        // Flat on ground (X-Z plane).
+        // rotation.x = Math.PI/2 makes it flat.
+        // rotation.y controls orientation on the ground.
+        labelPlane.rotation.x = Math.PI / 2
+        labelPlane.rotation.y = opts.rotationY ?? 0
+
+        // Small lift to avoid z-fighting
+        labelPlane.position.y = Math.max(position.y, min.y + 0.02)
+      } else {
+        // Upright (Billboard usually, but we want fixed orientation for cleaner look if aligned)
+        // For height, we usually want it facing the camera or fixed side.
+        // Let's use BillboardMode.Y for Height so it's always readable but upright.
+        labelPlane.billboardMode = 2 // BillboardMode.Y
       }
 
       return labelPlane
     }
 
     // --- WIDTH (Along X axis, static position at front) ---
-    // Line along X axis, always at the front (min Z) regardless of camera rotation
+    // Line along X axis, always at the front (max Z) regardless of camera rotation
     const widthY = min.y
-    const widthZ = min.z - offset // Always at front (minimum Z)
+    const widthZ = max.z + offset // Always at front (maximum Z)
 
     const widthLine = MeshBuilder.CreateLines(
       'totalDim_width',
@@ -1213,9 +1161,11 @@ export default function Page() {
     widthTick2.color = lineColor
     widthTick2.parent = totalRoot
 
-    // Width Label - flat on the ground at the front
-    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y + 0.01, widthZ), {
+    // Width Label - Aligned with X axis
+    // Text should run left-to-right along the line.
+    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y, widthZ + 0.2), {
       flat: true,
+      rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
     })
 
     // --- HEIGHT (Along Y axis, static position at left-front corner) ---
@@ -1260,8 +1210,8 @@ export default function Page() {
     heightTick2.color = lineColor
     heightTick2.parent = totalRoot
 
-    // Height Label - upright billboard
-    createLabel(formatMeasurement(height), new Vector3(heightX - 0.5, (min.y + max.y) / 2, heightZ))
+    // Height Label - Upright, next to line
+    createLabel(formatMeasurement(height), new Vector3(heightX - 0.4, (min.y + max.y) / 2, heightZ))
 
     // --- DEPTH (Along Z axis, static position at right side) ---
     // Line along Z axis, always at the right (max X) regardless of camera rotation
@@ -1305,9 +1255,11 @@ export default function Page() {
     depthTick2.color = lineColor
     depthTick2.parent = totalRoot
 
-    // Depth Label - flat on the ground at the right side
-    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.5, depthY, (min.z + max.z) / 2), {
+    // Depth Label - Aligned with Z axis
+    // Text should run along Z axis.
+    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.4, depthY, (min.z + max.z) / 2), {
       flat: true,
+      rotationY: Math.PI / 2, // Rotated to face outwards
     })
   }
 
@@ -1390,7 +1342,7 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-        ; (mesh as any).metadata = { isTemplate: true, modelId }
+      ;(mesh as any).metadata = { isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -1580,7 +1532,7 @@ export default function Page() {
 
       // Create preview bounding box
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-        ; (previewRoot as any).metadata = { isPreview: true, modelId }
+      ;(previewRoot as any).metadata = { isPreview: true, modelId }
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
@@ -1625,7 +1577,7 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
-        ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide preview bounding box
       bboxMesh.parent = previewRoot
@@ -1678,7 +1630,7 @@ export default function Page() {
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
       const instanceRoot = new TransformNode(instanceId, scene)
-        ; (instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
@@ -1694,7 +1646,7 @@ export default function Page() {
             clone.scaling = templateMesh.scaling.clone()
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
-              ; (clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -1857,7 +1809,7 @@ export default function Page() {
         { lines: bboxLines },
         scene
       )
-        ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
+      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide bounding box
 
@@ -2212,8 +2164,6 @@ export default function Page() {
     removeModel(modelId)
   }
 
-
-
   // Export handlers
   const handleGeneratePDF = async () => {
     const scene = sceneRef.current
@@ -2503,7 +2453,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    ; (window as any).__page = {
+    ;(window as any).__page = {
       addModel: (id: number) => addModel(id),
       clearAll,
     }
@@ -2784,7 +2734,6 @@ export default function Page() {
                 </Flex>
               </motion.div>
             </motion.div>
-
           )}
         </AnimatePresence>
 
@@ -3709,7 +3658,7 @@ export default function Page() {
             </Box>
           </Tabs.Root>
         </Box>
-      </Box >
+      </Box>
     </>
   )
 }
