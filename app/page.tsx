@@ -559,12 +559,8 @@ export default function Page() {
     }
 
     if (!draggingRef.current) return
-    // We allow dragging even if snapItems is enabled now
-    // if (settings.snapItems) { ... }
 
-    // Connector Point Snapping Logic removed (hoisted)
-
-    const { root, offset, planeY } = draggingRef.current
+    const { root, offset, planeY, startPosition, originalColor } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
     const distance = ray.intersectsPlane(plane)
@@ -589,7 +585,6 @@ export default function Page() {
     let minSnapDist = 2.5 // Snap threshold distance
 
     // We need current snap points at the proposed position
-    // Since we don't want to move the mesh yet, we can approximate by calculating current points and offsetting them
     const currentRealBounds = getBoundsWorld(root, scene)
 
     if (currentRealBounds) {
@@ -625,24 +620,83 @@ export default function Page() {
     if (bestSnapVec) {
       newPos.x += bestSnapVec.x
       newPos.z += bestSnapVec.z
-      // Don't apply Y snap to keep model on ground
     }
 
     // Ensure Y stays at the original ground level (planeY)
     newPos.y = planeY
 
-    // Update visual position
-    dragTargetRef.current = newPos.clone()
-    const lerpFactor = 0.4
-    root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
-    // Keep Y exactly at planeY during drag
-    root.position.y = planeY
+    // === COLLISION DETECTION ===
+    // Check if the new position would cause a collision with any other model
+    let hasCollision = false
+    const draggedBounds = getBoundsWorld(root, scene)
+
+    if (draggedBounds) {
+      // Calculate what the bounds would be at the new position
+      const deltaMove = newPos.subtract(root.position)
+      const proposedBounds = {
+        min: draggedBounds.min.add(deltaMove),
+        max: draggedBounds.max.add(deltaMove),
+      }
+
+      // Check against all other placed models
+      for (const model of placedModelsRef.current) {
+        if (model.rootNode === root) continue
+
+        const otherBounds = getBoundsWorld(model.rootNode, scene)
+        if (!otherBounds) continue
+
+        // Check for overlap (AABB collision)
+        const overlap =
+          proposedBounds.min.x < otherBounds.max.x &&
+          proposedBounds.max.x > otherBounds.min.x &&
+          proposedBounds.min.y < otherBounds.max.y &&
+          proposedBounds.max.y > otherBounds.min.y &&
+          proposedBounds.min.z < otherBounds.max.z &&
+          proposedBounds.max.z > otherBounds.min.z
+
+        if (overlap) {
+          hasCollision = true
+          break
+        }
+      }
+    }
+
+    // Visual feedback for collision
+    const meshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
+    )
+
+    if (hasCollision) {
+      // Apply red tint to indicate invalid position
+      meshes.forEach(mesh => {
+        if (mesh.material) {
+          ; (mesh.material as any).emissiveColor = new Color3(0.5, 0, 0) // Red tint
+        }
+      })
+      // Don't update position - keep at last valid position
+      // But still update target for visual lerp
+      dragTargetRef.current = root.position.clone()
+    } else {
+      // Restore original colors (no collision)
+      originalColor.forEach((color, mesh) => {
+        if (mesh.material) {
+          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+        }
+      })
+
+      // Update visual position
+      dragTargetRef.current = newPos.clone()
+      const lerpFactor = 0.4
+      root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
+      // Keep Y exactly at planeY during drag
+      root.position.y = planeY
+    }
 
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
-
-    // Show snap guides - DISABLED to hide orange lines and blue points
-    // updateSnapGuides(root, scene)
 
     // Update measurements during drag
     updateTotalDimensions()
@@ -670,7 +724,7 @@ export default function Page() {
       // Restore original colors
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -735,7 +789,7 @@ export default function Page() {
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
-    ;(newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+      ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
 
     newBbox.isPickable = false
     newBbox.isVisible = false // Hide bounding box
@@ -747,7 +801,7 @@ export default function Page() {
       const bbox = scene.getMeshByName(`${model.id}_bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId
-        ;(bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+          ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
         bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
@@ -986,7 +1040,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+        ; (gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -1090,13 +1144,13 @@ export default function Page() {
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-      // Use the alpha channel of the diffuse texture for transparency
-      ;(mat as any).useAlphaFromDiffuseTexture = true
+        // Use the alpha channel of the diffuse texture for transparency
+        ; (mat as any).useAlphaFromDiffuseTexture = true
       mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
       mat.disableLighting = true
       mat.backFaceCulling = false
-      // Draw labels on top of the scene by disabling depth write
-      ;(mat as any).disableDepthWrite = true
+        // Draw labels on top of the scene by disabling depth write
+        ; (mat as any).disableDepthWrite = true
       labelPlane.material = mat
 
       // Orientation Logic
@@ -1342,7 +1396,7 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-      ;(mesh as any).metadata = { isTemplate: true, modelId }
+        ; (mesh as any).metadata = { isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -1532,7 +1586,7 @@ export default function Page() {
 
       // Create preview bounding box
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-      ;(previewRoot as any).metadata = { isPreview: true, modelId }
+        ; (previewRoot as any).metadata = { isPreview: true, modelId }
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
@@ -1577,7 +1631,7 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
-      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+        ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide preview bounding box
       bboxMesh.parent = previewRoot
@@ -1630,7 +1684,7 @@ export default function Page() {
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
       const instanceRoot = new TransformNode(instanceId, scene)
-      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+        ; (instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
@@ -1646,7 +1700,7 @@ export default function Page() {
             clone.scaling = templateMesh.scaling.clone()
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
-            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+              ; (clone as any).metadata = { isPlaced: true, modelId, instanceId }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -1809,7 +1863,7 @@ export default function Page() {
         { lines: bboxLines },
         scene
       )
-      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
+        ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide bounding box
 
@@ -2453,7 +2507,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    ;(window as any).__page = {
+    ; (window as any).__page = {
       addModel: (id: number) => addModel(id),
       clearAll,
     }
@@ -2645,19 +2699,19 @@ export default function Page() {
                 exit={{ y: '100%', opacity: 0 }}
                 transition={{ type: 'spring', damping: 25, stiffness: 300 }}
                 style={{
-                  background: 'black',
+                  background: 'white',
                   width: '100%',
                   maxWidth: '600px',
                   borderRadius: '16px 16px 0 0',
                   padding: '24px',
-                  color: 'white',
+                  color: 'black',
                   maxHeight: '70vh',
                   overflowY: 'auto',
                 }}
                 onClick={e => e.stopPropagation()}
               >
                 <Flex justify="between" align="center" mb="4">
-                  <Text size="6" weight="bold" style={{ color: 'white' }}>
+                  <Text size="6" weight="bold" style={{ color: 'black' }}>
                     CONTROLS
                   </Text>
                   <Button
@@ -2667,7 +2721,7 @@ export default function Page() {
                       fontSize: '24px',
                       lineHeight: 1,
                       padding: '8px',
-                      color: 'white',
+                      color: 'black',
                       cursor: 'pointer',
                     }}
                   >
@@ -2683,7 +2737,7 @@ export default function Page() {
                       <Text
                         size="3"
                         weight="medium"
-                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
                       >
                         Click an item to select it
                       </Text>
@@ -2697,7 +2751,7 @@ export default function Page() {
                       <Text
                         size="3"
                         weight="medium"
-                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
                       >
                         Click and hold on an item, then drag to move it
                       </Text>
@@ -2711,7 +2765,7 @@ export default function Page() {
                       <Text
                         size="3"
                         weight="medium"
-                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
                       >
                         Click and hold outside of items, then drag to rotate the camera
                       </Text>
@@ -2725,7 +2779,7 @@ export default function Page() {
                       <Text
                         size="3"
                         weight="medium"
-                        style={{ color: 'white', display: 'block', marginBottom: '4px' }}
+                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
                       >
                         Use two-finger pinch to zoom
                       </Text>
