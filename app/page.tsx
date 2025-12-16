@@ -40,6 +40,8 @@ import {
   Maximize,
   MousePointer2,
   Info,
+  Hand,
+  ZoomIn,
 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
@@ -2732,7 +2734,9 @@ export default function Page() {
                 <Flex direction="column" gap="4" style={{ marginTop: '24px' }}>
                   {/* Click to select */}
                   <Flex gap="3" align="start">
-                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>👆</Box>
+                    <Box style={{ minWidth: '40px' }}>
+                      <MousePointer2 size={32} color="black" />
+                    </Box>
                     <Box>
                       <Text
                         size="3"
@@ -2746,7 +2750,9 @@ export default function Page() {
 
                   {/* Drag to move */}
                   <Flex gap="3" align="start">
-                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>✋</Box>
+                    <Box style={{ minWidth: '40px' }}>
+                      <Hand size={32} color="black" />
+                    </Box>
                     <Box>
                       <Text
                         size="3"
@@ -2760,7 +2766,9 @@ export default function Page() {
 
                   {/* Rotate camera */}
                   <Flex gap="3" align="start">
-                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>🔄</Box>
+                    <Box style={{ minWidth: '40px' }}>
+                      <RotateCw size={32} color="black" />
+                    </Box>
                     <Box>
                       <Text
                         size="3"
@@ -2774,7 +2782,9 @@ export default function Page() {
 
                   {/* Pinch to zoom */}
                   <Flex gap="3" align="start">
-                    <Box style={{ fontSize: '32px', minWidth: '40px' }}>🤏</Box>
+                    <Box style={{ minWidth: '40px' }}>
+                      <ZoomIn size={32} color="black" />
+                    </Box>
                     <Box>
                       <Text
                         size="3"
