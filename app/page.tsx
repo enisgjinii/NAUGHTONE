@@ -188,6 +188,79 @@ export default function Page() {
     title: '',
   })
 
+  // Catalog state
+  interface Product {
+    id: number
+    name: string
+    dimensions: string
+    file: string
+  }
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
+  const [catalogLoading, setCatalogLoading] = useState(true)
+
+  // Fetch products and calculate dimensions
+  useEffect(() => {
+    const fetchAndEnrichProducts = async () => {
+      try {
+        setCatalogLoading(true)
+        const response = await fetch('/api/models')
+        if (!response.ok) throw new Error('Failed to fetch models')
+
+        const products: Product[] = await response.json()
+        setCatalogProducts(products) // Initial display with dummy/empty data
+
+        // Now calculate real dimensions for each product
+        const enrichedProducts = [...products]
+        let hasUpdates = false
+
+        // Process sequentially to be safe with memory/CPU
+        for (let i = 0; i < enrichedProducts.length; i++) {
+          const product = enrichedProducts[i]
+          try {
+            // Load template (caches result)
+            const template = await loadModelTemplate(product.id)
+            if (template && template.bounds) {
+              const width = (template.bounds.max.x - template.bounds.min.x) * 1000
+              const height = (template.bounds.max.y - template.bounds.min.y) * 1000
+              const depth = (template.bounds.max.z - template.bounds.min.z) * 1000
+
+              // Format: w1400 d1400 h1350 (mm)
+              const newDimensions = `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
+
+              if (product.dimensions !== newDimensions) {
+                enrichedProducts[i] = { ...product, dimensions: newDimensions }
+                hasUpdates = true
+              }
+            }
+          } catch (err) {
+            console.error(`Failed to calculate dimensions for model ${product.id}`, err)
+          }
+        }
+
+        if (hasUpdates) {
+          setCatalogProducts(enrichedProducts)
+        }
+      } catch (error) {
+        console.error('Error in catalog init:', error)
+      } finally {
+        setCatalogLoading(false)
+      }
+    }
+
+    if (sceneRef.current) {
+      fetchAndEnrichProducts()
+    } else {
+      // Wait for scene to be ready
+      const interval = setInterval(() => {
+        if (sceneRef.current) {
+          clearInterval(interval)
+          fetchAndEnrichProducts()
+        }
+      }, 500)
+      return () => clearInterval(interval)
+    }
+  }, [])
+
   // Available fabric textures
   const fabricTextures = [
     'IF000_TILE.jpg',
@@ -1791,6 +1864,47 @@ export default function Page() {
       max = Vector3.Maximize(max, bb.maximumWorld)
     }
     return { min, max }
+  }
+
+  // Calculate local dimensions of a model (independent of rotation)
+  const calculateModelDimensions = (root: TransformNode, meshes: AbstractMesh[]) => {
+    if (!root || !meshes || meshes.length === 0) return null
+
+    // Force computation
+    root.computeWorldMatrix(true)
+    meshes.forEach(m => m.computeWorldMatrix(true))
+
+    const rootMatrix = root.getWorldMatrix()
+    const inverseRootMatrix = rootMatrix.clone().invert()
+
+    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+    let hasBounds = false
+
+    meshes.forEach(m => {
+      // Skip bounding box meshes
+      if (m.name.includes('_bbox')) return
+
+      const boundingInfo = m.getBoundingInfo()
+      if (!boundingInfo) return
+
+      // Transform world corners to local space of the root
+      const worldCorners = boundingInfo.boundingBox.vectorsWorld
+      worldCorners.forEach(corner => {
+        const localCorner = Vector3.TransformCoordinates(corner, inverseRootMatrix)
+        min = Vector3.Minimize(min, localCorner)
+        max = Vector3.Maximize(max, localCorner)
+        hasBounds = true
+      })
+    })
+
+    if (!hasBounds) return null
+
+    return {
+      width: max.x - min.x,
+      height: max.y - min.y,
+      depth: max.z - min.z,
+    }
   }
 
   // Frame camera
@@ -3485,6 +3599,8 @@ export default function Page() {
             <Box className="right-panel-tabs">
               <Tabs.Content value="0">
                 <ProductCatalog
+                  products={catalogProducts}
+                  loading={catalogLoading}
                   counts={placedCounts}
                   selectedId={selectedModelId}
                   onSelect={handleCatalogSelect}
@@ -3594,10 +3710,11 @@ export default function Page() {
                           const materialName = modelMaterials[model.id] || 'Default Material'
                           const modelName = `Model ${model.modelId}`
 
-                          // Calculate dimensions from bounding box
-                          const width = (model.boundingBox.max.x - model.boundingBox.min.x) * 1000
-                          const depth = (model.boundingBox.max.z - model.boundingBox.min.z) * 1000
-                          const height = (model.boundingBox.max.y - model.boundingBox.min.y) * 1000
+                          // Calculate dimensions from meshes
+                          const dims = calculateModelDimensions(model.rootNode, model.meshes)
+                          const width = dims ? dims.width * 1000 : 0
+                          const depth = dims ? dims.depth * 1000 : 0
+                          const height = dims ? dims.height * 1000 : 0
 
                           return (
                             <Box

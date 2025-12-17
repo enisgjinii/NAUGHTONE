@@ -76,15 +76,17 @@ export default function ProductCatalog({
   onAddInstance,
   onRemoveInstance,
   selectedId,
+  products = [],
+  loading = false
 }: {
   onSelect?: (id: number) => void
   counts?: Record<number, number>
   onAddInstance?: (id: number) => void
   onRemoveInstance?: (id: number) => void
   selectedId?: number | null
+  products?: Product[]
+  loading?: boolean
 }) {
-  const [products, setProducts] = useState<Product[]>([])
-  const [loading, setLoading] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [search, setSearch] = useState('')
   const [mounted, setMounted] = useState(false)
@@ -93,24 +95,6 @@ export default function ProductCatalog({
     setMounted(true)
   }, [])
 
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        const response = await fetch('/api/models')
-        if (response.ok) {
-          const data = await response.json()
-          setProducts(data)
-        } else {
-          console.error('Failed to fetch models')
-        }
-      } catch (error) {
-        console.error('Error fetching models:', error)
-      } finally {
-        setLoading(false)
-      }
-    }
-    fetchProducts()
-  }, [])
 
   const categories = ['All']
 
