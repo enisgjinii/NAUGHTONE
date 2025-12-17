@@ -235,6 +235,68 @@ export default function Page() {
     settingsRef.current = settings
   }, [settings])
 
+  // ============================================================
+  // MOBILE HAPTIC FEEDBACK AND TOUCH UTILITIES
+  // ============================================================
+
+  // Haptic feedback utility for mobile devices
+  const triggerHapticFeedback = (type: 'light' | 'medium' | 'heavy' | 'collision' | 'snap' | 'select') => {
+    // Check if vibration API is supported
+    if (!navigator.vibrate) return
+
+    switch (type) {
+      case 'light':
+        navigator.vibrate(10)
+        break
+      case 'medium':
+        navigator.vibrate(25)
+        break
+      case 'heavy':
+        navigator.vibrate(50)
+        break
+      case 'collision':
+        // Double pulse for collision warning
+        navigator.vibrate([30, 50, 30])
+        break
+      case 'snap':
+        // Quick snap feedback
+        navigator.vibrate(15)
+        break
+      case 'select':
+        // Selection confirmation
+        navigator.vibrate([20, 30, 20])
+        break
+    }
+  }
+
+  // Long-press support for mobile selection
+  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const longPressStartPos = useRef<{ x: number; y: number } | null>(null)
+  const LONG_PRESS_DURATION = 300 // ms
+  const LONG_PRESS_TOLERANCE = 10 // pixels
+
+  // Check if device is touch-enabled
+  const isTouchDevice = () => {
+    return 'ontouchstart' in window || navigator.maxTouchPoints > 0
+  }
+
+  // Keep window._selectedInstanceId in sync for Babylon observer
+  // And toggle camera zoom behavior
+  useEffect(() => {
+    ; (window as any)._selectedInstanceId = selectedInstanceId
+
+    // Toggle camera zoom
+    const camera = cameraRef.current
+    if (camera) {
+      if (selectedInstanceId) {
+        // Disable wheel zoom by setting precision extremely high
+        camera.wheelPrecision = 1000000
+      } else {
+        camera.wheelPrecision = 30 // Restore default
+      }
+    }
+  }, [selectedInstanceId])
+
   // Initialize Babylon scene
   useEffect(() => {
     if (!canvasRef.current) return
@@ -314,6 +376,19 @@ export default function Page() {
         case PointerEventTypes.POINTERUP:
           handlePointerUp(scene, camera, canvas)
           break
+        case PointerEventTypes.POINTERWHEEL:
+          // Rotation based on scroll delta
+          const event = pointerInfo.event as WheelEvent
+          // If we have a selected model, rotate it instead of zooming the camera
+          const selectedId = (window as any)._selectedInstanceId || null
+          if (selectedId) {
+            const rotationIncrement = event.deltaY > 0 ? 5 : -5
+            rotateModel(selectedId, rotationIncrement)
+            // Prevent camera zoom if we are rotating a model
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          break
       }
     })
 
@@ -322,8 +397,57 @@ export default function Page() {
     const handleResize = () => engine.resize()
     window.addEventListener('resize', handleResize)
 
+    // Mobile touch rotation support
+    let initialTouchAngle: number | null = null
+    let initialModelRotation: number | null = null
+
+    const getTouchAngle = (touches: TouchList): number => {
+      if (touches.length < 2) return 0
+      const dx = touches[1].clientX - touches[0].clientX
+      const dy = touches[1].clientY - touches[0].clientY
+      return Math.atan2(dy, dx) * (180 / Math.PI)
+    }
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const selectedId = (window as any)._selectedInstanceId
+        if (selectedId) {
+          initialTouchAngle = getTouchAngle(e.touches)
+          const model = placedModelsRef.current.find(m => m.id === selectedId)
+          if (model) {
+            initialModelRotation = model.rootNode.rotation.y * (180 / Math.PI)
+          }
+        }
+      }
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && initialTouchAngle !== null && initialModelRotation !== null) {
+        const selectedId = (window as any)._selectedInstanceId
+        if (selectedId) {
+          const currentAngle = getTouchAngle(e.touches)
+          const angleDelta = currentAngle - initialTouchAngle
+          rotateModel(selectedId, angleDelta * 0.5) // Sensitivity factor
+          initialTouchAngle = currentAngle // Update for continuous rotation
+          e.preventDefault() // Prevent default pinch-zoom
+        }
+      }
+    }
+
+    const handleTouchEnd = () => {
+      initialTouchAngle = null
+      initialModelRotation = null
+    }
+
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: false })
+    canvas.addEventListener('touchmove', handleTouchMove, { passive: false })
+    canvas.addEventListener('touchend', handleTouchEnd)
+
     return () => {
       window.removeEventListener('resize', handleResize)
+      canvas.removeEventListener('touchstart', handleTouchStart)
+      canvas.removeEventListener('touchmove', handleTouchMove)
+      canvas.removeEventListener('touchend', handleTouchEnd)
       engine.dispose()
       scene.dispose()
       modelTemplates.clear()
@@ -420,6 +544,9 @@ export default function Page() {
     // Set selection
     setSelectedInstanceId(foundRoot.name)
 
+    // Trigger haptic feedback for selection
+    triggerHapticFeedback('select')
+
     // Update bounding box colors based on selection
     updateBoundingBoxColors(scene, foundRoot.name)
 
@@ -436,7 +563,222 @@ export default function Page() {
     camera.detachControl()
   }
 
-  // Helper to check if models collide (overlap in 3D space)
+  // ============================================================
+  // ADVANCED OBB COLLISION DETECTION SYSTEM
+  // ============================================================
+
+  // Collision result interface
+  interface CollisionResult {
+    hasCollision: boolean
+    severity: 'none' | 'warning' | 'blocking' | 'stacking'
+    overlapDepth: number
+    pushOutVector: Vector3 | null
+    canStack: boolean
+    stackTargetY: number | null
+    collidingModelId: string | null
+  }
+
+  // Get OBB (Oriented Bounding Box) data for a model
+  const getOBBData = (root: TransformNode, scene: Scene) => {
+    const meshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
+    )
+    if (meshes.length === 0) return null
+
+    // Force update matrices
+    root.computeWorldMatrix(true)
+    meshes.forEach(m => m.computeWorldMatrix(true))
+
+    // Calculate world bounds
+    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
+    }
+
+    const center = Vector3.Center(min, max)
+    const halfExtents = max.subtract(min).scale(0.5)
+
+    // Get rotation from root transform
+    const rotationY = root.rotation.y
+
+    // Calculate the 3 oriented axes (only Y rotation for furniture on floor)
+    const axes = [
+      new Vector3(Math.cos(rotationY), 0, -Math.sin(rotationY)), // Local X
+      new Vector3(0, 1, 0), // Local Y (always up)
+      new Vector3(Math.sin(rotationY), 0, Math.cos(rotationY)), // Local Z
+    ]
+
+    // Calculate 8 corners of OBB
+    const corners: Vector3[] = []
+    const signs = [
+      [-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1],
+      [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]
+    ]
+    for (const [sx, sy, sz] of signs) {
+      const corner = center.clone()
+        .add(axes[0].scale(sx * halfExtents.x))
+        .add(axes[1].scale(sy * halfExtents.y))
+        .add(axes[2].scale(sz * halfExtents.z))
+      corners.push(corner)
+    }
+
+    return { center, halfExtents, axes, corners, min, max, rotationY }
+  }
+
+  // Project OBB onto axis and get min/max
+  const projectOBBOnAxis = (corners: Vector3[], axis: Vector3): { min: number; max: number } => {
+    let min = Vector3.Dot(corners[0], axis)
+    let max = min
+    for (let i = 1; i < corners.length; i++) {
+      const projection = Vector3.Dot(corners[i], axis)
+      if (projection < min) min = projection
+      if (projection > max) max = projection
+    }
+    return { min, max }
+  }
+
+  // Separating Axis Theorem (SAT) for OBB collision
+  const checkOBBCollisionSAT = (
+    obbA: ReturnType<typeof getOBBData>,
+    obbB: ReturnType<typeof getOBBData>
+  ): { hasCollision: boolean; overlapDepth: number; separatingAxis: Vector3 | null } => {
+    if (!obbA || !obbB) return { hasCollision: false, overlapDepth: 0, separatingAxis: null }
+
+    let minOverlap = Infinity
+    let minOverlapAxis: Vector3 | null = null
+
+    // Test 15 potential separating axes
+    // 3 from box A + 3 from box B + 9 cross products
+    const testAxes: Vector3[] = [
+      ...obbA.axes,
+      ...obbB.axes,
+    ]
+
+    // Add cross product axes (only if not parallel)
+    for (const axisA of obbA.axes) {
+      for (const axisB of obbB.axes) {
+        const cross = Vector3.Cross(axisA, axisB)
+        if (cross.lengthSquared() > 0.0001) {
+          testAxes.push(cross.normalize())
+        }
+      }
+    }
+
+    for (const axis of testAxes) {
+      const projA = projectOBBOnAxis(obbA.corners, axis)
+      const projB = projectOBBOnAxis(obbB.corners, axis)
+
+      // Check for gap (separation)
+      if (projA.max < projB.min || projB.max < projA.min) {
+        // Found separating axis - no collision
+        return { hasCollision: false, overlapDepth: 0, separatingAxis: axis }
+      }
+
+      // Calculate overlap on this axis
+      const overlap = Math.min(projA.max - projB.min, projB.max - projA.min)
+      if (overlap < minOverlap) {
+        minOverlap = overlap
+        minOverlapAxis = axis.clone()
+
+        // Ensure axis points from A to B
+        const centerDir = obbB.center.subtract(obbA.center)
+        if (Vector3.Dot(centerDir, minOverlapAxis) < 0) {
+          minOverlapAxis.scaleInPlace(-1)
+        }
+      }
+    }
+
+    return { hasCollision: true, overlapDepth: minOverlap, separatingAxis: minOverlapAxis }
+  }
+
+  // Advanced collision check - STRICT MODE (no stacking allowed)
+  // Uses pure SAT for accurate 3D collision detection
+  const checkAdvancedCollision = (
+    draggedRoot: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene
+  ): CollisionResult => {
+    const result: CollisionResult = {
+      hasCollision: false,
+      severity: 'none',
+      overlapDepth: 0,
+      pushOutVector: null,
+      canStack: false, // Stacking disabled
+      stackTargetY: null,
+      collidingModelId: null,
+    }
+
+    // Get OBB data for the dragged model at its CURRENT position
+    const draggedOBB = getOBBData(draggedRoot, scene)
+    if (!draggedOBB) return result
+
+    // Calculate the translation delta
+    const originalPos = draggedRoot.position.clone()
+    const delta = proposedPos.subtract(originalPos)
+
+    // Create a "virtual" OBB at the proposed position
+    const virtualOBB = {
+      ...draggedOBB,
+      center: draggedOBB.center.add(delta),
+      min: draggedOBB.min.add(delta),
+      max: draggedOBB.max.add(delta),
+      corners: draggedOBB.corners.map(c => c.add(delta)),
+    }
+
+    // Check against all other placed models using full 3D SAT collision
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === draggedRoot) continue
+
+      const otherOBB = getOBBData(model.rootNode, scene)
+      if (!otherOBB) continue
+
+      // Use full SAT collision check for ALL overlaps (including vertical)
+      const satResult = checkOBBCollisionSAT(virtualOBB, otherOBB)
+
+      if (satResult.hasCollision) {
+        result.hasCollision = true
+        result.severity = 'blocking'
+        result.collidingModelId = model.id
+        result.overlapDepth = satResult.overlapDepth
+
+        // Calculate push-out vector (minimum translation to separate)
+        if (satResult.separatingAxis) {
+          // Apply push-out in the direction of minimum translation
+          const pushOut = satResult.separatingAxis.scale(satResult.overlapDepth + 0.15)
+
+          // For ground-based furniture, prioritize horizontal push-out
+          // but allow vertical if that's the shortest path
+          if (Math.abs(pushOut.y) > Math.abs(pushOut.x) + Math.abs(pushOut.z)) {
+            // Vertical push is dominant - push horizontally instead for stability
+            pushOut.y = 0
+            const horizontalMag = Math.max(0.5, satResult.overlapDepth + 0.15)
+            const horizontalDir = new Vector3(
+              virtualOBB.center.x - otherOBB.center.x,
+              0,
+              virtualOBB.center.z - otherOBB.center.z
+            ).normalize()
+            pushOut.x = horizontalDir.x * horizontalMag
+            pushOut.z = horizontalDir.z * horizontalMag
+          }
+
+          result.pushOutVector = pushOut
+        }
+
+        // Return immediately on collision - no stacking allowed
+        return result
+      }
+    }
+
+    return result
+  }
+
+  // Legacy AABB check for backwards compatibility
   const checkCollision = (
     posA: Vector3,
     boundsA: { min: Vector3; max: Vector3 },
@@ -456,6 +798,50 @@ export default function Page() {
       minA.z < maxB.z &&
       maxA.z > minB.z
     )
+  }
+
+  // Apply push-out to resolve collision with optional animation
+  const resolveCollisionWithPushOut = (
+    root: TransformNode,
+    pushOut: Vector3,
+    animate: boolean = true
+  ) => {
+    if (animate) {
+      // Smooth push-out animation
+      const targetPos = root.position.add(pushOut)
+      const startPos = root.position.clone()
+      let t = 0
+      const animationSpeed = 0.15
+
+      const animatePushOut = () => {
+        t += animationSpeed
+        if (t >= 1) {
+          root.position = targetPos
+          return
+        }
+        // Ease-out cubic
+        const eased = 1 - Math.pow(1 - t, 3)
+        root.position = Vector3.Lerp(startPos, targetPos, eased)
+        requestAnimationFrame(animatePushOut)
+      }
+      animatePushOut()
+    } else {
+      root.position.addInPlace(pushOut)
+    }
+  }
+
+  // Get collision visual feedback color
+  const getCollisionFeedbackColor = (severity: CollisionResult['severity']): Color3 => {
+    switch (severity) {
+      case 'blocking':
+        return new Color3(0.8, 0, 0) // Red - blocked
+      case 'warning':
+        return new Color3(0.9, 0.6, 0) // Orange - warning
+      case 'stacking':
+        return new Color3(0, 0.6, 0.2) // Green - valid stack
+      default:
+        return new Color3(0, 0, 0) // No tint
+    }
   }
 
   // Connector Point Snapping Logic
@@ -624,44 +1010,12 @@ export default function Page() {
       newPos.z += bestSnapVec.z
     }
 
-    // Ensure Y stays at the original ground level (planeY)
+    // Ensure Y stays at the original ground level (planeY) unless stacking
     newPos.y = planeY
 
-    // === COLLISION DETECTION ===
-    // Check if the new position would cause a collision with any other model
-    let hasCollision = false
-    const draggedBounds = getBoundsWorld(root, scene)
-
-    if (draggedBounds) {
-      // Calculate what the bounds would be at the new position
-      const deltaMove = newPos.subtract(root.position)
-      const proposedBounds = {
-        min: draggedBounds.min.add(deltaMove),
-        max: draggedBounds.max.add(deltaMove),
-      }
-
-      // Check against all other placed models
-      for (const model of placedModelsRef.current) {
-        if (model.rootNode === root) continue
-
-        const otherBounds = getBoundsWorld(model.rootNode, scene)
-        if (!otherBounds) continue
-
-        // Check for overlap (AABB collision)
-        const overlap =
-          proposedBounds.min.x < otherBounds.max.x &&
-          proposedBounds.max.x > otherBounds.min.x &&
-          proposedBounds.min.y < otherBounds.max.y &&
-          proposedBounds.max.y > otherBounds.min.y &&
-          proposedBounds.min.z < otherBounds.max.z &&
-          proposedBounds.max.z > otherBounds.min.z
-
-        if (overlap) {
-          hasCollision = true
-          break
-        }
-      }
-    }
+    // === ADVANCED OBB COLLISION DETECTION (Stacking Allowed) ===
+    // Use OBB collision with SAT algorithm for accurate rotated model detection
+    const collisionResult = checkAdvancedCollision(root, newPos, scene)
 
     // Visual feedback for collision
     const meshes = scene.meshes.filter(
@@ -671,30 +1025,35 @@ export default function Page() {
         !m.name?.includes('_bbox')
     )
 
-    if (hasCollision) {
+    if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
       // Apply red tint to indicate invalid position
+      const feedbackColor = getCollisionFeedbackColor('blocking')
       meshes.forEach(mesh => {
         if (mesh.material) {
-          ; (mesh.material as any).emissiveColor = new Color3(0.5, 0, 0) // Red tint
+          ; (mesh.material as any).emissiveColor = feedbackColor
         }
       })
+
+      // Trigger haptic feedback for collision
+      triggerHapticFeedback('collision')
+
       // Don't update position - keep at last valid position
-      // But still update target for visual lerp
       dragTargetRef.current = root.position.clone()
     } else {
-      // Restore original colors (no collision)
+      // No collision - restore original colors and allow movement
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
           ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
-      // Update visual position
+      // Keep model on ground plane (no stacking)
+      newPos.y = planeY
+
+      // Update visual position with smooth interpolation
       dragTargetRef.current = newPos.clone()
       const lerpFactor = 0.4
       root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
-      // Keep Y exactly at planeY during drag
-      root.position.y = planeY
     }
 
     // Update bounding box position for this model
@@ -717,8 +1076,18 @@ export default function Page() {
       // Apply final exact snap
       applyFinalSnap(root, scene)
 
-      // Final check: ensure model is on ground
-      ensureModelOnGround(root, scene)
+      // === FINAL OBB COLLISION CHECK AND PUSH-OUT ===
+      // Check if model is still in collision and push it out
+      const finalCollision = checkAdvancedCollision(root, root.position, scene)
+      if (finalCollision.hasCollision && finalCollision.pushOutVector) {
+        console.log('Applying push-out resolution:', finalCollision.pushOutVector)
+        resolveCollisionWithPushOut(root, finalCollision.pushOutVector, true)
+      }
+
+      // Final check: ensure model is on ground (only if not stacked)
+      if (!finalCollision.canStack || finalCollision.stackTargetY === null) {
+        ensureModelOnGround(root, scene)
+      }
 
       // Update final bounding box position
       updateBoundingBoxPosition(root, scene)
