@@ -2534,33 +2534,65 @@ export default function Page() {
             // Find bounds for normalization
             let minX = Infinity, maxX = -Infinity
             let minZ = Infinity, maxZ = -Infinity
+            let minY = Infinity, maxY = -Infinity
 
             for (let i = 0; i < positions.length; i += 3) {
               const x = positions[i]
+              const y = positions[i + 1]
               const z = positions[i + 2]
               if (x < minX) minX = x
               if (x > maxX) maxX = x
+              if (y < minY) minY = y
+              if (y > maxY) maxY = y
               if (z < minZ) minZ = z
               if (z > maxZ) maxZ = z
             }
 
             const width = maxX - minX || 1
+            const height = maxY - minY || 1
             const depth = maxZ - minZ || 1
 
+            // Get normals to determine projection plane
+            const normals = mesh.getVerticesData('normal')
             const uvs: number[] = []
+
             for (let i = 0; i < positions.length; i += 3) {
-              // Use X and Z for horizontal surfaces, X and Y for vertical if needed
-              // For now, planar projection from top (XZ) normalized to 0..1
               const x = positions[i]
+              const y = positions[i + 1]
               const z = positions[i + 2]
 
-              const u = (x - minX) / width
-              const v = (z - minZ) / depth
+              let u = 0
+              let v = 0
+
+              if (normals) {
+                const nx = Math.abs(normals[i])
+                const ny = Math.abs(normals[i + 1])
+                const nz = Math.abs(normals[i + 2])
+
+                // Box Mapping Logic
+                if (ny > nx && ny > nz) {
+                  // Top/Bottom -> Map XZ
+                  u = (x - minX) / width
+                  v = (z - minZ) / depth
+                } else if (nx > ny && nx > nz) {
+                  // Left/Right -> Map ZY
+                  u = (z - minZ) / depth
+                  v = (y - minY) / height
+                } else {
+                  // Front/Back -> Map XY
+                  u = (x - minX) / width
+                  v = (y - minY) / height
+                }
+              } else {
+                // Fallback to Planar (XZ) if no normals
+                u = (x - minX) / width
+                v = (z - minZ) / depth
+              }
 
               uvs.push(u, v)
             }
             mesh.setVerticesData('uv', uvs)
-            console.log(`Generated Normalized UVs for mesh ${index} (w:${width.toFixed(2)}, d:${depth.toFixed(2)})`)
+            console.log(`Generated Box Mapping UVs for mesh ${index}`)
           }
         } catch (e) {
           console.log(`Could not generate UVs for mesh ${index}`)
