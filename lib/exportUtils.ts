@@ -114,7 +114,10 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
           !name.includes('skybox') &&
           !name.includes('environment') &&
           !name.includes('snap') &&
-          !name.includes('guide')
+          !name.includes('guide') &&
+          !name.includes('totaldimensions') &&
+          !name.includes('label') &&
+          !name.includes('grid')
         )
       })
 
@@ -135,7 +138,10 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
             name.includes('environment') ||
             name.includes('_bbox') ||
             name.includes('snap') ||
-            name.includes('guide')
+            name.includes('guide') ||
+            name.includes('totaldimensions') ||
+            name.includes('label') ||
+            name.includes('grid')
           ) {
             return false
           }

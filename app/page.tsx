@@ -2531,16 +2531,36 @@ export default function Page() {
           // Generate simple planar UVs based on position
           const positions = mesh.getVerticesData('position')
           if (positions) {
-            const uvs: number[] = []
+            // Find bounds for normalization
+            let minX = Infinity, maxX = -Infinity
+            let minZ = Infinity, maxZ = -Infinity
+
             for (let i = 0; i < positions.length; i += 3) {
-              // Use X and Z for horizontal surfaces, X and Y for vertical
               const x = positions[i]
               const z = positions[i + 2]
-              // Simple box projection
-              uvs.push(x, z)
+              if (x < minX) minX = x
+              if (x > maxX) maxX = x
+              if (z < minZ) minZ = z
+              if (z > maxZ) maxZ = z
+            }
+
+            const width = maxX - minX || 1
+            const depth = maxZ - minZ || 1
+
+            const uvs: number[] = []
+            for (let i = 0; i < positions.length; i += 3) {
+              // Use X and Z for horizontal surfaces, X and Y for vertical if needed
+              // For now, planar projection from top (XZ) normalized to 0..1
+              const x = positions[i]
+              const z = positions[i + 2]
+
+              const u = (x - minX) / width
+              const v = (z - minZ) / depth
+
+              uvs.push(u, v)
             }
             mesh.setVerticesData('uv', uvs)
-            console.log(`Generated UVs for mesh ${index}`)
+            console.log(`Generated Normalized UVs for mesh ${index} (w:${width.toFixed(2)}, d:${depth.toFixed(2)})`)
           }
         } catch (e) {
           console.log(`Could not generate UVs for mesh ${index}`)
