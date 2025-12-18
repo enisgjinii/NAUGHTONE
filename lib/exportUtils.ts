@@ -105,9 +105,18 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {
       // Get only visible meshes (exclude templates and helpers)
-      const meshesToExport = scene.meshes.filter(
-        mesh => mesh.isVisible && !mesh.name.includes('_bbox') && !mesh.name.includes('ground')
-      )
+      const meshesToExport = scene.meshes.filter(mesh => {
+        const name = mesh.name.toLowerCase()
+        return (
+          mesh.isVisible &&
+          !name.includes('_bbox') &&
+          !name.includes('ground') &&
+          !name.includes('skybox') &&
+          !name.includes('environment') &&
+          !name.includes('snap') &&
+          !name.includes('guide')
+        )
+      })
 
       if (meshesToExport.length === 0) {
         reject(new Error('No models to export'))
@@ -116,14 +125,30 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
 
       GLTF2Export.GLBAsync(scene, 'design', {
         shouldExportNode: node => {
-          // Only export visible meshes and their parents
-          return (
-            node.isEnabled() &&
-            !node.name.includes('_bbox') &&
-            !node.name.includes('ground') &&
-            !node.name.includes('camera') &&
-            !node.name.includes('light')
-          )
+          // Exclude specific system nodes and helpers
+          const name = node.name.toLowerCase()
+          if (
+            name.includes('camera') ||
+            name.includes('light') ||
+            name.includes('ground') ||
+            name.includes('skybox') ||
+            name.includes('environment') ||
+            name.includes('_bbox') ||
+            name.includes('snap') ||
+            name.includes('guide')
+          ) {
+            return false
+          }
+
+          // If it's a mesh, strictly check visibility
+          // Note: We check 'isVisible' which handles the mesh's own visibility property.
+          // We also explicitly check `isEnabled()` for the node hierarchy.
+          if (!node.isEnabled()) return false;
+
+          // @ts-ignore - Check if it's a mesh and hidden
+          if (node.isVisible === false) return false;
+
+          return true
         },
       })
         .then(glb => {
