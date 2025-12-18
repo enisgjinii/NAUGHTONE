@@ -24,7 +24,8 @@ import {
   Texture,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
-import { Box } from '@radix-ui/themes'
+import { Box, Button, Flex, IconButton } from '@radix-ui/themes'
+import { Plus, Minus, RotateCcw, RotateCw } from 'lucide-react'
 import '@radix-ui/themes/styles.css'
 
 interface MeshInfo {
@@ -97,13 +98,46 @@ export default function BabylonViewer({
     })
     engineRef.current = engine
 
+    // Helper functions for manual control
+    const zoomIn = () => {
+      if (sceneRef.current?.activeCamera) {
+        const cam = sceneRef.current.activeCamera as ArcRotateCamera
+        cam.radius = Math.max(cam.lowerRadiusLimit || 2, cam.radius - 2)
+      }
+    }
+
+    const zoomOut = () => {
+      if (sceneRef.current?.activeCamera) {
+        const cam = sceneRef.current.activeCamera as ArcRotateCamera
+        cam.radius = Math.min(cam.upperRadiusLimit || 20, cam.radius + 2)
+      }
+    }
+
+    const rotateLeft = () => {
+      if (sceneRef.current?.activeCamera) {
+        const cam = sceneRef.current.activeCamera as ArcRotateCamera
+        cam.alpha -= Math.PI / 8
+      }
+    }
+
+    const rotateRight = () => {
+      if (sceneRef.current?.activeCamera) {
+        const cam = sceneRef.current.activeCamera as ArcRotateCamera
+        cam.alpha += Math.PI / 8
+      }
+    }
+
+    // Attach to window for use in UI (since UI is outside useEffect)
+    // We'll use refs to expose these
+    (window as any).__babylonControls = { zoomIn, zoomOut, rotateLeft, rotateRight }
+
     const createScene = async () => {
       const scene = new Scene(engine)
       sceneRef.current = scene
 
       // Disable Babylon's default loading screen if available
       try {
-        ;(SceneLoader as any).ShowLoadingScreen = false
+        ; (SceneLoader as any).ShowLoadingScreen = false
       } catch (_e) {
         /* ignore */
       }
@@ -120,19 +154,17 @@ export default function BabylonViewer({
         scene
       )
       scene.activeCamera = camera
-      if (!isThumbnail) {
-        camera.attachControl(canvas, true)
-      }
-
-      // Restrict camera movement to external views only
+      // Relaxed camera movement
       camera.lowerBetaLimit = 0.1
-      camera.upperBetaLimit = Math.PI / 2 - 0.1 // Prevent viewing from below
-      camera.lowerRadiusLimit = 5
+      camera.upperBetaLimit = Math.PI / 2 - 0.1
+      camera.lowerRadiusLimit = 2
+      camera.upperRadiusLimit = 20
       camera.checkCollisions = true
       camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
 
-      // Disable panning to prevent moving inside models
-      camera.panningSensibility = 0
+      // DISABLE ALL MOUSE INPUTS
+      // camera.attachControl(canvas, true) -> Removed to disable mouse/touch
+      camera.inputs.clear() // Clear all inputs to be sure
 
       if (onCameraReady) {
         try {
@@ -581,6 +613,12 @@ export default function BabylonViewer({
     }
   }, [modelPath])
 
+  // Handlers using the global ref (simplest way to bridge React/Babylon here without context)
+  const handleZoomIn = () => (window as any).__babylonControls?.zoomIn()
+  const handleZoomOut = () => (window as any).__babylonControls?.zoomOut()
+  const handleRotateLeft = () => (window as any).__babylonControls?.rotateLeft()
+  const handleRotateRight = () => (window as any).__babylonControls?.rotateRight()
+
   // Track last processed addSignal to avoid duplicate processing
   const lastAddSignalRef = useRef<number>(0)
   // Track last processed removeSignal to avoid duplicate processing
@@ -656,9 +694,9 @@ export default function BabylonViewer({
         '📏 Scene bounds before placement:',
         sceneBounds
           ? {
-              min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
-              max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
-            }
+            min: { x: sceneBounds.min.x, y: sceneBounds.min.y, z: sceneBounds.min.z },
+            max: { x: sceneBounds.max.x, y: sceneBounds.max.y, z: sceneBounds.max.z },
+          }
           : 'empty scene'
       )
 
@@ -757,7 +795,7 @@ export default function BabylonViewer({
             const meta = { ...(orig as any).metadata }
             if (meta.original) delete meta.original
             meta.modelGroup = groupId
-            ;(clone as any).metadata = meta
+              ; (clone as any).metadata = meta
 
             // Get original's world position and apply offset for snapped placement
             const origWorldPos = orig.getAbsolutePosition()
@@ -815,7 +853,7 @@ export default function BabylonViewer({
             [new Vector3(cmin.x, cmax.y, cmin.z), new Vector3(cmin.x, cmax.y, cmax.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem(`bbox_inst_${idx}`, { lines }, scene)
-          ;(bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
+            ; (bboxMesh as any).color = groupId === 1 ? Color3.Green() : new Color3(0.1, 0.4, 0.9)
           bboxMesh.isPickable = false
           bboxMesh.parent = newRoot
         }
@@ -828,6 +866,41 @@ export default function BabylonViewer({
       console.warn('Failed to handle addSignal', e)
     }
   }, [addSignal])
+
+  // Controls UI
+  const ControlsOverride = !isThumbnail ? (
+    <Box
+      style={{
+        position: 'absolute',
+        bottom: 20,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 100,
+        display: 'flex',
+        gap: '12px',
+        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+        padding: '8px 16px',
+        borderRadius: '24px',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+      }}
+    >
+      <Flex gap="2">
+        <IconButton size="3" variant="soft" onClick={handleRotateLeft} title="Rotate Left">
+          <RotateCcw width="18" height="18" />
+        </IconButton>
+        <IconButton size="3" variant="soft" onClick={handleRotateRight} title="Rotate Right">
+          <RotateCw width="18" height="18" />
+        </IconButton>
+        <Box style={{ width: 1, backgroundColor: 'var(--gray-5)', margin: '0 4px' }} />
+        <IconButton size="3" variant="soft" onClick={handleZoomOut} title="Zoom Out">
+          <Minus width="18" height="18" />
+        </IconButton>
+        <IconButton size="3" variant="soft" onClick={handleZoomIn} title="Zoom In">
+          <Plus width="18" height="18" />
+        </IconButton>
+      </Flex>
+    </Box>
+  ) : null
 
   // respond to remove-signal: dispose the most recent instance for the specified model id
   useEffect(() => {
@@ -972,7 +1045,7 @@ export default function BabylonViewer({
             [new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z)],
           ]
           const bboxMesh = MeshBuilder.CreateLineSystem('bboxLines', { lines }, scene)
-          ;(bboxMesh as any).color = Color3.Green()
+            ; (bboxMesh as any).color = Color3.Green()
           bboxMesh.isPickable = false
           bboxMesh.parent = r
         } catch (err) {
@@ -1282,7 +1355,7 @@ export default function BabylonViewer({
         }
         try {
           const grid = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-          ;(grid as any).color = new Color3(0.78, 0.78, 0.78)
+            ; (grid as any).color = new Color3(0.78, 0.78, 0.78)
           grid.isPickable = false
           grid.parent = r
           r.position = new Vector3(0, 0, 0)
@@ -1400,6 +1473,7 @@ export default function BabylonViewer({
           </Box>
         </Box>
       )}
+      {ControlsOverride}
     </Box>
   )
 }

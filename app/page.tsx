@@ -42,6 +42,8 @@ import {
   Info,
   Hand,
   ZoomIn,
+  Plus,
+  Minus,
 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
@@ -394,12 +396,16 @@ export default function Page() {
       Vector3.Zero(),
       scene
     )
-    camera.attachControl(canvas, true)
+    // DISABLE MOUSE CONTROL
+    // camera.attachControl(canvas, true) -> Removed
+    camera.inputs.clear()
+
     camera.lowerBetaLimit = 0.1
     camera.upperBetaLimit = Math.PI / 2 - 0.1
-    camera.lowerRadiusLimit = 3
-    camera.wheelPrecision = 30
-    camera.panningSensibility = 100
+    camera.lowerRadiusLimit = 2
+    camera.upperRadiusLimit = 20
+    camera.checkCollisions = true
+    camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
 
     // Lights
@@ -448,19 +454,6 @@ export default function Page() {
           break
         case PointerEventTypes.POINTERUP:
           handlePointerUp(scene, camera, canvas)
-          break
-        case PointerEventTypes.POINTERWHEEL:
-          // Rotation based on scroll delta
-          const event = pointerInfo.event as WheelEvent
-          // If we have a selected model, rotate it instead of zooming the camera
-          const selectedId = (window as any)._selectedInstanceId || null
-          if (selectedId) {
-            const rotationIncrement = event.deltaY > 0 ? 5 : -5
-            rotateModel(selectedId, rotationIncrement)
-            // Prevent camera zoom if we are rotating a model
-            event.preventDefault()
-            event.stopPropagation()
-          }
           break
       }
     })
@@ -1261,28 +1254,28 @@ export default function Page() {
     const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
     const currentSnapPoints = getSnapPoints(root, scene)
     if (!currentSnapPoints) return
-
+  
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
-
+  
       const otherPoints = getSnapPoints(model.rootNode, scene)
       if (!otherPoints) continue
-
+  
       for (const myPoint of currentSnapPoints) {
         for (const otherPoint of otherPoints) {
           const dist = Vector3.Distance(myPoint.position, otherPoint.position)
-
+  
           if (dist < snapThreshold) {
             // Draw a connector line
             const guideLines: Vector3[][] = [
               [myPoint.position, otherPoint.position]
             ]
-
+  
             const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
               ; (guide as any).color = new Color3(1, 0.5, 0) // Orange
             guide.isPickable = false
             snapGuidesRef.current.push(guide)
-
+  
             // Draw a small sphere at the snap target
             const sphere = MeshBuilder.CreateSphere('snapPoint', { diameter: 0.3 }, scene)
             sphere.position = otherPoint.position
@@ -2998,6 +2991,33 @@ export default function Page() {
     }
   }, []) // Depend on nothing to avoid re-binding loop, or [addModel] if it's stable
 
+  // Camera Control Handlers
+  const handleZoomIn = () => {
+    if (cameraRef.current) {
+      const cam = cameraRef.current
+      cam.radius = Math.max(cam.lowerRadiusLimit || 2, cam.radius - 2)
+    }
+  }
+
+  const handleZoomOut = () => {
+    if (cameraRef.current) {
+      const cam = cameraRef.current
+      cam.radius = Math.min(cam.upperRadiusLimit || 20, cam.radius + 2)
+    }
+  }
+
+  const handleRotateLeft = () => {
+    if (cameraRef.current) {
+      cameraRef.current.alpha -= Math.PI / 8
+    }
+  }
+
+  const handleRotateRight = () => {
+    if (cameraRef.current) {
+      cameraRef.current.alpha += Math.PI / 8
+    }
+  }
+
   return (
     <>
       <ToastNotification
@@ -3555,6 +3575,39 @@ export default function Page() {
                 <Text size="1">💡 Drag models to reposition</Text>
               </Box>
             )}
+
+            {/* Camera Controls Overlay */}
+            <Box
+              style={{
+                position: 'absolute',
+                bottom: 20,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 100,
+                display: 'flex',
+                gap: '12px',
+                backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                padding: '8px 16px',
+                borderRadius: '24px',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+              }}
+            >
+              <Flex gap="2">
+                <IconButton size="3" variant="soft" onClick={handleRotateLeft} title="Rotate Left">
+                  <RotateCcw width="18" height="18" />
+                </IconButton>
+                <IconButton size="3" variant="soft" onClick={handleRotateRight} title="Rotate Right">
+                  <RotateCw width="18" height="18" />
+                </IconButton>
+                <Box style={{ width: 1, backgroundColor: 'var(--gray-5)', margin: '0 4px' }} />
+                <IconButton size="3" variant="soft" onClick={handleZoomOut} title="Zoom Out">
+                  <Minus width="18" height="18" />
+                </IconButton>
+                <IconButton size="3" variant="soft" onClick={handleZoomIn} title="Zoom In">
+                  <Plus width="18" height="18" />
+                </IconButton>
+              </Flex>
+            </Box>
           </Box>
         </Box>
 

@@ -106,6 +106,7 @@ export default function MultiModelViewer({
     camera.lowerBetaLimit = 0.1
     camera.upperBetaLimit = Math.PI / 2 - 0.1
     camera.lowerRadiusLimit = 2
+    camera.upperRadiusLimit = 50 // Limit zoom out
     camera.wheelPrecision = 50
     camera.panningSensibility = 100
     cameraRef.current = camera
@@ -177,7 +178,7 @@ export default function MultiModelViewer({
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.8, 0.8, 0.8)
+        ; (gridMesh as any).color = new Color3(0.8, 0.8, 0.8)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -373,11 +374,11 @@ export default function MultiModelViewer({
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-      ;(mesh as any).metadata = {
-        ...((mesh as any).metadata || {}),
-        isTemplate: true,
-        templateModelId: modelId,
-      }
+        ; (mesh as any).metadata = {
+          ...((mesh as any).metadata || {}),
+          isTemplate: true,
+          templateModelId: modelId,
+        }
     })
 
     modelTemplates.set(modelId, meshes)
@@ -456,7 +457,7 @@ export default function MultiModelViewer({
           { lines: offsetLines },
           scene
         )
-        ;(bboxMesh as any).color = new Color3(0.2, 0.6, 1) // Blue color for preview
+          ; (bboxMesh as any).color = new Color3(0.2, 0.6, 1) // Blue color for preview
         bboxMesh.isPickable = false
         bboxMesh.parent = previewRoot
 
@@ -544,11 +545,11 @@ export default function MultiModelViewer({
             clone.position = offset
             clone.isVisible = true
             clone.isPickable = true
-            ;(clone as any).metadata = {
-              instanceId,
-              modelId,
-              isPlaced: true,
-            }
+              ; (clone as any).metadata = {
+                instanceId,
+                modelId,
+                isPlaced: true,
+              }
             clonedMeshes.push(clone)
           }
         })
@@ -586,7 +587,7 @@ export default function MultiModelViewer({
           { lines: bboxLines },
           scene
         )
-        ;(placedBBox as any).color = new Color3(0.2, 0.8, 0.2) // Green for placed
+          ; (placedBBox as any).color = new Color3(0.2, 0.8, 0.2) // Green for placed
         placedBBox.isPickable = false
 
         // Store placed model
@@ -719,7 +720,7 @@ export default function MultiModelViewer({
   // Expose methods for parent component
   useEffect(() => {
     // Attach methods to window for debugging
-    ;(window as any).__multiModelViewer = {
+    ; (window as any).__multiModelViewer = {
       previewModel: previewModelById,
       addModel: addModelToCanvas,
       removeModel: removeModelInstance,
