@@ -24,6 +24,7 @@ import EmailDialog from '@/components/email-dialog'
 import QRDialog from '@/components/qr-dialog'
 import ToastNotification from '@/components/toast-notification'
 import DocsModal from '@/components/docs-modal'
+import ProductSelectionModal from '@/components/product-selection-modal'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
@@ -204,9 +205,27 @@ export default function Page() {
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
+  const [productLine, setProductLine] = useState<'product1' | 'product2' | null>(null)
+  const [showProductModal, setShowProductModal] = useState(true)
+
+  const handleProductLineSelect = (line: 'product1' | 'product2') => {
+    setProductLine(line)
+    setShowProductModal(false)
+
+    // For Product 2, we just clear the catalog products for now (dummy state)
+    // If we want to reload later, we can trigger a fetch here.
+    if (line === 'product2') {
+      setCatalogProducts([])
+    } else {
+      // Trigger a re-fetch or ensure existing products are shown
+      // Since fetching happens in useEffect below, we might need to depend on this state
+    }
+  }
 
   // Fetch products and calculate dimensions
   useEffect(() => {
+    if (productLine === 'product2') return // Don't fetch for product 2 yet
+
     const fetchAndEnrichProducts = async () => {
       try {
         setCatalogLoading(true)
@@ -253,20 +272,21 @@ export default function Page() {
         setCatalogLoading(false)
       }
     }
-
-    if (sceneRef.current) {
-      fetchAndEnrichProducts()
-    } else {
-      // Wait for scene to be ready
-      const interval = setInterval(() => {
-        if (sceneRef.current) {
-          clearInterval(interval)
-          fetchAndEnrichProducts()
-        }
-      }, 500)
-      return () => clearInterval(interval)
+    if (productLine === 'product1') {
+      if (sceneRef.current) {
+        fetchAndEnrichProducts()
+      } else {
+        // Wait for scene to be ready
+        const interval = setInterval(() => {
+          if (sceneRef.current) {
+            clearInterval(interval)
+            fetchAndEnrichProducts()
+          }
+        }, 500)
+        return () => clearInterval(interval)
+      }
     }
-  }, [])
+  }, [productLine])
 
   // Available fabric textures
   const fabricTextures = [
@@ -1258,28 +1278,28 @@ export default function Page() {
     const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
     const currentSnapPoints = getSnapPoints(root, scene)
     if (!currentSnapPoints) return
-  
+   
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
-  
+   
       const otherPoints = getSnapPoints(model.rootNode, scene)
       if (!otherPoints) continue
-  
+   
       for (const myPoint of currentSnapPoints) {
         for (const otherPoint of otherPoints) {
           const dist = Vector3.Distance(myPoint.position, otherPoint.position)
-  
+   
           if (dist < snapThreshold) {
             // Draw a connector line
             const guideLines: Vector3[][] = [
               [myPoint.position, otherPoint.position]
             ]
-  
+   
             const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
               ; (guide as any).color = new Color3(1, 0.5, 0) // Orange
             guide.isPickable = false
             snapGuidesRef.current.push(guide)
-  
+   
             // Draw a small sphere at the snap target
             const sphere = MeshBuilder.CreateSphere('snapPoint', { diameter: 0.3 }, scene)
             sphere.position = otherPoint.position
@@ -3121,6 +3141,11 @@ export default function Page() {
         onExportPDF={handleGeneratePDF}
         onExportImage={handleExportImage}
         onExportGLB={handleExportGLB}
+      />
+
+      <ProductSelectionModal
+        open={showProductModal}
+        onSelect={handleProductLineSelect}
       />
 
       <Box className="app-container">
