@@ -28,6 +28,7 @@ import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/the
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
+// ViewerContextMenu removed - using default camera controls
 import {
   RotateCcw,
   Camera,
@@ -44,6 +45,10 @@ import {
   ZoomIn,
   Plus,
   Minus,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react'
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
@@ -179,7 +184,7 @@ export default function Page() {
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
-  const [showControls, setShowControls] = useState(false)
+  // const [showControls, setShowControls] = useState(false) // Removed controls modal state
   const [toast, setToast] = useState<{
     open: boolean
     title: string
@@ -396,9 +401,12 @@ export default function Page() {
       Vector3.Zero(),
       scene
     )
-    // DISABLE MOUSE CONTROL
-    // camera.attachControl(canvas, true) -> Removed
-    camera.inputs.clear()
+    // RESTORED: Standard camera controls
+    camera.attachControl(canvas, true)
+    // Re-add default inputs for standard 3D navigation
+    // camera.inputs.clear() - REMOVED to keep default inputs
+    // camera.inputs.addMouseWheel() - Default inputs include wheel
+    camera.wheelPrecision = 30
 
     camera.lowerBetaLimit = 0.1
     camera.upperBetaLimit = Math.PI / 2 - 0.1
@@ -1799,7 +1807,7 @@ export default function Page() {
     }
 
     const modelPath = `/Models [ UK ]/Model_${modelId}.glb`
-    const fullPath = `${window.location.origin}${modelPath}`
+    const fullPath = encodeURI(`${window.location.origin}${modelPath}`).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
 
     const response = await fetch(fullPath, { method: 'HEAD' })
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
@@ -2993,16 +3001,23 @@ export default function Page() {
 
   // Camera Control Handlers
   const handleZoomIn = () => {
+    console.log('🔍 Context Menu: Zoom In triggered')
     if (cameraRef.current) {
       const cam = cameraRef.current
+      console.log('Current Radius:', cam.radius)
       cam.radius = Math.max(cam.lowerRadiusLimit || 2, cam.radius - 2)
+    } else {
+      console.error('❌ Camera ref is null')
     }
   }
 
   const handleZoomOut = () => {
+    console.log('🔍 Context Menu: Zoom Out triggered')
     if (cameraRef.current) {
       const cam = cameraRef.current
       cam.radius = Math.min(cam.upperRadiusLimit || 20, cam.radius + 2)
+    } else {
+      console.error('❌ Camera ref is null')
     }
   }
 
@@ -3015,6 +3030,30 @@ export default function Page() {
   const handleRotateRight = () => {
     if (cameraRef.current) {
       cameraRef.current.alpha += Math.PI / 8
+    }
+  }
+
+  const handlePanLeft = () => {
+    if (cameraRef.current) {
+      cameraRef.current.inertialPanningX -= 0.5
+    }
+  }
+
+  const handlePanRight = () => {
+    if (cameraRef.current) {
+      cameraRef.current.inertialPanningX += 0.5
+    }
+  }
+
+  const handlePanUp = () => {
+    if (cameraRef.current) {
+      cameraRef.current.inertialPanningY += 0.5
+    }
+  }
+
+  const handlePanDown = () => {
+    if (cameraRef.current) {
+      cameraRef.current.inertialPanningY -= 0.5
     }
   }
 
@@ -3175,134 +3214,8 @@ export default function Page() {
             )
           })()}
 
-        {/* Controls Modal */}
-        <AnimatePresence>
-          {showControls && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                background: 'rgba(0, 0, 0, 0.7)',
-                zIndex: 40,
-                display: 'flex',
-                alignItems: 'flex-end',
-                justifyContent: 'center',
-                padding: '0',
-              }}
-              onClick={() => setShowControls(false)}
-            >
-              <motion.div
-                initial={{ y: '100%', opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: '100%', opacity: 0 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-                style={{
-                  background: 'white',
-                  width: '100%',
-                  maxWidth: '600px',
-                  borderRadius: '16px 16px 0 0',
-                  padding: '24px',
-                  color: 'black',
-                  maxHeight: '70vh',
-                  overflowY: 'auto',
-                }}
-                onClick={e => e.stopPropagation()}
-              >
-                <Flex justify="between" align="center" mb="4">
-                  <Text size="6" weight="bold" style={{ color: 'black' }}>
-                    CONTROLS
-                  </Text>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setShowControls(false)}
-                    style={{
-                      fontSize: '24px',
-                      lineHeight: 1,
-                      padding: '8px',
-                      color: 'black',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ✕
-                  </Button>
-                </Flex>
+        {/* Controls Modal - Removed in favor of Mouse Menu */}
 
-                <Flex direction="column" gap="4" style={{ marginTop: '24px' }}>
-                  {/* Click to select */}
-                  <Flex gap="3" align="start">
-                    <Box style={{ minWidth: '40px' }}>
-                      <MousePointer2 size={32} color="black" />
-                    </Box>
-                    <Box>
-                      <Text
-                        size="3"
-                        weight="medium"
-                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
-                      >
-                        Click an item to select it
-                      </Text>
-                    </Box>
-                  </Flex>
-
-                  {/* Drag to move */}
-                  <Flex gap="3" align="start">
-                    <Box style={{ minWidth: '40px' }}>
-                      <Hand size={32} color="black" />
-                    </Box>
-                    <Box>
-                      <Text
-                        size="3"
-                        weight="medium"
-                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
-                      >
-                        Click and hold on an item, then drag to move it
-                      </Text>
-                    </Box>
-                  </Flex>
-
-                  {/* Rotate camera */}
-                  <Flex gap="3" align="start">
-                    <Box style={{ minWidth: '40px' }}>
-                      <RotateCw size={32} color="black" />
-                    </Box>
-                    <Box>
-                      <Text
-                        size="3"
-                        weight="medium"
-                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
-                      >
-                        Click and hold outside of items, then drag to rotate the camera
-                      </Text>
-                    </Box>
-                  </Flex>
-
-                  {/* Pinch to zoom */}
-                  <Flex gap="3" align="start">
-                    <Box style={{ minWidth: '40px' }}>
-                      <ZoomIn size={32} color="black" />
-                    </Box>
-                    <Box>
-                      <Text
-                        size="3"
-                        weight="medium"
-                        style={{ color: 'black', display: 'block', marginBottom: '4px' }}
-                      >
-                        Use two-finger pinch to zoom
-                      </Text>
-                    </Box>
-                  </Flex>
-                </Flex>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Material Picker Dialog */}
         <AnimatePresence>
@@ -3515,19 +3428,7 @@ export default function Page() {
             <Maximize size={16} />
           </IconButton>
 
-          <IconButton
-            onClick={() => setShowControls(true)}
-            className="action-btn"
-            style={{
-              backgroundColor: 'black',
-              color: 'white',
-              border: '1px solid white',
-            }}
-            variant="solid"
-            title="Controls"
-          >
-            <MousePointer2 size={16} />
-          </IconButton>
+          {/* Controls Button - Removed */}
 
           {/* Info Button */}
           <IconButton
@@ -3558,7 +3459,7 @@ export default function Page() {
                 height: '100%',
                 display: 'block',
                 outline: 'none',
-                touchAction: 'none',
+                touchAction: 'pan-y', // Allow vertical pan for wheel zoom
               }}
               onContextMenu={e => e.preventDefault()}
             />
@@ -3576,38 +3477,7 @@ export default function Page() {
               </Box>
             )}
 
-            {/* Camera Controls Overlay */}
-            <Box
-              style={{
-                position: 'absolute',
-                bottom: 20,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                zIndex: 100,
-                display: 'flex',
-                gap: '12px',
-                backgroundColor: 'rgba(255, 255, 255, 0.9)',
-                padding: '8px 16px',
-                borderRadius: '24px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-              }}
-            >
-              <Flex gap="2">
-                <IconButton size="3" variant="soft" onClick={handleRotateLeft} title="Rotate Left">
-                  <RotateCcw width="18" height="18" />
-                </IconButton>
-                <IconButton size="3" variant="soft" onClick={handleRotateRight} title="Rotate Right">
-                  <RotateCw width="18" height="18" />
-                </IconButton>
-                <Box style={{ width: 1, backgroundColor: 'var(--gray-5)', margin: '0 4px' }} />
-                <IconButton size="3" variant="soft" onClick={handleZoomOut} title="Zoom Out">
-                  <Minus width="18" height="18" />
-                </IconButton>
-                <IconButton size="3" variant="soft" onClick={handleZoomIn} title="Zoom In">
-                  <Plus width="18" height="18" />
-                </IconButton>
-              </Flex>
-            </Box>
+            {/* Camera Controls Overlay - Removed in favor of Mouse Menu */}
           </Box>
         </Box>
 

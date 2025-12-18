@@ -27,6 +27,7 @@ import '@babylonjs/loaders'
 import { Box, Button, Flex, IconButton } from '@radix-ui/themes'
 import { Plus, Minus, RotateCcw, RotateCw } from 'lucide-react'
 import '@radix-ui/themes/styles.css'
+// ViewerContextMenu removed - using default camera controls
 
 interface MeshInfo {
   id: string
@@ -162,9 +163,10 @@ export default function BabylonViewer({
       camera.checkCollisions = true
       camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
 
-      // DISABLE ALL MOUSE INPUTS
-      // camera.attachControl(canvas, true) -> Removed to disable mouse/touch
-      camera.inputs.clear() // Clear all inputs to be sure
+      // RESTORED: Standard camera interaction
+      camera.attachControl(canvas, true)
+      // Default inputs are now enabled for full 3D navigation
+      camera.wheelPrecision = 50
 
       if (onCameraReady) {
         try {
@@ -619,6 +621,67 @@ export default function BabylonViewer({
   const handleRotateLeft = () => (window as any).__babylonControls?.rotateLeft()
   const handleRotateRight = () => (window as any).__babylonControls?.rotateRight()
 
+  // Move / Nudge Logic
+  const handleMove = (direction: 'up' | 'down' | 'left' | 'right') => {
+    const scene = sceneRef.current
+    if (!scene) return
+
+    // Find selected model (simplistic approach: check global selection or find last selected)
+    // We can use the selectedInstanceId from window if available, or just the global concept of selection
+    const selectedId = (window as any)._selectedInstanceId
+    if (!selectedId) {
+      console.log('No model selected to move')
+      return
+    }
+
+    // Find the root node
+    const root = scene.getTransformNodeByName(selectedId)
+    if (!root) return
+
+    const MOVE_STEP = 50 // mm
+
+    // Move relative to camera view
+    const camera = scene.activeCamera as ArcRotateCamera
+    if (!camera) return
+
+    // Calculate vectors based on camera beta/alpha
+    // But for furniture, we usually just want to move on X/Z plane relative to screen
+    // Simple approach:
+    // Left/Right: Perpendicular to camera-target direction
+    // Up/Down (Forward/Back): Along camera-target direction, projected on ground
+
+    const forward = camera.target.subtract(camera.position)
+    forward.y = 0
+    forward.normalize()
+
+    const right = Vector3.Cross(Vector3.Up(), forward)
+    right.normalize()
+
+    const moveVector = Vector3.Zero()
+
+    if (direction === 'left') moveVector.addInPlace(right.scale(MOVE_STEP)) // Actually right vector points right, so add positive for right, sub for left?
+    // Wait, Cross(Up, Forward) -> Right?
+    // Up=(0,1,0), Forward=(0,0,1) -> (1,0,0) Correct.
+
+    if (direction === 'left') moveVector.subtractInPlace(right.scale(MOVE_STEP))
+    if (direction === 'right') moveVector.addInPlace(right.scale(MOVE_STEP))
+    if (direction === 'up') moveVector.addInPlace(forward.scale(MOVE_STEP)) // Forward
+    if (direction === 'down') moveVector.subtractInPlace(forward.scale(MOVE_STEP)) // Backward
+
+    root.position.addInPlace(moveVector)
+  }
+
+  const handleResetView = () => {
+    const scene = sceneRef.current
+    if (scene && scene.activeCamera) {
+      const camera = scene.activeCamera as ArcRotateCamera
+      camera.alpha = Math.PI / 2
+      camera.beta = Math.PI / 2.5
+      camera.radius = 10
+      camera.setTarget(Vector3.Zero())
+    }
+  }
+
   // Track last processed addSignal to avoid duplicate processing
   const lastAddSignalRef = useRef<number>(0)
   // Track last processed removeSignal to avoid duplicate processing
@@ -867,40 +930,8 @@ export default function BabylonViewer({
     }
   }, [addSignal])
 
-  // Controls UI
-  const ControlsOverride = !isThumbnail ? (
-    <Box
-      style={{
-        position: 'absolute',
-        bottom: 20,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 100,
-        display: 'flex',
-        gap: '12px',
-        backgroundColor: 'rgba(255, 255, 255, 0.9)',
-        padding: '8px 16px',
-        borderRadius: '24px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-      }}
-    >
-      <Flex gap="2">
-        <IconButton size="3" variant="soft" onClick={handleRotateLeft} title="Rotate Left">
-          <RotateCcw width="18" height="18" />
-        </IconButton>
-        <IconButton size="3" variant="soft" onClick={handleRotateRight} title="Rotate Right">
-          <RotateCw width="18" height="18" />
-        </IconButton>
-        <Box style={{ width: 1, backgroundColor: 'var(--gray-5)', margin: '0 4px' }} />
-        <IconButton size="3" variant="soft" onClick={handleZoomOut} title="Zoom Out">
-          <Minus width="18" height="18" />
-        </IconButton>
-        <IconButton size="3" variant="soft" onClick={handleZoomIn} title="Zoom In">
-          <Plus width="18" height="18" />
-        </IconButton>
-      </Flex>
-    </Box>
-  ) : null
+  // Controls UI - Removed in favor of Mouse Menu
+  const ControlsOverride = null
 
   // respond to remove-signal: dispose the most recent instance for the specified model id
   useEffect(() => {
