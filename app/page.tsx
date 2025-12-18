@@ -411,7 +411,7 @@ export default function Page() {
       camera.inputs.addMouseWheel();
     }
 
-    camera.wheelPrecision = 2 // Extremely responsive zoom (lower is faster)
+    camera.wheelPrecision = 50 // Standard precision since we might handle manually
 
     // Debug logging removed
 
@@ -3457,7 +3457,31 @@ export default function Page() {
                 outline: 'none',
                 touchAction: 'none', // Allow vertical pan for wheel zoom
               }}
-              onContextMenu={e => e.preventDefault()}
+              onWheel={(e) => {
+                // Manual zoom handler with INERTIA for smoothness
+                if (cameraRef.current) {
+                  const camera = cameraRef.current
+
+                  // Prevent default browser scrolling
+                  // e.preventDefault(); // Optional, might block page scroll if needed
+
+                  // Calculate delta using the same logic as Babylon's internal input
+                  // deltaY is usually around 100 per tick on mouse.
+                  // We normalize/scale it.
+                  let delta = e.deltaY;
+
+                  // Basic scaling
+                  const wheelPrecision = 5; // Higher = slower/more precise. 5 is good for responsiveness.
+
+                  // Apply to inertial offset for smooth damping
+                  // Note: wheelPrecision in native input divides the delta.
+                  // We'll mimic this: delta / precision
+                  const zoomAmount = delta * 0.01;
+
+                  // Add to inertial offset (Babylon engine handles the smoothing)
+                  camera.inertialRadiusOffset += zoomAmount;
+                }
+              }}
             />
 
             {isLoading && (
