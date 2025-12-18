@@ -3479,7 +3479,8 @@ export default function Page() {
                   const zoomAmount = delta * 0.01;
 
                   // Add to inertial offset (Babylon engine handles the smoothing)
-                  camera.inertialRadiusOffset += zoomAmount;
+                  // INVERTED: User requested inversion
+                  camera.inertialRadiusOffset -= zoomAmount;
                 }
               }}
             />
