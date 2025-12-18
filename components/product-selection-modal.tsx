@@ -3,6 +3,7 @@
 import React from 'react'
 import { Box, Text, Flex, Button } from '@radix-ui/themes'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Armchair, Sparkles } from 'lucide-react'
 
 interface ProductSelectionModalProps {
     open: boolean
@@ -98,10 +99,9 @@ export default function ProductSelectionModal({ open, onSelect }: ProductSelecti
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        fontSize: '24px'
                                     }}
                                 >
-                                    🛋️
+                                    <Armchair size={32} />
                                 </Box>
                                 <Flex direction="column" align="center">
                                     <Text weight="bold" size="4">Product 1</Text>
@@ -144,10 +144,9 @@ export default function ProductSelectionModal({ open, onSelect }: ProductSelecti
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        fontSize: '24px'
                                     }}
                                 >
-                                    ✨
+                                    <Sparkles size={32} />
                                 </Box>
                                 <Flex direction="column" align="center">
                                     <Text weight="bold" size="4">Product 2</Text>
