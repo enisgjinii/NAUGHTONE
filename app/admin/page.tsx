@@ -1,0 +1,1409 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import {
+  Box,
+  Text,
+  Flex,
+  Button,
+  TextField,
+  Card,
+  Table,
+  IconButton,
+  Dialog,
+  Spinner,
+  Badge,
+  Switch,
+  Grid,
+  Avatar,
+  Separator,
+  ScrollArea,
+  Tooltip,
+} from '@radix-ui/themes'
+import {
+  Lock,
+  Plus,
+  Pencil,
+  Trash2,
+  ArrowLeft,
+  Upload,
+  FileBox,
+  Settings,
+  Image as ImageIcon,
+  CheckCircle2,
+  AlertCircle,
+  LayoutDashboard,
+  LogOut,
+  Box as BoxIcon,
+  Search,
+  MoreHorizontal,
+  Calendar,
+  Database,
+} from 'lucide-react'
+import {
+  verifyAdmin,
+  getProducts,
+  updateProductMetadata,
+  uploadModel,
+  uploadThumbnail,
+  deleteModel,
+  getSettings,
+  updateSettings,
+} from './actions'
+import Link from 'next/link'
+import {
+  PieChart,
+  Pie,
+  Cell,
+  ResponsiveContainer,
+  Tooltip as RechartsTooltip,
+  Legend,
+} from 'recharts'
+import { toast } from 'sonner'
+import Cookies from 'js-cookie'
+
+interface Product {
+  id: number
+  name: string
+  dimensions: string
+  line: string
+  file: string
+  size?: string // New field
+  lastModified?: string // New field
+}
+
+export default function AdminPage() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [activeView, setActiveView] = useState('dashboard') // dashboard, products, settings
+
+  const [products, setProducts] = useState<Product[]>([])
+  const [configSettings, setConfigSettings] = useState<any>({})
+  const [isDataLoading, setIsDataLoading] = useState(false)
+
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
+
+  // Delete Safety Modal
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
+
+  // New product state
+  const [newName, setNewName] = useState('')
+  const [newDimensions, setNewDimensions] = useState('')
+  const [newId, setNewId] = useState('')
+  const [newLine, setNewLine] = useState('product1')
+  const [selectedModelFile, setSelectedModelFile] = useState<File | null>(null)
+  const [selectedThumbFile, setSelectedThumbFile] = useState<File | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+
+  useEffect(() => {
+    // Check for existing session
+    const session = Cookies.get('admin_session')
+    if (session === 'true') {
+      setIsAuthenticated(true)
+      loadData()
+    }
+  }, [])
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+    const isOk = await verifyAdmin(password)
+    if (isOk) {
+      setIsAuthenticated(true)
+      Cookies.set('admin_session', 'true', { expires: 1 }) // 1 day expiry
+      toast.success('Welcome back, Admin')
+      loadData()
+    } else {
+      toast.error('Invalid Access Key')
+    }
+    setLoading(false)
+  }
+
+  const handleLogout = () => {
+    Cookies.remove('admin_session')
+    setIsAuthenticated(false)
+    setPassword('')
+    toast.info('Session ended')
+  }
+
+  const loadData = async () => {
+    setIsDataLoading(true)
+    const [prodResult, setResult] = await Promise.all([getProducts(), getSettings()])
+    if (prodResult.success) setProducts(prodResult.products || [])
+    if (setResult.success) setConfigSettings(setResult.settings)
+    setIsDataLoading(false)
+  }
+
+  const handleUpdate = async () => {
+    if (!editingProduct) return
+    setLoading(true)
+    const result = await updateProductMetadata(
+      editingProduct.id,
+      editingProduct.name,
+      editingProduct.dimensions,
+      editingProduct.line
+    )
+
+    if (selectedThumbFile) {
+      await uploadThumbnail(editingProduct.id, selectedThumbFile)
+    }
+
+    if (result.success) {
+      setIsEditDialogOpen(false)
+      setSelectedThumbFile(null)
+      toast.success('Product updated successfully')
+      loadData()
+    } else {
+      toast.error(result.error)
+    }
+    setLoading(false)
+  }
+
+  const handleAdd = async () => {
+    if (!newName || !newId) return
+    setLoading(true)
+
+    // Save metadata
+    const metaResult = await updateProductMetadata(Number(newId), newName, newDimensions, newLine)
+
+    // Upload files
+    if (metaResult.success) {
+      if (selectedModelFile) await uploadModel(Number(newId), selectedModelFile)
+      if (selectedThumbFile) await uploadThumbnail(Number(newId), selectedThumbFile)
+
+      toast.success('New Asset Registered', {
+        description: `${newName} (ID: ${newId}) added to catalog.`,
+      })
+    } else {
+      toast.error('Failed to create product')
+    }
+
+    setIsAddDialogOpen(false)
+    setNewName('')
+    setNewDimensions('')
+    setNewId('')
+    setNewLine('product1')
+    setSelectedModelFile(null)
+    setSelectedThumbFile(null)
+    loadData()
+    setLoading(false)
+  }
+
+  const handleSaveSettings = async () => {
+    setLoading(true)
+    const result = await updateSettings(configSettings)
+    if (result.success) {
+      toast.success('Configuration Deployed', {
+        description: 'Global physics settings have been updated.',
+      })
+    } else {
+      toast.error(result.error)
+    }
+    setLoading(false)
+  }
+
+  const handleDelete = async () => {
+    if (!productToDelete) return
+    if (deleteConfirmation !== 'DELETE') {
+      toast.error('Please type DELETE to confirm')
+      return
+    }
+
+    setLoading(true)
+    const result = await deleteModel(productToDelete.id)
+    if (result.success) {
+      toast.success('Asset Deleted', { description: 'Files and metadata removed permanently.' })
+      setProductToDelete(null)
+      setDeleteConfirmation('')
+      loadData()
+    } else {
+      toast.error(result.error)
+    }
+    setLoading(false)
+  }
+
+  const filteredProducts = products.filter(
+    p =>
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.id.toString().includes(searchQuery)
+  )
+
+  // Stats calculation
+  const totalModels = products.length
+  const standardCount = products.filter(p => p.line === 'product1').length
+  const prototypeCount = products.filter(p => p.line === 'product2').length
+
+  // Calculate real total storage from size string
+  const totalSizeMB = products.reduce((acc, p) => acc + parseFloat(p.size || '0'), 0).toFixed(1)
+
+  // Chart Data
+  const chartData = [
+    { name: 'Standard Line', value: standardCount, color: '#3b82f6' },
+    { name: 'Prototype Line', value: prototypeCount, color: '#a855f7' },
+  ]
+
+  if (!isAuthenticated) {
+    return (
+      <Box
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'radial-gradient(circle at top right, #e2e8f0, #f8fafc)',
+        }}
+      >
+        <Card
+          style={{
+            width: '100%',
+            maxWidth: '420px',
+            padding: '48px',
+            borderRadius: '32px',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)',
+            backdropFilter: 'blur(20px)',
+            backgroundColor: 'rgba(255,255,255,0.85)',
+            border: '1px solid rgba(255,255,255,0.5)',
+          }}
+        >
+          <Flex direction="column" align="center" gap="6">
+            <Box
+              style={{
+                background: 'linear-gradient(135deg, #0f172a, #334155)',
+                padding: '20px',
+                borderRadius: '24px',
+                boxShadow: '0 10px 25px -5px rgba(0,0,0, 0.3)',
+              }}
+            >
+              <BoxIcon size={40} color="white" />
+            </Box>
+            <Flex direction="column" align="center" gap="2">
+              <Text size="8" weight="bold" style={{ letterSpacing: '-0.03em', color: '#1e293b' }}>
+                NaughtOne
+              </Text>
+              <Text size="3" color="gray" weight="medium">
+                Admin Control Center
+              </Text>
+            </Flex>
+
+            <form onSubmit={handleLogin} style={{ width: '100%', marginTop: '16px' }}>
+              <Flex direction="column" gap="4">
+                <Box style={{ position: 'relative' }}>
+                  <TextField.Root
+                    type="password"
+                    placeholder="Enter Access Key"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    style={{
+                      height: '56px',
+                      borderRadius: '16px',
+                      fontSize: '16px',
+                      paddingLeft: '48px',
+                      backgroundColor: '#f1f5f9',
+                      border: 'none',
+                    }}
+                  />
+                  <Box
+                    style={{
+                      position: 'absolute',
+                      left: '16px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#64748b',
+                    }}
+                  >
+                    <Lock size={20} />
+                  </Box>
+                </Box>
+
+                <Button
+                  size="4"
+                  style={{
+                    width: '100%',
+                    height: '56px',
+                    borderRadius: '16px',
+                    cursor: 'pointer',
+                    backgroundColor: '#0f172a',
+                    fontSize: '16px',
+                    fontWeight: 600,
+                  }}
+                  disabled={loading}
+                >
+                  {loading ? <Spinner /> : 'Authenticate System'}
+                </Button>
+              </Flex>
+            </form>
+            <Link href="/" style={{ textDecoration: 'none' }}>
+              <Text
+                size="2"
+                color="gray"
+                style={{
+                  textAlign: 'center',
+                  display: 'block',
+                  padding: '8px',
+                  cursor: 'pointer',
+                  opacity: 0.7,
+                }}
+              >
+                ← Return to Configurator
+              </Text>
+            </Link>
+          </Flex>
+        </Card>
+      </Box>
+    )
+  }
+
+  return (
+    <Flex style={{ height: '100vh', backgroundColor: '#F8FAFC' }}>
+      {/* Sidebar */}
+      <Box
+        style={{
+          width: '280px',
+          backgroundColor: '#fff',
+          borderRight: '1px solid #E2E8F0',
+          display: 'flex',
+          flexDirection: 'column',
+          zIndex: 20,
+        }}
+      >
+        <Box p="6">
+          <Flex align="center" gap="3" mb="8">
+            <Box
+              style={{
+                width: 40,
+                height: 40,
+                background: '#0F172A',
+                borderRadius: 10,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <BoxIcon color="white" size={22} />
+            </Box>
+            <Box>
+              <Text weight="bold" size="4" style={{ letterSpacing: '-0.02em' }}>
+                NaughtOne
+              </Text>
+              <Badge color="gray" variant="surface" radius="full">
+                v2.0 Admin
+              </Badge>
+            </Box>
+          </Flex>
+
+          <Flex direction="column" gap="2">
+            <NavButton
+              active={activeView === 'dashboard'}
+              icon={<LayoutDashboard size={20} />}
+              label="Overview"
+              onClick={() => setActiveView('dashboard')}
+            />
+            <NavButton
+              active={activeView === 'products'}
+              icon={<FileBox size={20} />}
+              label="Products Catalog"
+              onClick={() => setActiveView('products')}
+            />
+            <NavButton
+              active={activeView === 'settings'}
+              icon={<Settings size={20} />}
+              label="Global Settings"
+              onClick={() => setActiveView('settings')}
+            />
+          </Flex>
+        </Box>
+
+        <Box
+          style={{ marginTop: 'auto', borderTop: '1px solid #E2E8F0', backgroundColor: '#FAFAFA' }}
+          p="5"
+        >
+          <Flex align="center" justify="between">
+            <Flex align="center" gap="3">
+              <Avatar size="3" fallback="AD" radius="full" color="gray" variant="solid" />
+              <Box>
+                <Text size="2" weight="bold">
+                  Admin User
+                </Text>
+                <Text size="1" color="green">
+                  ● Online
+                </Text>
+              </Box>
+            </Flex>
+            <Tooltip content="Logout">
+              <IconButton
+                variant="ghost"
+                color="gray"
+                onClick={handleLogout}
+                style={{ cursor: 'pointer' }}
+              >
+                <LogOut size={18} />
+              </IconButton>
+            </Tooltip>
+          </Flex>
+        </Box>
+      </Box>
+
+      {/* Main Content Area */}
+      <Flex direction="column" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+        {/* Helper Header for Mobile/Context */}
+        <Box
+          style={{
+            borderBottom: '1px solid #E2E8F0',
+            backgroundColor: 'rgba(255,255,255,0.8)',
+            backdropFilter: 'blur(10px)',
+            padding: '20px 32px',
+            position: 'sticky',
+            top: 0,
+            zIndex: 10,
+          }}
+        >
+          <Flex justify="between" align="center">
+            <Box>
+              <Text size="6" weight="bold" style={{ letterSpacing: '-0.02em', color: '#0F172A' }}>
+                {activeView === 'dashboard' && 'System Overview'}
+                {activeView === 'products' && 'Product Catalog'}
+                {activeView === 'settings' && 'Global Configuration'}
+              </Text>
+              <Text size="2" color="gray" mt="1">
+                {activeView === 'dashboard' && 'Welcome back. Here is what is happening today.'}
+                {activeView === 'products' && 'Manage your entire furniture library.'}
+                {activeView === 'settings' && 'Fine-tune the configurator experience.'}
+              </Text>
+            </Box>
+            <Link href="/" style={{ textDecoration: 'none' }}>
+              <Button
+                variant="surface"
+                color="gray"
+                highContrast
+                style={{ borderRadius: '10px', height: '40px', cursor: 'pointer' }}
+              >
+                <ArrowLeft size={16} /> Open Configurator
+              </Button>
+            </Link>
+          </Flex>
+        </Box>
+
+        <ScrollArea>
+          <Box p="8" style={{ maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
+            {/* DASHBOARD VIEW */}
+            {activeView === 'dashboard' && (
+              <Flex direction="column" gap="6">
+                <Grid columns="4" gap="6">
+                  <StatCard
+                    label="Total Models"
+                    value={totalModels.toString()}
+                    icon={<BoxIcon />}
+                    trend="+2 new"
+                  />
+                  <StatCard
+                    label="Standard Line"
+                    value={standardCount.toString()}
+                    icon={<CheckCircle2 />}
+                    color="blue"
+                  />
+                  <StatCard
+                    label="Prototype Line"
+                    value={prototypeCount.toString()}
+                    icon={<AlertCircle />}
+                    color="purple"
+                  />
+                  <StatCard
+                    label="Storage Impact"
+                    value={`${totalSizeMB} MB`}
+                    icon={<Database />}
+                    color="gray"
+                  />
+                </Grid>
+
+                <Grid columns="3" gap="6" style={{ marginTop: '16px' }}>
+                  {/* Distribution Chart */}
+                  <Card
+                    style={{
+                      padding: '32px',
+                      borderRadius: '24px',
+                      gridColumn: 'span 2',
+                      boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)',
+                    }}
+                  >
+                    <Flex justify="between" align="center" mb="4">
+                      <Text size="4" weight="bold" as="div">
+                        Catalog Distribution
+                      </Text>
+                      <Badge color="gray" variant="soft" highContrast>
+                        Real-time Data
+                      </Badge>
+                    </Flex>
+                    <Box style={{ height: '350px', width: '100%' }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={chartData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={80}
+                            outerRadius={120}
+                            paddingAngle={5}
+                            dataKey="value"
+                          >
+                            {chartData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <RechartsTooltip
+                            contentStyle={{
+                              borderRadius: '12px',
+                              border: 'none',
+                              boxShadow: '0 10px 30px rgba(0,0,0,0.1)',
+                            }}
+                          />
+                          <Legend verticalAlign="bottom" height={36} iconType="circle" />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </Box>
+                  </Card>
+
+                  {/* Quick Actions & Status */}
+                  <Flex direction="column" gap="6">
+                    <Card
+                      style={{
+                        padding: '32px',
+                        borderRadius: '24px',
+                        boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)',
+                      }}
+                    >
+                      <Text size="3" weight="bold" mb="5" as="div">
+                        Quick Actions
+                      </Text>
+                      <Flex direction="column" gap="4">
+                        <Button
+                          size="4"
+                          onClick={() => {
+                            setActiveView('products')
+                            setIsAddDialogOpen(true)
+                          }}
+                          style={{ width: '100%', cursor: 'pointer', borderRadius: '12px' }}
+                        >
+                          <Plus size={18} /> Add New Product
+                        </Button>
+                        <Button
+                          size="4"
+                          variant="soft"
+                          onClick={() => setActiveView('settings')}
+                          style={{ width: '100%', cursor: 'pointer', borderRadius: '12px' }}
+                        >
+                          <Settings size={18} /> Adjust Tolerances
+                        </Button>
+                      </Flex>
+                    </Card>
+
+                    <Card
+                      style={{
+                        padding: '32px',
+                        borderRadius: '24px',
+                        background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                        color: 'white',
+                      }}
+                    >
+                      <Flex justify="between" align="start">
+                        <Box>
+                          <Text size="3" weight="bold" as="div">
+                            System Healthy
+                          </Text>
+                          <Text size="2" style={{ opacity: 0.9 }}>
+                            All systems operational.
+                          </Text>
+                        </Box>
+                        <Box
+                          style={{
+                            backgroundColor: 'rgba(255,255,255,0.2)',
+                            borderRadius: '50%',
+                            padding: '8px',
+                          }}
+                        >
+                          <CheckCircle2 color="white" />
+                        </Box>
+                      </Flex>
+
+                      <Box
+                        mt="6"
+                        style={{
+                          backgroundColor: 'rgba(0,0,0,0.1)',
+                          padding: '12px',
+                          borderRadius: '12px',
+                        }}
+                      >
+                        <Flex justify="between" align="center">
+                          <Text size="1" weight="medium">
+                            Last Sync
+                          </Text>
+                          <Text size="1" weight="bold">
+                            {new Date().toLocaleTimeString()}
+                          </Text>
+                        </Flex>
+                      </Box>
+                    </Card>
+                  </Flex>
+                </Grid>
+              </Flex>
+            )}
+
+            {/* PRODUCTS VIEW */}
+            {activeView === 'products' && (
+              <Flex direction="column" gap="4">
+                <Flex justify="between" align="center" mb="2">
+                  <TextField.Root
+                    placeholder="Search by name or ID..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    style={{ width: '320px', height: '44px' }}
+                  >
+                    <TextField.Slot>
+                      <Search size={18} />
+                    </TextField.Slot>
+                  </TextField.Root>
+                  <Button
+                    size="3"
+                    onClick={() => setIsAddDialogOpen(true)}
+                    style={{
+                      borderRadius: '10px',
+                      cursor: 'pointer',
+                      paddingLeft: '20px',
+                      paddingRight: '20px',
+                    }}
+                  >
+                    <Plus size={18} /> Create New
+                  </Button>
+                </Flex>
+
+                <Card
+                  style={{
+                    padding: '0',
+                    borderRadius: '24px',
+                    overflow: 'hidden',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 4px 20px -5px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  {isDataLoading ? (
+                    <Flex align="center" justify="center" p="9">
+                      <Spinner size="3" />
+                    </Flex>
+                  ) : (
+                    <Table.Root variant="surface">
+                      <Table.Header>
+                        <Table.Row style={{ backgroundColor: '#F8FAFC', height: '48px' }}>
+                          <Table.ColumnHeaderCell>Asset</Table.ColumnHeaderCell>
+                          <Table.ColumnHeaderCell>Identification</Table.ColumnHeaderCell>
+                          <Table.ColumnHeaderCell>Classification</Table.ColumnHeaderCell>
+                          <Table.ColumnHeaderCell>Specs</Table.ColumnHeaderCell>
+                          <Table.ColumnHeaderCell>File Stats</Table.ColumnHeaderCell>
+                          <Table.ColumnHeaderCell align="right">Controls</Table.ColumnHeaderCell>
+                        </Table.Row>
+                      </Table.Header>
+
+                      <Table.Body>
+                        {filteredProducts.map(product => (
+                          <Table.Row
+                            key={product.id}
+                            align="center"
+                            style={{ verticalAlign: 'middle', height: '72px' }}
+                          >
+                            <Table.Cell>
+                              <Box
+                                style={{
+                                  width: '56px',
+                                  height: '56px',
+                                  background: '#fff',
+                                  borderRadius: '12px',
+                                  overflow: 'hidden',
+                                  border: '1px solid #E2E8F0',
+                                  padding: '4px',
+                                }}
+                              >
+                                <img
+                                  src={`/thumbnails/MODEL_${product.id}.png`}
+                                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                  onError={e => (e.currentTarget.style.display = 'none')}
+                                />
+                              </Box>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Flex direction="column">
+                                <Text size="2" weight="bold">
+                                  {product.name}
+                                </Text>
+                                <Text size="1" color="gray">
+                                  ID: #{product.id.toString().padStart(4, '0')}
+                                </Text>
+                              </Flex>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Badge
+                                color={product.line === 'product1' ? 'blue' : 'purple'}
+                                variant="soft"
+                                radius="full"
+                                size="2"
+                              >
+                                {product.line === 'product1' ? 'Standard Line' : 'Prototype Line'}
+                              </Badge>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Text size="2" color="gray">
+                                {product.dimensions}
+                              </Text>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Flex direction="column" gap="1">
+                                <Badge
+                                  variant="outline"
+                                  color="gray"
+                                  style={{ width: 'fit-content' }}
+                                >
+                                  {product.size || 'Unknown'}
+                                </Badge>
+                                <Text size="1" color="gray" style={{ fontSize: '11px' }}>
+                                  {product.lastModified
+                                    ? new Date(product.lastModified).toLocaleDateString()
+                                    : '-'}
+                                </Text>
+                              </Flex>
+                            </Table.Cell>
+                            <Table.Cell align="right">
+                              <Flex gap="2" justify="end">
+                                <IconButton
+                                  variant="ghost"
+                                  color="gray"
+                                  onClick={() => {
+                                    setEditingProduct(product)
+                                    setIsEditDialogOpen(true)
+                                  }}
+                                  style={{ cursor: 'pointer' }}
+                                >
+                                  <Pencil size={18} />
+                                </IconButton>
+                                <IconButton
+                                  variant="ghost"
+                                  color="red"
+                                  onClick={() => {
+                                    setProductToDelete(product)
+                                    setDeleteConfirmation('')
+                                  }}
+                                  style={{ cursor: 'pointer' }}
+                                >
+                                  <Trash2 size={18} />
+                                </IconButton>
+                              </Flex>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Root>
+                  )}
+                </Card>
+              </Flex>
+            )}
+
+            {/* SETTINGS VIEW */}
+            {activeView === 'settings' && (
+              <Box style={{ maxWidth: '800px', margin: '0 auto' }}>
+                <Card
+                  style={{
+                    padding: '48px',
+                    borderRadius: '32px',
+                    boxShadow: '0 20px 40px -10px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  <Flex align="center" gap="4" mb="8">
+                    <Box p="3" style={{ background: '#F1F5F9', borderRadius: '16px' }}>
+                      <Settings size={32} color="#475569" />
+                    </Box>
+                    <Box>
+                      <Text size="5" weight="bold" as="div">
+                        Configuration Engine
+                      </Text>
+                      <Text size="2" color="gray">
+                        Modify global simulation parameters
+                      </Text>
+                    </Box>
+                  </Flex>
+
+                  <Separator my="6" size="4" />
+
+                  <Grid columns="2" gap="8">
+                    <Box>
+                      <Text
+                        size="2"
+                        weight="bold"
+                        mb="4"
+                        color="gray"
+                        style={{ letterSpacing: '1px' }}
+                      >
+                        PHYSICS ENGINE
+                      </Text>
+                      <Flex direction="column" gap="5">
+                        <label>
+                          <Text as="div" size="2" mb="2" weight="medium">
+                            Snap Tolerance (cm)
+                          </Text>
+                          <TextField.Root
+                            type="number"
+                            size="3"
+                            value={configSettings.snapTolerance || ''}
+                            onChange={e =>
+                              setConfigSettings({
+                                ...configSettings,
+                                snapTolerance: parseFloat(e.target.value),
+                              })
+                            }
+                          />
+                          <Text size="1" color="gray" mt="2">
+                            Distance at which modules connect automatically.
+                          </Text>
+                        </label>
+                        <label>
+                          <Text as="div" size="2" mb="2" weight="medium">
+                            Grid Size (m)
+                          </Text>
+                          <TextField.Root
+                            type="number"
+                            size="3"
+                            step="0.1"
+                            value={configSettings.gridSize || ''}
+                            onChange={e =>
+                              setConfigSettings({
+                                ...configSettings,
+                                gridSize: parseFloat(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      </Flex>
+                    </Box>
+
+                    <Box>
+                      <Text
+                        size="2"
+                        weight="bold"
+                        mb="4"
+                        color="gray"
+                        style={{ letterSpacing: '1px' }}
+                      >
+                        VISUAL ENVIRONMENT
+                      </Text>
+                      <Flex direction="column" gap="5">
+                        <label>
+                          <Text as="div" size="2" mb="2" weight="medium">
+                            Lighting Intensity
+                          </Text>
+                          <TextField.Root
+                            type="number"
+                            size="3"
+                            step="0.1"
+                            value={configSettings.environmentIntensity || ''}
+                            onChange={e =>
+                              setConfigSettings({
+                                ...configSettings,
+                                environmentIntensity: parseFloat(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+
+                        <Card
+                          variant="ghost"
+                          style={{
+                            padding: '20px',
+                            border: '1px solid #E2E8F0',
+                            borderRadius: '16px',
+                          }}
+                        >
+                          <Flex justify="between" align="center" mb="4">
+                            <Text size="2" weight="medium">
+                              Show Measurements
+                            </Text>
+                            <Switch
+                              size="3"
+                              checked={configSettings.showMeasurements}
+                              onCheckedChange={val =>
+                                setConfigSettings({ ...configSettings, showMeasurements: val })
+                              }
+                            />
+                          </Flex>
+                          <Flex justify="between" align="center">
+                            <Text size="2" weight="medium">
+                              Enable Shadows
+                            </Text>
+                            <Switch
+                              size="3"
+                              checked={configSettings.showShadows}
+                              onCheckedChange={val =>
+                                setConfigSettings({ ...configSettings, showShadows: val })
+                              }
+                            />
+                          </Flex>
+                        </Card>
+                      </Flex>
+                    </Box>
+                  </Grid>
+
+                  <Box
+                    mt="8"
+                    pt="6"
+                    style={{
+                      borderTop: '1px solid #E2E8F0',
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                    }}
+                  >
+                    <Button
+                      size="4"
+                      onClick={handleSaveSettings}
+                      disabled={loading}
+                      style={{
+                        paddingLeft: 32,
+                        paddingRight: 32,
+                        cursor: 'pointer',
+                        borderRadius: '12px',
+                      }}
+                    >
+                      {loading ? <Spinner /> : 'Deploy Configuration'}
+                    </Button>
+                  </Box>
+                </Card>
+              </Box>
+            )}
+          </Box>
+        </ScrollArea>
+      </Flex>
+
+      {/* CREATE DIALOG */}
+      <Dialog.Root open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+        <Dialog.Content style={{ maxWidth: 550, borderRadius: '24px', padding: '36px' }}>
+          <Dialog.Title size="5" mb="2">
+            Initialize New Model
+          </Dialog.Title>
+          <Dialog.Description size="2" mb="6" color="gray">
+            Register a new furniture asset to the cloud.
+          </Dialog.Description>
+
+          <Flex direction="column" gap="5">
+            <Flex gap="4">
+              <label style={{ flex: 1 }}>
+                <Text size="2" mb="1" weight="bold" as="div">
+                  Model ID
+                </Text>
+                <TextField.Root
+                  size="3"
+                  type="number"
+                  value={newId}
+                  onChange={e => setNewId(e.target.value)}
+                />
+              </label>
+              <label style={{ flex: 2 }}>
+                <Text size="2" mb="1" weight="bold" as="div">
+                  Product Name
+                </Text>
+                <TextField.Root
+                  size="3"
+                  value={newName}
+                  onChange={e => setNewName(e.target.value)}
+                />
+              </label>
+            </Flex>
+
+            <label>
+              <Text size="2" mb="2" weight="bold" as="div">
+                Target Product Line
+              </Text>
+              <Flex gap="4">
+                <Button
+                  size="3"
+                  variant={newLine === 'product1' ? 'solid' : 'soft'}
+                  onClick={() => setNewLine('product1')}
+                  style={{ flex: 1, cursor: 'pointer' }}
+                >
+                  Standard
+                </Button>
+                <Button
+                  size="3"
+                  variant={newLine === 'product2' ? 'solid' : 'soft'}
+                  onClick={() => setNewLine('product2')}
+                  style={{ flex: 1, cursor: 'pointer' }}
+                >
+                  Prototype
+                </Button>
+              </Flex>
+            </label>
+
+            <label>
+              <Text size="2" mb="1" weight="bold" as="div">
+                Dimensions Metadata
+              </Text>
+              <TextField.Root
+                size="3"
+                placeholder="e.g. w200 h100 d50 (mm)"
+                value={newDimensions}
+                onChange={e => setNewDimensions(e.target.value)}
+              />
+            </label>
+
+            <Box>
+              <Text size="2" mb="2" weight="bold" as="div">
+                Asset Uploads
+              </Text>
+              <Grid columns="2" gap="3">
+                <Box
+                  style={{
+                    border: '2px dashed #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '16px',
+                    textAlign: 'center',
+                    backgroundColor: selectedModelFile ? '#eff6ff' : 'transparent',
+                    borderColor: selectedModelFile ? '#3b82f6' : '#e2e8f0',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  <input
+                    type="file"
+                    id="glb-file"
+                    accept=".glb"
+                    hidden
+                    onChange={e => setSelectedModelFile(e.target.files?.[0] || null)}
+                  />
+                  <label htmlFor="glb-file" style={{ cursor: 'pointer', display: 'block' }}>
+                    <Flex direction="column" align="center" gap="2">
+                      <FileBox size={24} color={selectedModelFile ? 'var(--blue-9)' : '#94a3b8'} />
+                      <Text size="2" weight="medium">
+                        {selectedModelFile ? 'GLB Selected' : 'Upload .GLB'}
+                      </Text>
+                      {selectedModelFile && (
+                        <Text size="1" color="blue">
+                          {selectedModelFile.name}
+                        </Text>
+                      )}
+                    </Flex>
+                  </label>
+                </Box>
+                <Box
+                  style={{
+                    border: '2px dashed #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '16px',
+                    textAlign: 'center',
+                    backgroundColor: selectedThumbFile ? '#f0fdf4' : 'transparent',
+                    borderColor: selectedThumbFile ? '#22c55e' : '#e2e8f0',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  <input
+                    type="file"
+                    id="thumb-file"
+                    accept="image/*"
+                    hidden
+                    onChange={e => setSelectedThumbFile(e.target.files?.[0] || null)}
+                  />
+                  <label htmlFor="thumb-file" style={{ cursor: 'pointer', display: 'block' }}>
+                    <Flex direction="column" align="center" gap="2">
+                      <ImageIcon
+                        size={24}
+                        color={selectedThumbFile ? 'var(--green-9)' : '#94a3b8'}
+                      />
+                      <Text size="2" weight="medium">
+                        {selectedThumbFile ? 'Image Selected' : 'Upload Thumb'}
+                      </Text>
+                      {selectedThumbFile && (
+                        <Text size="1" color="green">
+                          {selectedThumbFile.name}
+                        </Text>
+                      )}
+                    </Flex>
+                  </label>
+                </Box>
+              </Grid>
+            </Box>
+          </Flex>
+
+          <Flex gap="3" mt="8" justify="end">
+            <Dialog.Close>
+              <Button variant="soft" color="gray" size="3" style={{ cursor: 'pointer' }}>
+                Abort
+              </Button>
+            </Dialog.Close>
+            <Button
+              size="3"
+              onClick={handleAdd}
+              disabled={loading || !newName || !newId || !selectedModelFile}
+              style={{ cursor: 'pointer' }}
+            >
+              Register Asset
+            </Button>
+          </Flex>
+        </Dialog.Content>
+      </Dialog.Root>
+
+      {/* EDIT DIALOG */}
+      <Dialog.Root
+        open={isEditDialogOpen}
+        onOpenChange={val => {
+          if (!val) setSelectedThumbFile(null)
+          setIsEditDialogOpen(val)
+        }}
+      >
+        <Dialog.Content style={{ maxWidth: 500, borderRadius: '24px', padding: '32px' }}>
+          <Dialog.Title size="4" mb="4">
+            Update Parameters
+          </Dialog.Title>
+          <Flex direction="column" gap="4">
+            <label>
+              <Text size="2" mb="1" weight="bold" as="div">
+                Product Name
+              </Text>
+              <TextField.Root
+                size="3"
+                value={editingProduct?.name || ''}
+                onChange={e =>
+                  setEditingProduct(prev => (prev ? { ...prev, name: e.target.value } : null))
+                }
+              />
+            </label>
+            <label>
+              <Text size="2" mb="1" weight="bold" as="div">
+                Product Line
+              </Text>
+              <Flex gap="4" mt="1">
+                <Button
+                  size="2"
+                  variant={editingProduct?.line === 'product1' ? 'solid' : 'soft'}
+                  onClick={() =>
+                    setEditingProduct(prev => (prev ? { ...prev, line: 'product1' } : null))
+                  }
+                  style={{ flex: 1, cursor: 'pointer' }}
+                >
+                  Standard
+                </Button>
+                <Button
+                  size="2"
+                  variant={editingProduct?.line === 'product2' ? 'solid' : 'soft'}
+                  onClick={() =>
+                    setEditingProduct(prev => (prev ? { ...prev, line: 'product2' } : null))
+                  }
+                  style={{ flex: 1, cursor: 'pointer' }}
+                >
+                  Prototype
+                </Button>
+              </Flex>
+            </label>
+            <label>
+              <Text size="2" mb="1" weight="bold" as="div">
+                Dimensions
+              </Text>
+              <TextField.Root
+                size="3"
+                value={editingProduct?.dimensions || ''}
+                onChange={e =>
+                  setEditingProduct(prev => (prev ? { ...prev, dimensions: e.target.value } : null))
+                }
+              />
+            </label>
+            <Box>
+              <Text size="2" mb="2" weight="bold" as="div">
+                Replace Thumbnail (Optional)
+              </Text>
+              <Box
+                style={{
+                  border: '2px dashed #e2e8f0',
+                  borderRadius: '16px',
+                  padding: '16px',
+                  textAlign: 'center',
+                }}
+              >
+                <input
+                  type="file"
+                  id="edit-thumb"
+                  accept="image/*"
+                  hidden
+                  onChange={e => setSelectedThumbFile(e.target.files?.[0] || null)}
+                />
+                <label htmlFor="edit-thumb" style={{ cursor: 'pointer' }}>
+                  <Flex align="center" justify="center" gap="3">
+                    <ImageIcon size={20} color={selectedThumbFile ? 'var(--green-9)' : '#94a3b8'} />
+                    <Text size="2" color="gray">
+                      {selectedThumbFile ? selectedThumbFile.name : 'Click to select new image'}
+                    </Text>
+                  </Flex>
+                </label>
+              </Box>
+            </Box>
+          </Flex>
+          <Flex gap="3" mt="8" justify="end">
+            <Dialog.Close>
+              <Button variant="soft" color="gray" style={{ cursor: 'pointer' }}>
+                Cancel
+              </Button>
+            </Dialog.Close>
+            <Button onClick={handleUpdate} disabled={loading} style={{ cursor: 'pointer' }}>
+              Commit Changes
+            </Button>
+          </Flex>
+        </Dialog.Content>
+      </Dialog.Root>
+
+      {/* DELETE SAFETY MODAL */}
+      <Dialog.Root open={!!productToDelete} onOpenChange={val => !val && setProductToDelete(null)}>
+        <Dialog.Content style={{ maxWidth: 450, borderRadius: '24px', padding: '32px' }}>
+          <Dialog.Title size="5" mb="2" color="red">
+            Danger Zone
+          </Dialog.Title>
+          <Dialog.Description size="2" mb="6" color="gray">
+            You are about to permanently delete <Text weight="bold">{productToDelete?.name}</Text>.
+            This action cannot be undone.
+          </Dialog.Description>
+
+          <Flex direction="column" gap="4">
+            <Box
+              style={{
+                backgroundColor: '#FEF2F2',
+                padding: '16px',
+                borderRadius: '12px',
+                border: '1px solid #FECACA',
+              }}
+            >
+              <Text size="2" color="red" weight="medium">
+                Please type <Text weight="bold">DELETE</Text> to confirm.
+              </Text>
+            </Box>
+            <TextField.Root
+              placeholder="DELETE"
+              value={deleteConfirmation}
+              onChange={e => setDeleteConfirmation(e.target.value)}
+              style={{ borderColor: 'red' }}
+            />
+          </Flex>
+
+          <Flex gap="3" mt="6" justify="end">
+            <Dialog.Close>
+              <Button variant="soft" color="gray" style={{ cursor: 'pointer' }}>
+                Cancel
+              </Button>
+            </Dialog.Close>
+            <Button
+              color="red"
+              onClick={handleDelete}
+              disabled={loading || deleteConfirmation !== 'DELETE'}
+              style={{ cursor: 'pointer' }}
+            >
+              {loading ? <Spinner /> : 'Delete Permanently'}
+            </Button>
+          </Flex>
+        </Dialog.Content>
+      </Dialog.Root>
+    </Flex>
+  )
+}
+
+function NavButton({
+  active,
+  icon,
+  label,
+  onClick,
+}: {
+  active: boolean
+  icon: React.ReactNode
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <Box
+      onClick={onClick}
+      style={{
+        padding: '12px 16px',
+        borderRadius: '12px',
+        cursor: 'pointer',
+        backgroundColor: active ? '#F1F5F9' : 'transparent',
+        color: active ? '#0F172A' : '#64748B',
+        transition: 'all 0.2s ease',
+      }}
+    >
+      <Flex align="center" gap="3">
+        {icon}
+        <Text size="2" weight={active ? 'bold' : 'medium'}>
+          {label}
+        </Text>
+      </Flex>
+    </Box>
+  )
+}
+
+function StatCard({
+  label,
+  value,
+  icon,
+  color = 'blue',
+  trend,
+}: {
+  label: string
+  value: string
+  icon: React.ReactNode
+  color?: 'blue' | 'green' | 'orange' | 'purple' | 'gray'
+  trend?: string
+}) {
+  const bgColors = {
+    blue: '#E0F2FE',
+    green: '#DCFCE7',
+    orange: '#FFEDD5',
+    purple: '#F3E8FF',
+    gray: '#F1F5F9',
+  }
+  const textColors = {
+    blue: '#0369A1',
+    green: '#15803D',
+    orange: '#C2410C',
+    purple: '#7E22CE',
+    gray: '#475569',
+  }
+
+  return (
+    <Card
+      style={{
+        padding: '24px',
+        borderRadius: '20px',
+        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+        border: 'none',
+      }}
+    >
+      <Flex justify="between" align="start">
+        <Box>
+          <Text
+            size="1"
+            color="gray"
+            weight="medium"
+            style={{ textTransform: 'uppercase', letterSpacing: '0.8px', fontSize: '11px' }}
+          >
+            {label}
+          </Text>
+          <Text
+            size="7"
+            weight="bold"
+            style={{ marginTop: '8px', display: 'block', letterSpacing: '-1px' }}
+          >
+            {value}
+          </Text>
+        </Box>
+        <Box
+          style={{
+            padding: '12px',
+            borderRadius: '14px',
+            backgroundColor: bgColors[color],
+            color: textColors[color],
+          }}
+        >
+          {icon}
+        </Box>
+      </Flex>
+    </Card>
+  )
+}

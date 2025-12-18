@@ -1,0 +1,8 @@
+{
+  "snapTolerance": 2.5,
+  "gridSize": 1.0,
+  "defaultMaterial": "IF059_TILE.jpg",
+  "showMeasurements": true,
+  "showShadows": true,
+  "environmentIntensity": 0.8
+}

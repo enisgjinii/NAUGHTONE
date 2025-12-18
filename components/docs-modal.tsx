@@ -9,7 +9,6 @@ import {
   IconButton,
   ScrollArea,
   TextField,
-  Button,
 } from '@radix-ui/themes'
 import { Cross2Icon, MagnifyingGlassIcon, HamburgerMenuIcon } from '@radix-ui/react-icons'
 import {
@@ -22,8 +21,6 @@ import {
   BookOpen,
   Download,
   Printer,
-  Search,
-  Menu,
   ChevronRight,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'

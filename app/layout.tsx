@@ -26,6 +26,8 @@ export const metadata: Metadata = {
   generator: 'v0.app',
 }
 
+import { Toaster } from 'sonner'
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -50,6 +52,7 @@ export default function RootLayout({
         >
           {children}
         </Theme>
+        <Toaster richColors position="top-center" />
         <Analytics />
       </body>
     </html>

@@ -29,28 +29,20 @@ import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/the
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-// ViewerContextMenu removed - using default camera controls
 import {
-  RotateCcw,
-  Camera,
-  Download,
   Settings,
+  RotateCcw,
   RotateCw,
   Copy,
   Trash2,
   Palette,
+  Camera,
   Maximize,
-  MousePointer2,
   Info,
-  Hand,
-  ZoomIn,
-  Plus,
-  Minus,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
+  Download,
 } from 'lucide-react'
+// ViewerContextMenu removed - using default camera controls
+
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 
@@ -202,6 +194,7 @@ export default function Page() {
     name: string
     dimensions: string
     file: string
+    line: 'product1' | 'product2'
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -224,33 +217,46 @@ export default function Page() {
 
   // Fetch products and calculate dimensions
   useEffect(() => {
-    if (productLine === 'product2') return // Don't fetch for product 2 yet
+    if (!productLine) return
 
     const fetchAndEnrichProducts = async () => {
       try {
         setCatalogLoading(true)
+
+        // Fetch Settings first
+        const settingsRes = await fetch('/api/settings')
+        if (settingsRes.ok) {
+          const { settings } = await settingsRes.json()
+          setSettings(prev => ({
+            ...prev,
+            showMeasurements: settings.showMeasurements ?? prev.showMeasurements,
+            showShadows: settings.showShadows ?? prev.showShadows,
+            environmentIntensity: settings.environmentIntensity ?? prev.environmentIntensity,
+          }))
+        }
+
         const response = await fetch('/api/models')
         if (!response.ok) throw new Error('Failed to fetch models')
 
-        const products: Product[] = await response.json()
-        setCatalogProducts(products) // Initial display with dummy/empty data
+        const allProducts: Product[] = await response.json()
+
+        // Filter by product line
+        const products = allProducts.filter(p => p.line === productLine)
+        setCatalogProducts(products)
 
         // Now calculate real dimensions for each product
         const enrichedProducts = [...products]
         let hasUpdates = false
 
-        // Process sequentially to be safe with memory/CPU
         for (let i = 0; i < enrichedProducts.length; i++) {
           const product = enrichedProducts[i]
           try {
-            // Load template (caches result)
             const template = await loadModelTemplate(product.id)
             if (template && template.bounds) {
               const width = (template.bounds.max.x - template.bounds.min.x) * 1000
               const height = (template.bounds.max.y - template.bounds.min.y) * 1000
               const depth = (template.bounds.max.z - template.bounds.min.z) * 1000
 
-              // Format: w1400 d1400 h1350 (mm)
               const newDimensions = `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
 
               if (product.dimensions !== newDimensions) {
@@ -272,19 +278,17 @@ export default function Page() {
         setCatalogLoading(false)
       }
     }
-    if (productLine === 'product1') {
-      if (sceneRef.current) {
-        fetchAndEnrichProducts()
-      } else {
-        // Wait for scene to be ready
-        const interval = setInterval(() => {
-          if (sceneRef.current) {
-            clearInterval(interval)
-            fetchAndEnrichProducts()
-          }
-        }, 500)
-        return () => clearInterval(interval)
-      }
+
+    if (sceneRef.current) {
+      fetchAndEnrichProducts()
+    } else {
+      const interval = setInterval(() => {
+        if (sceneRef.current) {
+          clearInterval(interval)
+          fetchAndEnrichProducts()
+        }
+      }, 500)
+      return () => clearInterval(interval)
     }
   }, [productLine])
 
@@ -340,7 +344,9 @@ export default function Page() {
   // ============================================================
 
   // Haptic feedback utility for mobile devices
-  const triggerHapticFeedback = (type: 'light' | 'medium' | 'heavy' | 'collision' | 'snap' | 'select') => {
+  const triggerHapticFeedback = (
+    type: 'light' | 'medium' | 'heavy' | 'collision' | 'snap' | 'select'
+  ) => {
     // Check if vibration API is supported
     if (!navigator.vibrate) return
 
@@ -428,7 +434,7 @@ export default function Page() {
     // Explicitly add mouse wheel input to ensure it's active
     // This is sometimes needed if inputs were modified or based on specific device pointers
     if (!camera.inputs.attached.mousewheel) {
-      camera.inputs.addMouseWheel();
+      camera.inputs.addMouseWheel()
     }
 
     camera.wheelPrecision = 50 // Standard precision since we might handle manually
@@ -718,11 +724,18 @@ export default function Page() {
     // Calculate 8 corners of OBB
     const corners: Vector3[] = []
     const signs = [
-      [-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1],
-      [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]
+      [-1, -1, -1],
+      [1, -1, -1],
+      [1, -1, 1],
+      [-1, -1, 1],
+      [-1, 1, -1],
+      [1, 1, -1],
+      [1, 1, 1],
+      [-1, 1, 1],
     ]
     for (const [sx, sy, sz] of signs) {
-      const corner = center.clone()
+      const corner = center
+        .clone()
         .add(axes[0].scale(sx * halfExtents.x))
         .add(axes[1].scale(sy * halfExtents.y))
         .add(axes[2].scale(sz * halfExtents.z))
@@ -756,10 +769,7 @@ export default function Page() {
 
     // Test 15 potential separating axes
     // 3 from box A + 3 from box B + 9 cross products
-    const testAxes: Vector3[] = [
-      ...obbA.axes,
-      ...obbB.axes,
-    ]
+    const testAxes: Vector3[] = [...obbA.axes, ...obbB.axes]
 
     // Add cross product axes (only if not parallel)
     for (const axisA of obbA.axes) {
@@ -1823,7 +1833,9 @@ export default function Page() {
     }
 
     const modelPath = `/Models [ UK ]/Model_${modelId}.glb`
-    const fullPath = encodeURI(`${window.location.origin}${modelPath}`).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
+    const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
+      .replace(/\[/g, '%5B')
+      .replace(/\]/g, '%5D')
 
     const response = await fetch(fullPath, { method: 'HEAD' })
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
@@ -2552,9 +2564,12 @@ export default function Page() {
           const positions = mesh.getVerticesData('position')
           if (positions) {
             // Find bounds for normalization
-            let minX = Infinity, maxX = -Infinity
-            let minZ = Infinity, maxZ = -Infinity
-            let minY = Infinity, maxY = -Infinity
+            let minX = Infinity,
+              maxX = -Infinity
+            let minZ = Infinity,
+              maxZ = -Infinity
+            let minY = Infinity,
+              maxY = -Infinity
 
             for (let i = 0; i < positions.length; i += 3) {
               const x = positions[i]
@@ -3067,63 +3082,7 @@ export default function Page() {
     }
   }, []) // Depend on nothing to avoid re-binding loop, or [addModel] if it's stable
 
-  // Camera Control Handlers
-  const handleZoomIn = () => {
-    console.log('🔍 Context Menu: Zoom In triggered')
-    if (cameraRef.current) {
-      const cam = cameraRef.current
-      console.log('Current Radius:', cam.radius)
-      cam.radius = Math.max(cam.lowerRadiusLimit || 2, cam.radius - 2)
-    } else {
-      console.error('❌ Camera ref is null')
-    }
-  }
 
-  const handleZoomOut = () => {
-    console.log('🔍 Context Menu: Zoom Out triggered')
-    if (cameraRef.current) {
-      const cam = cameraRef.current
-      cam.radius = Math.min(cam.upperRadiusLimit || 20, cam.radius + 2)
-    } else {
-      console.error('❌ Camera ref is null')
-    }
-  }
-
-  const handleRotateLeft = () => {
-    if (cameraRef.current) {
-      cameraRef.current.alpha -= Math.PI / 8
-    }
-  }
-
-  const handleRotateRight = () => {
-    if (cameraRef.current) {
-      cameraRef.current.alpha += Math.PI / 8
-    }
-  }
-
-  const handlePanLeft = () => {
-    if (cameraRef.current) {
-      cameraRef.current.inertialPanningX -= 0.5
-    }
-  }
-
-  const handlePanRight = () => {
-    if (cameraRef.current) {
-      cameraRef.current.inertialPanningX += 0.5
-    }
-  }
-
-  const handlePanUp = () => {
-    if (cameraRef.current) {
-      cameraRef.current.inertialPanningY += 0.5
-    }
-  }
-
-  const handlePanDown = () => {
-    if (cameraRef.current) {
-      cameraRef.current.inertialPanningY -= 0.5
-    }
-  }
 
   return (
     <>
@@ -3143,10 +3102,7 @@ export default function Page() {
         onExportGLB={handleExportGLB}
       />
 
-      <ProductSelectionModal
-        open={showProductModal}
-        onSelect={handleProductLineSelect}
-      />
+      <ProductSelectionModal open={showProductModal} onSelect={handleProductLineSelect} />
 
       <Box className="app-container">
         {/* Logo in top-left corner */}
@@ -3288,7 +3244,6 @@ export default function Page() {
           })()}
 
         {/* Controls Modal - Removed in favor of Mouse Menu */}
-
 
         {/* Material Picker Dialog */}
         <AnimatePresence>
@@ -3534,7 +3489,7 @@ export default function Page() {
                 outline: 'none',
                 touchAction: 'none', // Allow vertical pan for wheel zoom
               }}
-              onWheel={(e) => {
+              onWheel={e => {
                 // Manual zoom handler with INERTIA for smoothness
                 if (cameraRef.current) {
                   const camera = cameraRef.current
@@ -3545,19 +3500,19 @@ export default function Page() {
                   // Calculate delta using the same logic as Babylon's internal input
                   // deltaY is usually around 100 per tick on mouse.
                   // We normalize/scale it.
-                  let delta = e.deltaY;
+                  let delta = e.deltaY
 
                   // Basic scaling
-                  const wheelPrecision = 5; // Higher = slower/more precise. 5 is good for responsiveness.
+                  const wheelPrecision = 5 // Higher = slower/more precise. 5 is good for responsiveness.
 
                   // Apply to inertial offset for smooth damping
                   // Note: wheelPrecision in native input divides the delta.
                   // We'll mimic this: delta / precision
-                  const zoomAmount = delta * 0.01;
+                  const zoomAmount = delta * 0.01
 
                   // Add to inertial offset (Babylon engine handles the smoothing)
                   // INVERTED: User requested inversion
-                  camera.inertialRadiusOffset -= zoomAmount;
+                  camera.inertialRadiusOffset -= zoomAmount
                 }
               }}
             />
@@ -3622,11 +3577,8 @@ export default function Page() {
                 <ProductCatalog
                   products={catalogProducts}
                   loading={catalogLoading}
-                  counts={placedCounts}
                   selectedId={selectedModelId}
                   onSelect={handleCatalogSelect}
-                  onAddInstance={handleAddInstance}
-                  onRemoveInstance={handleRemoveInstance}
                 />
               </Tabs.Content>
 

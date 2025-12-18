@@ -16,7 +16,6 @@ import {
   AbstractMesh,
   PointerEventTypes,
   Plane,
-  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box } from '@radix-ui/themes'
@@ -63,7 +62,7 @@ export default function MultiModelViewer({
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [placedModels, setPlacedModels] = useState<PlacedModel[]>([])
-  const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
+  const [, setSelectedModelId] = useState<number | null>(null)
   const [previewModel, setPreviewModel] = useState<{
     modelId: number
     rootNode: TransformNode | null
@@ -185,7 +184,7 @@ export default function MultiModelViewer({
   }, [showGrid])
 
   // Handle pointer down for dragging
-  const handlePointerDown = useCallback((pointerInfo: any) => {
+  const handlePointerDown = useCallback((_pointerInfo: any) => {
     const scene = sceneRef.current
     if (!scene) return
 
@@ -230,7 +229,7 @@ export default function MultiModelViewer({
 
   // Handle pointer move for dragging
   const handlePointerMove = useCallback(
-    (pointerInfo: any) => {
+    (_pointerInfo: any) => {
       if (!draggingRef.current) return
       const scene = sceneRef.current
       if (!scene) return
@@ -424,10 +423,6 @@ export default function MultiModelViewer({
         previewRoot.position.z = Math.sin(angle) * radius
         previewRoot.rotation.y = angle + Math.PI / 2
 
-        // Create bounding box visualization
-        const boxWidth = max.x - min.x
-        const boxHeight = max.y - min.y
-        const boxDepth = max.z - min.z
         const center = Vector3.Center(min, max)
 
         // Create wireframe bounding box
@@ -514,7 +509,6 @@ export default function MultiModelViewer({
         }
 
         const center = Vector3.Center(min, max)
-        const modelWidth = max.x - min.x
 
         // Create instance root
         const instanceCount = (modelCounts[modelId] || 0) + 1

@@ -149,10 +149,10 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
           // If it's a mesh, strictly check visibility
           // Note: We check 'isVisible' which handles the mesh's own visibility property.
           // We also explicitly check `isEnabled()` for the node hierarchy.
-          if (!node.isEnabled()) return false;
+          if (!node.isEnabled()) return false
 
           // @ts-ignore - Check if it's a mesh and hidden
-          if (node.isVisible === false) return false;
+          if (node.isVisible === false) return false
 
           return true
         },

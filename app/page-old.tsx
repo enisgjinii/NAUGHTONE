@@ -1,6 +1,6 @@
 'use client'
 
-import ProductCatalog from '@/components/product-catalog'
+// import ProductCatalog from '@/components/product-catalog'
 import BabylonViewer from '@/components/babylon-viewer'
 import { useState, useRef, useEffect } from 'react'
 import { ArcRotateCamera, Scene, StandardMaterial } from '@babylonjs/core'
@@ -234,87 +234,7 @@ export default function Page() {
               style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
             >
               <Box style={{ flex: 1, overflow: 'hidden' }}>
-                <ProductCatalog
-                  counts={placedCounts}
-                  selectedId={activeModel}
-                  onAddInstance={id => {
-                    // emulate click behavior: show or add instance
-                    if (id === 1 || id === 2) {
-                      const hasBeenShown = modelsShown.has(id)
-                      if (!hasBeenShown) {
-                        setActiveModel(id)
-                        setModelsShown(prev => new Set([...prev, id]))
-                        setTimeout(() => {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }, 50)
-                      } else {
-                        if (activeModel !== id) {
-                          setActiveModel(id)
-                          setTimeout(() => {
-                            setAddSignal(s => s + 1)
-                            setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                          }, 100)
-                        } else {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }
-                      }
-                    } else {
-                      setActiveModel(id)
-                      setAddSignal(s => s + 1)
-                      setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                    }
-                  }}
-                  onRemoveInstance={id => {
-                    if ((placedCounts[id] || 0) <= 0) return
-                    // request removal in viewer
-                    setRemoveModelId(id)
-                    setRemoveSignal(s => s + 1)
-                    setPlacedCounts(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) }))
-                  }}
-                  onSelect={id => {
-                    console.log('\n========== MODEL CLICKED ==========\nClicked Model ID:', id)
-
-                    // For Model 1 and Model 2, handle instance addition
-                    if (id === 1 || id === 2) {
-                      console.log('Handling Model', id, 'click')
-
-                      // Check if this model has been shown before
-                      const hasBeenShown = modelsShown.has(id)
-
-                      if (!hasBeenShown) {
-                        // First click - just show the original model
-                        console.log('First time showing model', id, '=> spawning initial instance')
-                        setActiveModel(id)
-                        setModelsShown(prev => new Set([...prev, id]))
-                        setTimeout(() => {
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }, 50)
-                      } else {
-                        // Subsequent clicks - add instances
-                        console.log('Adding instance of model', id)
-                        if (activeModel !== id) {
-                          // Switch to this model first
-                          setActiveModel(id)
-                          setTimeout(() => {
-                            setAddSignal(s => s + 1)
-                            setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                          }, 100)
-                        } else {
-                          // Same model, add instance immediately
-                          setAddSignal(s => s + 1)
-                          setPlacedCounts(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }))
-                        }
-                      }
-                    } else {
-                      // For other products, just show them
-                      console.log('Viewing Model', id)
-                      setActiveModel(id)
-                    }
-                  }}
-                />
+                <Text>Product Catalog Disabled in Legacy View</Text>
               </Box>
               {/* Add Instance Button - only show for non-Model 1/2 */}
               {activeModel !== null && activeModel !== 1 && activeModel !== 2 && (

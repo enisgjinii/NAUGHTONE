@@ -1,0 +1,62 @@
+{
+  "1": {
+    "name": "Model 1",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "2": {
+    "name": "Model 2",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "3": {
+    "name": "Model 3",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "4": {
+    "name": "Model 4",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "5": {
+    "name": "Model 5",
+    "dimensions": "w1400 d1400 h850 (mm)",
+    "line": "product1"
+  },
+  "6": {
+    "name": "Model 6",
+    "dimensions": "w1400 d1400 h850 (mm)",
+    "line": "product1"
+  },
+  "7": {
+    "name": "Model 7",
+    "dimensions": "w1400 d1400 h850 (mm)",
+    "line": "product1"
+  },
+  "8": {
+    "name": "Model 8",
+    "dimensions": "w1400 d1400 h850 (mm)",
+    "line": "product1"
+  },
+  "9": {
+    "name": "Model 9",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "10": {
+    "name": "Model 10",
+    "dimensions": "w1400 d1400 h1350 (mm)",
+    "line": "product1"
+  },
+  "11": {
+    "name": "Model 11",
+    "dimensions": "w800 d800 h450 (mm)",
+    "line": "product1"
+  },
+  "30": {
+    "name": "Autem non officiis s",
+    "dimensions": "Explicabo Qui qui l",
+    "line": "product2"
+  }
+}
