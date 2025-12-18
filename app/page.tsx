@@ -402,11 +402,18 @@ export default function Page() {
       scene
     )
     // RESTORED: Standard camera controls
-    camera.attachControl(canvas, true)
-    // Re-add default inputs for standard 3D navigation
-    // camera.inputs.clear() - REMOVED to keep default inputs
-    // camera.inputs.addMouseWheel() - Default inputs include wheel
-    camera.wheelPrecision = 30
+    // Using false (or no arg) for noPreventDefault allows Babylon to capture events (preventing browser scroll)
+    camera.attachControl(canvas, false)
+
+    // Explicitly add mouse wheel input to ensure it's active
+    // This is sometimes needed if inputs were modified or based on specific device pointers
+    if (!camera.inputs.attached.mousewheel) {
+      camera.inputs.addMouseWheel();
+    }
+
+    camera.wheelPrecision = 2 // Extremely responsive zoom (lower is faster)
+
+    // Debug logging removed
 
     camera.lowerBetaLimit = 0.1
     camera.upperBetaLimit = Math.PI / 2 - 0.1
@@ -767,12 +774,10 @@ export default function Page() {
         }
       }
     }
-
     return { hasCollision: true, overlapDepth: minOverlap, separatingAxis: minOverlapAxis }
   }
 
-  // Advanced collision check - STRICT MODE (no stacking allowed)
-  // Uses pure SAT for accurate 3D collision detection
+  // Advanced collision check - ALLOW STACKING / ALLOW OVERLAP
   const checkAdvancedCollision = (
     draggedRoot: TransformNode,
     proposedPos: Vector3,
@@ -783,20 +788,18 @@ export default function Page() {
       severity: 'none',
       overlapDepth: 0,
       pushOutVector: null,
-      canStack: false, // Stacking disabled
+      canStack: false,
       stackTargetY: null,
       collidingModelId: null,
     }
 
-    // Get OBB data for the dragged model at its CURRENT position
     const draggedOBB = getOBBData(draggedRoot, scene)
     if (!draggedOBB) return result
 
-    // Calculate the translation delta
-    const originalPos = draggedRoot.position.clone()
-    const delta = proposedPos.subtract(originalPos)
+    // Calculate delta to proposed position
+    const delta = proposedPos.subtract(draggedRoot.position)
 
-    // Create a "virtual" OBB at the proposed position
+    // Virtual OBB at proposed position
     const virtualOBB = {
       ...draggedOBB,
       center: draggedOBB.center.add(delta),
@@ -805,49 +808,42 @@ export default function Page() {
       corners: draggedOBB.corners.map(c => c.add(delta)),
     }
 
-    // Check against all other placed models using full 3D SAT collision
+    let highestStackY = 0
+    let foundStack = false
+
+    // Check against all other placed models
     for (const model of placedModelsRef.current) {
       if (model.rootNode === draggedRoot) continue
 
       const otherOBB = getOBBData(model.rootNode, scene)
       if (!otherOBB) continue
 
-      // Use full SAT collision check for ALL overlaps (including vertical)
-      const satResult = checkOBBCollisionSAT(virtualOBB, otherOBB)
+      // Check simple XZ intersection first
+      const intersectX = virtualOBB.min.x < otherOBB.max.x && virtualOBB.max.x > otherOBB.min.x
+      const intersectZ = virtualOBB.min.z < otherOBB.max.z && virtualOBB.max.z > otherOBB.min.z
 
-      if (satResult.hasCollision) {
+      if (intersectX && intersectZ) {
+        // We have an XZ overlap (model over model)
+        // Mark as "collision" but allowing overlap (severity none)
         result.hasCollision = true
-        result.severity = 'blocking'
         result.collidingModelId = model.id
-        result.overlapDepth = satResult.overlapDepth
 
-        // Calculate push-out vector (minimum translation to separate)
-        if (satResult.separatingAxis) {
-          // Apply push-out in the direction of minimum translation
-          const pushOut = satResult.separatingAxis.scale(satResult.overlapDepth + 0.15)
-
-          // For ground-based furniture, prioritize horizontal push-out
-          // but allow vertical if that's the shortest path
-          if (Math.abs(pushOut.y) > Math.abs(pushOut.x) + Math.abs(pushOut.z)) {
-            // Vertical push is dominant - push horizontally instead for stability
-            pushOut.y = 0
-            const horizontalMag = Math.max(0.5, satResult.overlapDepth + 0.15)
-            const horizontalDir = new Vector3(
-              virtualOBB.center.x - otherOBB.center.x,
-              0,
-              virtualOBB.center.z - otherOBB.center.z
-            ).normalize()
-            pushOut.x = horizontalDir.x * horizontalMag
-            pushOut.z = horizontalDir.z * horizontalMag
-          }
-
-          result.pushOutVector = pushOut
+        // Check if stackable (if we are roughly above it or user wants to stack)
+        // We simply find the highest object we are initiating overlap with
+        if (otherOBB.max.y > highestStackY) {
+          highestStackY = otherOBB.max.y
+          foundStack = true
         }
-
-        // Return immediately on collision - no stacking allowed
-        return result
       }
     }
+
+    if (foundStack) {
+      result.canStack = true
+      result.stackTargetY = highestStackY
+    }
+
+    // Always return severity 'none' to allow movement/overlap
+    result.severity = 'none'
 
     return result
   }
@@ -1190,7 +1186,7 @@ export default function Page() {
   // Update bounding box wireframe position when dragging
   const updateBoundingBoxPosition = (root: TransformNode, scene: Scene) => {
     const instanceId = root.name
-    const bboxMesh = scene.getMeshByName(`${instanceId}_bbox`)
+    const bboxMesh = scene.getMeshByName(`${instanceId} _bbox`)
     if (!bboxMesh) return
 
     // Get current world bounds of the model
@@ -1230,7 +1226,7 @@ export default function Page() {
       [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)],
     ]
 
-    const newBbox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
+    const newBbox = MeshBuilder.CreateLineSystem(`${instanceId} _bbox`, { lines: bboxLines }, scene)
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
@@ -1243,7 +1239,7 @@ export default function Page() {
   // Update all bounding box colors
   const updateBoundingBoxColors = (scene: Scene, selectedId: string | null) => {
     placedModelsRef.current.forEach(model => {
-      const bbox = scene.getMeshByName(`${model.id}_bbox`)
+      const bbox = scene.getMeshByName(`${model.id} _bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId
           ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
@@ -1513,9 +1509,9 @@ export default function Page() {
       const remainingInches = Math.round(inches % 12)
 
       if (feet > 0) {
-        return remainingInches > 0 ? `${feet}' ${remainingInches}"` : `${feet}'`
+        return remainingInches > 0 ? `${feet} ' ${remainingInches}"` : `${feet}'`
       }
-      return `${Math.round(inches)}"`
+      return `${Math.round(inches)} "`
     } else {
       // Metric: show in millimeters
       return `${(valueInMeters * 1000).toFixed(0)} mm`
@@ -3459,7 +3455,7 @@ export default function Page() {
                 height: '100%',
                 display: 'block',
                 outline: 'none',
-                touchAction: 'pan-y', // Allow vertical pan for wheel zoom
+                touchAction: 'none', // Allow vertical pan for wheel zoom
               }}
               onContextMenu={e => e.preventDefault()}
             />

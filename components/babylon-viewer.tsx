@@ -164,7 +164,9 @@ export default function BabylonViewer({
       camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
 
       // RESTORED: Standard camera interaction
-      camera.attachControl(canvas, true)
+      // Enable preventDefault to capture zoom events
+      camera.attachControl(canvas, false)
+
       // Default inputs are now enabled for full 3D navigation
       camera.wheelPrecision = 50
 
