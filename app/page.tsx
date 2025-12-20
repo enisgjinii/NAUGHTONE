@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, memo } from 'react'
 import {
   ArcRotateCamera,
   Scene,
@@ -25,6 +25,7 @@ import QRDialog from '@/components/qr-dialog'
 import ToastNotification from '@/components/toast-notification'
 import DocsModal from '@/components/docs-modal'
 import ProductSelectionModal from '@/components/product-selection-modal'
+import { Skeleton as SkeletonLoader } from '@/components/ui/skeleton'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
@@ -62,6 +63,96 @@ const modelTemplates: Map<
   number,
   { meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 } }
 > = new Map()
+
+// Preloaded textures cache
+const preloadedTextures = new Set<string>()
+
+// Preload texture function
+const preloadTexture = (src: string) => {
+  if (preloadedTextures.has(src)) return
+  const img = new window.Image()
+  img.src = src
+  preloadedTextures.add(src)
+}
+
+// Lazy Material Card with skeleton loading
+const LazyMaterialCard = memo(function LazyMaterialCard({
+  texture,
+  onClick,
+}: {
+  texture: string
+  onClick: () => void
+}) {
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState(false)
+  const imgSrc = `/textures/${texture}`
+
+  useEffect(() => {
+    // Check if already preloaded
+    if (preloadedTextures.has(imgSrc)) {
+      setLoaded(true)
+    }
+  }, [imgSrc])
+
+  return (
+    <Box
+      onClick={onClick}
+      style={{
+        cursor: 'pointer',
+        border: '2px solid var(--gray-6)',
+        borderRadius: '8px',
+        overflow: 'hidden',
+        transition: 'all 0.2s',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+      onMouseEnter={e => {
+        e.currentTarget.style.borderColor = '#4c8bf5'
+        e.currentTarget.style.transform = 'scale(1.05)'
+      }}
+      onMouseLeave={e => {
+        e.currentTarget.style.borderColor = 'var(--gray-6)'
+        e.currentTarget.style.transform = 'scale(1)'
+      }}
+    >
+      <Box style={{ aspectRatio: '1', overflow: 'hidden', position: 'relative' }}>
+        {!loaded && !error && (
+          <SkeletonLoader
+            width="100%"
+            height="100%"
+            borderRadius="0"
+            style={{ position: 'absolute', top: 0, left: 0 }}
+          />
+        )}
+        <img
+          src={imgSrc}
+          alt={texture}
+          loading="lazy"
+          onLoad={() => setLoaded(true)}
+          onError={() => setError(true)}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: loaded ? 1 : 0,
+            transition: 'opacity 0.2s ease',
+          }}
+        />
+      </Box>
+      <Text
+        size="1"
+        align="center"
+        style={{
+          padding: '4px',
+          background: 'var(--gray-2)',
+          fontSize: '10px',
+        }}
+      >
+        {texture.replace('_TILE.jpg', '')}
+      </Text>
+    </Box>
+  )
+})
 
 export default function Page() {
   // Drag physics state for mobile panel
@@ -3234,6 +3325,10 @@ export default function Page() {
                 />
                 <IconButton
                   onClick={() => setShowMaterialPicker(true)}
+                  onMouseEnter={() => {
+                    // Preload all textures when hovering the button
+                    fabricTextures.forEach(texture => preloadTexture(`/textures/${texture}`))
+                  }}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -3288,50 +3383,11 @@ export default function Page() {
                 </Flex>
                 <Box className="material-grid">
                   {fabricTextures.map(texture => (
-                    <Box
+                    <LazyMaterialCard
                       key={texture}
+                      texture={texture}
                       onClick={() => applyMaterial(texture)}
-                      style={{
-                        cursor: 'pointer',
-                        border: '2px solid var(--gray-6)',
-                        borderRadius: '8px',
-                        overflow: 'hidden',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.borderColor = '#4c8bf5'
-                        e.currentTarget.style.transform = 'scale(1.05)'
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.borderColor = 'var(--gray-6)'
-                        e.currentTarget.style.transform = 'scale(1)'
-                      }}
-                    >
-                      <Box style={{ aspectRatio: '1', overflow: 'hidden' }}>
-                        <img
-                          src={`/textures/${texture}`}
-                          alt={texture}
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'cover',
-                          }}
-                        />
-                      </Box>
-                      <Text
-                        size="1"
-                        align="center"
-                        style={{
-                          padding: '4px',
-                          background: 'var(--gray-2)',
-                          fontSize: '10px',
-                        }}
-                      >
-                        {texture.replace('_TILE.jpg', '')}
-                      </Text>
-                    </Box>
+                    />
                   ))}
                 </Box>
               </motion.div>

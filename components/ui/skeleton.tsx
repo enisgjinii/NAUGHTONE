@@ -173,4 +173,33 @@ export function QRCodeSkeleton() {
   )
 }
 
+// Material Grid Skeleton (for material picker loading)
+export function MaterialGridSkeleton({ count = 12 }: { count?: number }) {
+  return (
+    <Box
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(4, 1fr)',
+        gap: '12px',
+      }}
+    >
+      {Array.from({ length: count }).map((_, index) => (
+        <Box
+          key={index}
+          style={{
+            borderRadius: '8px',
+            overflow: 'hidden',
+            border: '2px solid #e5e5e5',
+          }}
+        >
+          <Skeleton width="100%" height="80px" borderRadius="0" style={{ aspectRatio: '1' }} />
+          <Box style={{ padding: '4px', background: '#f5f5f5' }}>
+            <Skeleton width="70%" height="12px" style={{ margin: '0 auto' }} />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 export default Skeleton
