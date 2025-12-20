@@ -61,6 +61,7 @@ import {
 } from 'recharts'
 import { toast } from 'sonner'
 import Cookies from 'js-cookie'
+import { Skeleton, ProductCardSkeleton } from '@/components/ui/skeleton'
 
 interface Product {
   id: number
@@ -725,7 +726,11 @@ export default function AdminPage() {
                                 }}
                               >
                                 <img
-                                  src={`/thumbnails/MODEL_${product.id}.png`}
+                                  src={
+                                    product.line === 'product2' && product.id > 100
+                                      ? `/thumbnails/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.png`
+                                      : `/thumbnails/MODEL_${product.id}.png`
+                                  }
                                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                                   onError={e => (e.currentTarget.style.display = 'none')}
                                 />

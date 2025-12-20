@@ -23,41 +23,92 @@ export async function getProducts() {
       productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
     }
 
+    const allProducts: {
+      id: number
+      name: string
+      dimensions: string
+      line: string
+      file: string
+      size: string
+      lastModified: string
+    }[] = []
+
+    // Read Product 1 models from main directory
     const files = fs.readdirSync(MODELS_DIR)
-    const glbFiles = files
-      .filter(file => file.endsWith('.glb'))
-      .map(file => {
-        const id = parseInt(file.replace('Model_', '').replace('.glb', ''))
+    const glbFiles = files.filter(file => file.endsWith('.glb') && !fs.statSync(path.join(MODELS_DIR, file)).isDirectory())
+
+    for (const file of glbFiles) {
+      const id = parseInt(file.replace('Model_', '').replace('.glb', ''))
+      const meta = productMetadata[id] || {
+        name: `Model ${id}`,
+        dimensions: '',
+        line: 'product1',
+      }
+
+      let size = 0
+      let date = new Date().toISOString()
+
+      try {
+        const stats = fs.statSync(path.join(MODELS_DIR, file))
+        size = stats.size
+        date = stats.mtime.toISOString()
+      } catch (e) {
+        console.error('Error reading file stats', e)
+      }
+
+      allProducts.push({
+        id,
+        name: meta.name,
+        dimensions: meta.dimensions,
+        line: meta.line || 'product1',
+        file: file,
+        size: (size / (1024 * 1024)).toFixed(2) + ' MB',
+        lastModified: date,
+      })
+    }
+
+    // Read Product 2 models from Second Models subdirectory
+    const secondModelsDir = path.join(MODELS_DIR, 'Second Models')
+    if (fs.existsSync(secondModelsDir)) {
+      const secondFiles = fs.readdirSync(secondModelsDir)
+      const secondGlbFiles = secondFiles.filter(file => file.endsWith('.glb'))
+
+      for (const file of secondGlbFiles) {
+        const baseId = parseInt(file.replace('Model_', '').replace('.glb', ''))
+        const id = 100 + baseId // Product 2 IDs are 101-112
         const meta = productMetadata[id] || {
-          name: `Model ${id}`,
+          name: `Model ${baseId}`,
           dimensions: '',
-          line: 'product1',
+          line: 'product2',
         }
 
         let size = 0
         let date = new Date().toISOString()
 
         try {
-          const stats = fs.statSync(path.join(MODELS_DIR, file))
+          const stats = fs.statSync(path.join(secondModelsDir, file))
           size = stats.size
           date = stats.mtime.toISOString()
         } catch (e) {
           console.error('Error reading file stats', e)
         }
 
-        return {
+        allProducts.push({
           id,
           name: meta.name,
           dimensions: meta.dimensions,
-          line: meta.line || 'product1',
-          file: file,
+          line: 'product2',
+          file: `Second Models/${file}`,
           size: (size / (1024 * 1024)).toFixed(2) + ' MB',
           lastModified: date,
-        }
-      })
-      .sort((a, b) => a.id - b.id)
+        })
+      }
+    }
 
-    return { success: true, products: glbFiles }
+    // Sort by ID
+    allProducts.sort((a, b) => a.id - b.id)
+
+    return { success: true, products: allProducts }
   } catch (err) {
     console.error('Failed to get products:', err)
     return { success: false, error: 'Failed to read products' }
