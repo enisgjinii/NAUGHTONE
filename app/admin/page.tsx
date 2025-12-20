@@ -19,6 +19,7 @@ import {
   Separator,
   ScrollArea,
   Tooltip,
+  Code, // Added Code import
 } from '@radix-ui/themes'
 import {
   Lock,
@@ -41,16 +42,21 @@ import {
   Database,
   Activity,
   Eye,
-  Download,
   RefreshCw,
-  Filter,
   Layers,
   Clock,
   Zap,
   Globe,
   Shield,
-  Ruler, // Added new icon
+  Ruler,
+  FileText,
+  FileSpreadsheet,
+  ArrowUpDown,
+  Edit,
+  Filter,
+  Download,
 } from 'lucide-react'
+import { Checkbox } from '@radix-ui/themes'
 import {
   verifyAdmin,
   getProducts,
@@ -63,6 +69,7 @@ import {
   updateProductDimensionsBatch, // Added new action
 } from './actions'
 import dynamic from 'next/dynamic'
+import jsPDF from 'jspdf'
 import {
   SceneLoader,
   Vector3,
@@ -143,6 +150,12 @@ export default function AdminPage() {
 
   // Hidden canvas ref for calculation
   const hiddenCanvasRef = useRef<HTMLCanvasElement>(null)
+
+  // Advanced Features State
+  const [currentPage, setCurrentPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
+  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' }>({ key: 'id', direction: 'asc' })
+  const [advancedFilter, setAdvancedFilter] = useState<'all' | 'missing_dims'>('all')
 
   // Add activity helper
   const addActivity = (action: string, details: string) => {
@@ -387,12 +400,138 @@ export default function AdminPage() {
     }
   }
 
-  const filteredProducts = products.filter(
+  // Export Functions
+  const handleExportCSV = () => {
+    const headers = ['ID', 'Name', 'Line', 'Dimensions', 'File Size', 'Last Modified']
+    const rows = filteredProducts.map(p => [
+      p.id,
+      `"${p.name}"`, // Quote name to handle commas
+      p.line,
+      `"${p.dimensions}"`,
+      p.size,
+      p.lastModified
+    ])
+
+    const csvContent = "data:text/csv;charset=utf-8,"
+      + [headers.join(','), ...rows.map(e => e.join(','))].join('\n')
+
+    const encodedUri = encodeURI(csvContent)
+    const link = document.createElement("a")
+    link.setAttribute("href", encodedUri)
+    link.setAttribute("download", `products_export_${new Date().toISOString().slice(0, 10)}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    addActivity('Export', 'Exported products to CSV')
+  }
+
+  const handleExportTXT = () => {
+    const content = filteredProducts.map(p =>
+      `ID: ${p.id}\nName: ${p.name}\nLine: ${p.line}\nDimensions: ${p.dimensions}\nSize: ${p.size}\nModified: ${p.lastModified}\n-------------------`
+    ).join('\n')
+
+    const element = document.createElement("a")
+    const file = new Blob([content], { type: 'text/plain' })
+    element.href = URL.createObjectURL(file)
+    element.download = `products_export_${new Date().toISOString().slice(0, 10)}.txt`
+    document.body.appendChild(element)
+    element.click()
+    document.body.removeChild(element)
+    addActivity('Export', 'Exported products to TXT')
+  }
+
+  const handleExportPDF = () => {
+    const doc = new jsPDF()
+
+    doc.setFontSize(18)
+    doc.text('Product Catalog Export', 14, 22)
+    doc.setFontSize(11)
+    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 30)
+    doc.text(`Total Items: ${filteredProducts.length}`, 14, 36)
+
+    // Headers
+    let y = 50
+    doc.setFontSize(10)
+    doc.text('ID', 10, y)
+    doc.text('Name', 30, y)
+    doc.text('Line', 70, y)
+    doc.text('Dimensions', 100, y)
+    doc.text('Size', 160, y)
+
+    doc.line(10, y + 2, 200, y + 2)
+    y += 10
+
+    filteredProducts.forEach(p => {
+      if (y > 280) {
+        doc.addPage()
+        y = 20
+      }
+
+      doc.text(p.id.toString(), 10, y)
+      doc.text(p.name.substring(0, 20), 30, y)
+      doc.text(p.line, 70, y)
+      doc.text(p.dimensions || '-', 100, y)
+      doc.text(p.size || '-', 160, y)
+
+      y += 8
+    })
+
+    doc.save('products_export.pdf')
+    addActivity('Export', 'Exported products to PDF')
+  }
+
+  // Filter & Sort Logic
+  const filteredProductsRaw = products.filter(
     p =>
       (filterLine === 'all' || p.line === filterLine) &&
       (p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.id.toString().includes(searchQuery))
+        p.id.toString().includes(searchQuery)) &&
+      (advancedFilter === 'all' || (advancedFilter === 'missing_dims' && (!p.dimensions || p.dimensions.trim() === '')))
   )
+
+  const sortedProducts = [...filteredProductsRaw].sort((a, b) => {
+    let valA: any = a[sortConfig.key as keyof Product]
+    let valB: any = b[sortConfig.key as keyof Product]
+
+    if (sortConfig.key === 'id') {
+      // Numeric sort for ID
+      return sortConfig.direction === 'asc' ? a.id - b.id : b.id - a.id
+    }
+
+    if (typeof valA === 'string') valA = valA.toLowerCase()
+    if (typeof valB === 'string') valB = valB.toLowerCase()
+
+    if (valA < valB) return sortConfig.direction === 'asc' ? -1 : 1
+    if (valA > valB) return sortConfig.direction === 'asc' ? 1 : -1
+    return 0
+  })
+
+  // Pagination Logic
+  const totalPages = Math.ceil(sortedProducts.length / itemsPerPage)
+  // Ensure current page is valid
+  if (currentPage > totalPages && totalPages > 0) {
+    setCurrentPage(totalPages)
+  }
+
+  const paginatedProducts = sortedProducts.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  )
+
+  // Use paginated products for display, but keep filteredProducts for export reference if needed (though export usually exports ALL filtered results, not just current page)
+  const filteredProducts = sortedProducts // For export functions to work on full set
+  const displayProducts = paginatedProducts // For UI rendering
+
+  // Helper functions for table actions
+  const handleEditClick = (product: Product) => {
+    setEditingProduct(product)
+    setIsEditDialogOpen(true)
+  }
+
+  const handleDeleteClick = (product: Product) => {
+    setProductToDelete(product)
+    setDeleteConfirmation('')
+  }
 
   // Stats calculation
   const totalModels = products.length
@@ -896,12 +1035,13 @@ export default function AdminPage() {
                       color="gray"
                       size="3"
                       onClick={() => {
+                        setLoading(true)
                         loadData()
                         addActivity('Data Refreshed', 'Product catalog reloaded')
                       }}
                       style={{ cursor: 'pointer', borderRadius: '10px' }}
                     >
-                      <RefreshCw size={16} /> Refresh
+                      {loading ? <Spinner /> : <RefreshCw size={16} />} Refresh
                     </Button>
                     <Button
                       size="3"
@@ -921,6 +1061,64 @@ export default function AdminPage() {
                   </Flex>
                 </Flex>
 
+                {/* Advanced Controls Bar */}
+                <Flex justify="between" align="center" mb="2" wrap="wrap" gap="3" style={{ background: 'white', padding: '12px', borderRadius: '12px', border: '1px solid #eee' }}>
+                  <Flex gap="3" align="center">
+                    <Text size="2" color="gray">Sort by:</Text>
+                    <select
+                      style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
+                      value={sortConfig.key}
+                      onChange={(e) => setSortConfig({ ...sortConfig, key: e.target.value })}
+                    >
+                      <option value="id">ID</option>
+                      <option value="name">Name</option>
+                      <option value="lastModified">Date Modified</option>
+                      <option value="size">Size</option>
+                    </select>
+                    <Button
+                      variant="ghost"
+                      color="gray"
+                      onClick={() => setSortConfig({ ...sortConfig, direction: sortConfig.direction === 'asc' ? 'desc' : 'asc' })}
+                    >
+                      <ArrowUpDown size={16} /> {sortConfig.direction.toUpperCase()}
+                    </Button>
+
+                    <Text size="2" color="gray" ml="2">Show:</Text>
+                    <select
+                      style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
+                      value={itemsPerPage}
+                      onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+                    >
+                      <option value="10">10</option>
+                      <option value="25">25</option>
+                      <option value="50">50</option>
+                      <option value="100">100</option>
+                    </select>
+
+                    <Text size="2" color="gray" ml="2">Status:</Text>
+                    <select
+                      style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
+                      value={advancedFilter}
+                      onChange={(e) => setAdvancedFilter(e.target.value as any)}
+                    >
+                      <option value="all">All Items</option>
+                      <option value="missing_dims">Missing Dimensions</option>
+                    </select>
+                  </Flex>
+
+                  <Flex gap="2">
+                    <Button variant="outline" color="gray" onClick={handleExportCSV} title="Export CSV">
+                      <FileSpreadsheet size={16} /> CSV
+                    </Button>
+                    <Button variant="outline" color="gray" onClick={handleExportPDF} title="Export PDF">
+                      <Download size={16} /> PDF
+                    </Button>
+                    <Button variant="outline" color="gray" onClick={handleExportTXT} title="Export TXT">
+                      <FileText size={16} /> TXT
+                    </Button>
+                  </Flex>
+                </Flex>
+
                 <Card
                   style={{
                     padding: '0',
@@ -930,124 +1128,120 @@ export default function AdminPage() {
                     boxShadow: '0 4px 20px -5px rgba(0, 0, 0, 0.05)',
                   }}
                 >
-                  {isDataLoading ? (
-                    <Flex align="center" justify="center" p="9">
+                  {loading || isDataLoading ? (
+                    <Flex align="center" justify="center" p="9" style={{ height: '400px' }}>
                       <Spinner size="3" />
                     </Flex>
                   ) : (
-                    <Table.Root variant="surface">
-                      <Table.Header>
-                        <Table.Row style={{ backgroundColor: '#F8FAFC', height: '48px' }}>
-                          <Table.ColumnHeaderCell>Asset</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>Identification</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>Classification</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>Specs</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell>File Stats</Table.ColumnHeaderCell>
-                          <Table.ColumnHeaderCell align="right">Controls</Table.ColumnHeaderCell>
-                        </Table.Row>
-                      </Table.Header>
-
-                      <Table.Body>
-                        {filteredProducts.map(product => (
-                          <Table.Row
-                            key={product.id}
-                            align="center"
-                            style={{ verticalAlign: 'middle', height: '72px' }}
-                          >
-                            <Table.Cell>
-                              <Box
-                                style={{
-                                  width: '56px',
-                                  height: '56px',
-                                  background: '#fff',
-                                  borderRadius: '12px',
-                                  overflow: 'hidden',
-                                  border: '1px solid #E2E8F0',
-                                  padding: '4px',
-                                }}
-                              >
-                                <img
-                                  src={
-                                    product.line === 'product2' && product.id > 100
-                                      ? `/thumbnails/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.png`
-                                      : `/thumbnails/MODEL_${product.id}.png`
-                                  }
-                                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                                  onError={e => (e.currentTarget.style.display = 'none')}
-                                />
-                              </Box>
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Flex direction="column">
-                                <Text size="2" weight="bold">
-                                  {product.name}
-                                </Text>
-                                <Text size="1" color="gray">
-                                  ID: #{product.id.toString().padStart(4, '0')}
-                                </Text>
-                              </Flex>
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Badge
-                                color={product.line === 'product1' ? 'blue' : 'purple'}
-                                variant="soft"
-                                radius="full"
-                                size="2"
-                              >
-                                {product.line === 'product1' ? 'Standard Line' : 'Prototype Line'}
-                              </Badge>
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Text size="2" color="gray">
-                                {product.dimensions}
-                              </Text>
-                            </Table.Cell>
-                            <Table.Cell>
-                              <Flex direction="column" gap="1">
-                                <Badge
-                                  variant="outline"
-                                  color="gray"
-                                  style={{ width: 'fit-content' }}
-                                >
-                                  {product.size || 'Unknown'}
-                                </Badge>
-                                <Text size="1" color="gray" style={{ fontSize: '11px' }}>
-                                  {product.lastModified
-                                    ? new Date(product.lastModified).toLocaleDateString()
-                                    : '-'}
-                                </Text>
-                              </Flex>
-                            </Table.Cell>
-                            <Table.Cell align="right">
-                              <Flex gap="2" justify="end">
-                                <IconButton
-                                  variant="ghost"
-                                  color="gray"
-                                  onClick={() => {
-                                    setEditingProduct(product)
-                                    setIsEditDialogOpen(true)
-                                  }}
-                                  style={{ cursor: 'pointer' }}
-                                >
-                                  <Pencil size={18} />
-                                </IconButton>
-                                <IconButton
-                                  variant="ghost"
-                                  color="red"
-                                  onClick={() => {
-                                    setProductToDelete(product)
-                                    setDeleteConfirmation('')
-                                  }}
-                                  style={{ cursor: 'pointer' }}
-                                >
-                                  <Trash2 size={18} />
-                                </IconButton>
-                              </Flex>
-                            </Table.Cell>
+                    <Box>
+                      <Table.Root variant="surface">
+                        <Table.Header>
+                          <Table.Row style={{ backgroundColor: '#F8FAFC', height: '48px' }}>
+                            <Table.ColumnHeaderCell width="40px">
+                              <Checkbox />
+                            </Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell width="80px">Image</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>ID</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>Name</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>Dimensions</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>Size</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>Last Modified</Table.ColumnHeaderCell>
+                            <Table.ColumnHeaderCell>Actions</Table.ColumnHeaderCell>
                           </Table.Row>
-                        ))}
-                      </Table.Body>
-                    </Table.Root>
+                        </Table.Header>
+
+                        <Table.Body>
+                          {displayProducts.map((product) => (
+                            <Table.Row key={product.id} style={{ verticalAlign: 'middle', height: '72px' }}>
+                              <Table.Cell>
+                                <Checkbox
+                                  checked={selectedProducts.has(product.id)}
+                                  onCheckedChange={(checked) => {
+                                    const newSelected = new Set(selectedProducts)
+                                    if (checked) newSelected.add(product.id)
+                                    else newSelected.delete(product.id)
+                                    setSelectedProducts(newSelected)
+                                  }}
+                                />
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Box
+                                  style={{
+                                    width: '56px',
+                                    height: '56px',
+                                    background: '#fff',
+                                    borderRadius: '12px',
+                                    overflow: 'hidden',
+                                    border: '1px solid #E2E8F0',
+                                    padding: '4px',
+                                  }}
+                                >
+                                  <img
+                                    src={
+                                      product.line === 'product2' && product.id > 100
+                                        ? `/thumbnails/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.png`
+                                        : `/thumbnails/MODEL_${product.id}.png`
+                                    }
+                                    onError={(e) =>
+                                    (e.currentTarget.src =
+                                      'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2YwZjBmMCIvPjwvc3ZnPg==')
+                                    }
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'contain',
+                                    }}
+                                  />
+                                </Box>
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Badge color={product.line === 'product2' ? 'purple' : 'blue'}>
+                                  {product.id}
+                                </Badge>
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Text weight="bold">{product.name}</Text>
+                              </Table.Cell>
+                              <Table.Cell>
+                                {product.dimensions ? (
+                                  <Code color="gray">{product.dimensions}</Code>
+                                ) : (
+                                  <Badge color="orange">Missing</Badge>
+                                )}
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Text size="2" color="gray">{product.size}</Text>
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Text size="2" color="gray">
+                                  {product.lastModified ? new Date(product.lastModified).toLocaleDateString() : '-'}
+                                </Text>
+                              </Table.Cell>
+                              <Table.Cell>
+                                <Flex gap="2">
+                                  <IconButton
+                                    variant="soft"
+                                    color="blue"
+                                    onClick={() => handleEditClick(product)}
+                                    style={{ cursor: 'pointer' }}
+                                  >
+                                    <Pencil size={16} />
+                                  </IconButton>
+                                  <IconButton
+                                    variant="soft"
+                                    color="red"
+                                    onClick={() => handleDeleteClick(product)}
+                                    style={{ cursor: 'pointer' }}
+                                  >
+                                    <Trash2 size={16} />
+                                  </IconButton>
+                                </Flex>
+                              </Table.Cell>
+                            </Table.Row>
+                          ))}
+                        </Table.Body>
+                      </Table.Root>
+                    </Box>
                   )}
                 </Card>
               </Flex>
@@ -1665,7 +1859,7 @@ export default function AdminPage() {
           </Flex>
         </Dialog.Content>
       </Dialog.Root>
-    </Flex>
+    </Flex >
   )
 }
 
