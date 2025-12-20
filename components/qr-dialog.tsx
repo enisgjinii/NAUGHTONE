@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box } from '@radix-ui/themes'
 import { QrCode, Download, Copy, Check, Share2 } from 'lucide-react'
 import { generateQRCode, downloadDataUrl } from '@/lib/exportUtils'
+import { QRCodeSkeleton } from '@/components/ui/skeleton'
 
 interface QRDialogProps {
   onGenerateShare?: () => Promise<string> // Returns the design ID
@@ -122,9 +123,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
 
         <Flex direction="column" align="center" gap="4">
           {loading ? (
-            <Box style={{ padding: '40px', textAlign: 'center' }}>
-              <Text>Generating shareable link...</Text>
-            </Box>
+            <QRCodeSkeleton />
           ) : error ? (
             <Box style={{ padding: '20px', textAlign: 'center' }}>
               <Text color="red">{error}</Text>

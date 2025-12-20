@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Box, Grid, Card, Button, Heading, Text, Flex } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
+import { FabricSelectorSkeleton } from '@/components/ui/skeleton'
 
 interface FabricSelectorProps {
   onSelectFabric: (fabricPath: string | null) => void
@@ -88,7 +89,7 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
       </Heading>
 
       {loading ? (
-        <Text>Loading fabrics...</Text>
+        <FabricSelectorSkeleton count={12} />
       ) : (
         <Box>
           <Grid columns="repeat(auto-fill, minmax(100px, 1fr))" gap="2">

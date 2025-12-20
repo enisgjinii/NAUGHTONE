@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Box, Text, Flex } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
+import { ProductGridSkeleton } from '@/components/ui/skeleton'
 
 interface Product {
   id: number
@@ -12,9 +13,13 @@ interface Product {
   line: 'product1' | 'product2'
 }
 
-
-
-function ProductThumbnail({ productId, productLine }: { productId: number; productLine?: 'product1' | 'product2' }) {
+function ProductThumbnail({
+  productId,
+  productLine,
+}: {
+  productId: number
+  productLine?: 'product1' | 'product2'
+}) {
   // For Product 2 (IDs 101-112), use Second Models directory with zero-padded names
   const isProduct2 = productLine === 'product2' || productId > 100
 
@@ -43,7 +48,6 @@ function ProductThumbnail({ productId, productLine }: { productId: number; produ
     />
   )
 }
-
 
 export default function ProductCatalog({
   onSelect,
@@ -98,7 +102,7 @@ export default function ProductCatalog({
             style={{ color: '#333', marginBottom: '4px', fontSize: '12px' }}
           >
             Category
-          </Text >
+          </Text>
           {mounted && (
             <select
               style={{
@@ -120,13 +124,12 @@ export default function ProductCatalog({
             >
               <option>All</option>
             </select>
-          )
-          }
-        </Flex >
-      </Box >
+          )}
+        </Flex>
+      </Box>
 
       {/* Products Grid (2 columns for right sidebar) */}
-      < Box
+      <Box
         className="product-grid-wrapper"
         style={{
           flex: 1,
@@ -137,102 +140,92 @@ export default function ProductCatalog({
           WebkitOverflowScrolling: 'touch',
         }}
       >
-        {
-          loading ? (
-            <Box
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                height: '200px',
-              }}
-            >
-              <Text style={{ color: '#999', fontSize: '14px' }}>Loading models...</Text>
-            </Box >
-          ) : (
-            <Box className="product-grid">
-              {products.map(product => (
+        {loading ? (
+          <ProductGridSkeleton count={6} />
+        ) : (
+          <Box className="product-grid">
+            {products.map(product => (
+              <Box
+                key={product.id}
+                className="product-card"
+                style={{
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  borderWidth: '2px',
+                  borderStyle: 'solid',
+                  borderColor: selectedId === product.id ? '#3b82f6' : '#e5e5e5',
+                  borderRadius: '8px',
+                  padding: 0,
+                  backgroundColor: '#f8f8f8',
+                  transition: 'all 0.2s ease',
+                  boxShadow:
+                    selectedId === product.id ? '0 2px 8px rgba(59, 130, 246, 0.15)' : 'none',
+                }}
+                onClick={() => {
+                  console.log('Product clicked:', product.id, product.name)
+                  if (onSelect) {
+                    onSelect(product.id)
+                  }
+                }}
+                onMouseEnter={e => {
+                  if (selectedId !== product.id) {
+                    e.currentTarget.style.borderColor = '#d0d0d0'
+                  }
+                }}
+                onMouseLeave={e => {
+                  if (selectedId !== product.id) {
+                    e.currentTarget.style.borderColor = '#e5e5e5'
+                  }
+                }}
+              >
                 <Box
-                  key={product.id}
-                  className="product-card"
                   style={{
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    borderWidth: '2px',
-                    borderStyle: 'solid',
-                    borderColor: selectedId === product.id ? '#3b82f6' : '#e5e5e5',
-                    borderRadius: '8px',
-                    padding: 0,
+                    width: '100%',
                     backgroundColor: '#f8f8f8',
-                    transition: 'all 0.2s ease',
-                    boxShadow:
-                      selectedId === product.id ? '0 2px 8px rgba(59, 130, 246, 0.15)' : 'none',
-                  }}
-                  onClick={() => {
-                    console.log('Product clicked:', product.id, product.name)
-                    if (onSelect) {
-                      onSelect(product.id)
-                    }
-                  }}
-                  onMouseEnter={e => {
-                    if (selectedId !== product.id) {
-                      e.currentTarget.style.borderColor = '#d0d0d0'
-                    }
-                  }}
-                  onMouseLeave={e => {
-                    if (selectedId !== product.id) {
-                      e.currentTarget.style.borderColor = '#e5e5e5'
-                    }
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    aspectRatio: '1',
+                    minHeight: '100px',
                   }}
                 >
-                  <Box
+                  <ProductThumbnail productId={product.id} productLine={product.line} />
+                </Box>
+                <Box p="2" style={{ backgroundColor: 'white' }}>
+                  <Text
+                    size="2"
+                    weight="medium"
+                    as="div"
                     style={{
-                      width: '100%',
-                      backgroundColor: '#f8f8f8',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      aspectRatio: '1',
-                      minHeight: '100px',
+                      fontSize: '13px',
+                      lineHeight: '1.3',
+                      marginBottom: '2px',
+                      color: '#1a1a1a',
                     }}
                   >
-                    <ProductThumbnail productId={product.id} productLine={product.line} />
-                  </Box>
-                  <Box p="2" style={{ backgroundColor: 'white' }}>
-                    <Text
-                      size="2"
-                      weight="medium"
-                      as="div"
-                      style={{
-                        fontSize: '13px',
-                        lineHeight: '1.3',
-                        marginBottom: '2px',
-                        color: '#1a1a1a',
-                      }}
-                    >
-                      {product.name}
-                    </Text>
-                    <Text
-                      size="1"
-                      as="div"
-                      style={{
-                        color: '#888',
-                        fontSize: '11px',
-                        lineHeight: '1.3',
-                      }}
-                    >
-                      {product.dimensions}
-                    </Text>
-                  </Box>
+                    {product.name}
+                  </Text>
+                  <Text
+                    size="1"
+                    as="div"
+                    style={{
+                      color: '#888',
+                      fontSize: '11px',
+                      lineHeight: '1.3',
+                    }}
+                  >
+                    {product.dimensions}
+                  </Text>
                 </Box>
-              ))}
-            </Box>
-          )}
-      </Box >
-    </Box >
+              </Box>
+            ))}
+          </Box>
+        )}
+      </Box>
+    </Box>
   )
 }
