@@ -162,6 +162,7 @@ export default function Page() {
   const isPanelDragging = useRef(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const viewerContainerRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
   const cameraRef = useRef<ArcRotateCamera | null>(null)
@@ -480,7 +481,7 @@ export default function Page() {
   // Keep window._selectedInstanceId in sync for Babylon observer
   // And toggle camera zoom behavior
   useEffect(() => {
-    ;(window as any)._selectedInstanceId = selectedInstanceId
+    ; (window as any)._selectedInstanceId = selectedInstanceId
 
     // Toggle camera zoom
     const camera = cameraRef.current
@@ -1221,7 +1222,7 @@ export default function Page() {
       const feedbackColor = getCollisionFeedbackColor('blocking')
       meshes.forEach(mesh => {
         if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = feedbackColor
+          ; (mesh.material as any).emissiveColor = feedbackColor
         }
       })
 
@@ -1234,7 +1235,7 @@ export default function Page() {
       // No collision - restore original colors and allow movement
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -1286,7 +1287,7 @@ export default function Page() {
       // Restore original colors
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -1351,7 +1352,7 @@ export default function Page() {
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
-    ;(newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+      ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
 
     newBbox.isPickable = false
     newBbox.isVisible = false // Hide bounding box
@@ -1363,7 +1364,7 @@ export default function Page() {
       const bbox = scene.getMeshByName(`${model.id} _bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId
-        ;(bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+          ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
         bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
@@ -1602,7 +1603,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+        ; (gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -1706,13 +1707,13 @@ export default function Page() {
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-      // Use the alpha channel of the diffuse texture for transparency
-      ;(mat as any).useAlphaFromDiffuseTexture = true
+        // Use the alpha channel of the diffuse texture for transparency
+        ; (mat as any).useAlphaFromDiffuseTexture = true
       mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
       mat.disableLighting = true
       mat.backFaceCulling = false
-      // Draw labels on top of the scene by disabling depth write
-      ;(mat as any).disableDepthWrite = true
+        // Draw labels on top of the scene by disabling depth write
+        ; (mat as any).disableDepthWrite = true
       labelPlane.material = mat
 
       // Orientation Logic
@@ -1972,7 +1973,7 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-      ;(mesh as any).metadata = { isTemplate: true, modelId }
+        ; (mesh as any).metadata = { isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -2175,10 +2176,13 @@ export default function Page() {
     setShowCameraMenu(false)
   }
 
-  // Toggle fullscreen
+  // Toggle fullscreen - targets only the 3D viewer container
   const toggleFullscreen = () => {
+    const viewerElement = viewerContainerRef.current
+    if (!viewerElement) return
+
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(err => {
+      viewerElement.requestFullscreen().catch(err => {
         console.error('Error attempting to enable fullscreen:', err)
       })
     } else {
@@ -2203,7 +2207,7 @@ export default function Page() {
 
       // Create preview bounding box
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-      ;(previewRoot as any).metadata = { isPreview: true, modelId }
+        ; (previewRoot as any).metadata = { isPreview: true, modelId }
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
@@ -2248,7 +2252,7 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
-      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+        ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide preview bounding box
       bboxMesh.parent = previewRoot
@@ -2301,7 +2305,7 @@ export default function Page() {
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
       const instanceRoot = new TransformNode(instanceId, scene)
-      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+        ; (instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
@@ -2317,7 +2321,7 @@ export default function Page() {
             clone.scaling = templateMesh.scaling.clone()
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
-            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+              ; (clone as any).metadata = { isPlaced: true, modelId, instanceId }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -2480,7 +2484,7 @@ export default function Page() {
         { lines: bboxLines },
         scene
       )
-      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
+        ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide bounding box
 
@@ -3179,7 +3183,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    ;(window as any).__page = {
+    ; (window as any).__page = {
       addModel: (id: number) => addModel(id),
       clearAll,
     }
@@ -3545,7 +3549,7 @@ export default function Page() {
 
         {/* Main Content Area */}
         <Box className="main-canvas-area" style={{ order: 1 }}>
-          <Box className="canvas-container">
+          <Box className="canvas-container" ref={viewerContainerRef}>
             <canvas
               ref={canvasRef}
               style={{
