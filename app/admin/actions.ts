@@ -138,6 +138,42 @@ export async function updateProductMetadata(
   }
 }
 
+export async function updateProductDimensionsBatch(updates: Record<string, string>) {
+  try {
+    let productMetadata: Record<string, { name: string; dimensions: string; line: string }> = {}
+    if (fs.existsSync(PRODUCTS_JSON_PATH)) {
+      productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
+    }
+
+    let updatedCount = 0
+    // Update only dimensions for existing products
+    Object.keys(updates).forEach(id => {
+      const dim = updates[id]
+      if (productMetadata[id]) {
+        productMetadata[id].dimensions = dim
+        updatedCount++
+      } else {
+        // If product doesn't exist in metadata (e.g. implicitly standard), create it
+        // Default to product1 as fallback, or try to infer?
+        // For safety, we only update existing or create minimal entries
+        productMetadata[id] = {
+          name: `Model ${id}`,
+          dimensions: dim,
+          line: parseInt(id) > 100 ? 'product2' : 'product1'
+        }
+        updatedCount++
+      }
+    })
+
+    fs.writeFileSync(PRODUCTS_JSON_PATH, JSON.stringify(productMetadata, null, 2))
+    revalidatePath('/api/models')
+    return { success: true, count: updatedCount }
+  } catch (err) {
+    console.error('Failed to batch update dimensions:', err)
+    return { success: false, error: 'Failed to save dimensions' }
+  }
+}
+
 export async function uploadModel(id: number, file: File) {
   try {
     const arrayBuffer = await file.arrayBuffer()

@@ -336,46 +336,6 @@ export default function Page() {
         const products = allProducts.filter(p => p.line === productLine)
         setCatalogProducts(products)
         setCatalogLoading(false)
-
-        // Calculate real dimensions in the background (non-blocking)
-        const calculateDimensions = async () => {
-          const enrichedProducts = [...products]
-          let hasUpdates = false
-
-          for (let i = 0; i < enrichedProducts.length; i++) {
-            const product = enrichedProducts[i]
-            try {
-              // Check if we already have a template cached to avoid re-loading
-              if (modelTemplates.has(product.id)) {
-                // Already loaded, skip or just re-measure if needed (simplification: skip)
-                continue
-              }
-
-              const template = await loadModelTemplate(product.id)
-              if (template && template.bounds) {
-                const width = (template.bounds.max.x - template.bounds.min.x) * 1000
-                const height = (template.bounds.max.y - template.bounds.min.y) * 1000
-                const depth = (template.bounds.max.z - template.bounds.min.z) * 1000
-
-                const newDimensions = `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
-
-                if (product.dimensions !== newDimensions) {
-                  enrichedProducts[i] = { ...product, dimensions: newDimensions }
-                  hasUpdates = true
-                }
-              }
-            } catch (err) {
-              console.error(`Failed to calculate dimensions for model ${product.id}`, err)
-            }
-          }
-
-          if (hasUpdates) {
-            setCatalogProducts(enrichedProducts)
-          }
-        }
-
-        // Start background calculation
-        calculateDimensions()
       } catch (error) {
         console.error('Error in catalog init:', error)
       } finally {

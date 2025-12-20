@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Box,
   Text,
@@ -49,6 +49,7 @@ import {
   Zap,
   Globe,
   Shield,
+  Ruler, // Added new icon
 } from 'lucide-react'
 import {
   verifyAdmin,
@@ -59,7 +60,21 @@ import {
   deleteModel,
   getSettings,
   updateSettings,
+  updateProductDimensionsBatch, // Added new action
 } from './actions'
+import dynamic from 'next/dynamic'
+import {
+  SceneLoader,
+  Vector3,
+  AbstractMesh,
+  TransformNode,
+  Engine,
+  Scene,
+} from '@babylonjs/core'
+import '@babylonjs/loaders/glTF' // Import loaders side-effect
+
+// Only import canvas needed components dynamically to avoid SSR issues if any
+// But Babylon core is fine to import as long as we only use it in useEffect or handlers
 import Link from 'next/link'
 import {
   PieChart,
@@ -121,6 +136,13 @@ export default function AdminPage() {
   const [activityLog, setActivityLog] = useState<{ action: string, time: Date, details: string }[]>([
     { action: 'System Started', time: new Date(), details: 'Admin panel initialized' },
   ])
+
+  // Sync Dimensions State
+  const [isSyncingDimensions, setIsSyncingDimensions] = useState(false)
+  const [syncProgress, setSyncProgress] = useState(0)
+
+  // Hidden canvas ref for calculation
+  const hiddenCanvasRef = useRef<HTMLCanvasElement>(null)
 
   // Add activity helper
   const addActivity = (action: string, details: string) => {
@@ -252,6 +274,114 @@ export default function AdminPage() {
       toast.error(result.error)
     }
     setLoading(false)
+  }
+
+  const calculateDimensions = (parentNode: TransformNode): string => {
+    // Force computation for parent and all children
+    parentNode.computeWorldMatrix(true)
+    parentNode.getChildMeshes().forEach(m => m.computeWorldMatrix(true))
+
+    // Calculate bounds manually since TransformNode doesn't have getBoundingInfo like a Mesh
+    const meshes = parentNode.getChildMeshes()
+    if (meshes.length === 0) return ""
+
+    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+
+    meshes.forEach(mesh => {
+      const boundingInfo = mesh.getBoundingInfo()
+      const box = boundingInfo.boundingBox
+      min = Vector3.Minimize(min, box.minimumWorld)
+      max = Vector3.Maximize(max, box.maximumWorld)
+    })
+
+    const width = (max.x - min.x) * 1000 // Convert to mm (standard for furniture)
+    const depth = (max.z - min.z) * 1000
+    const height = (max.y - min.y) * 1000
+
+    // User format: "w1200 d800 h450 (mm)"
+    return `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
+  }
+
+  const handleSyncDimensions = async () => {
+    setIsSyncingDimensions(true)
+    setSyncProgress(0)
+    addActivity('Dimension Sync Started', 'Initiating batch dimension calculation.')
+
+    if (!hiddenCanvasRef.current) {
+      toast.error('Failed to initialize canvas for dimension calculation.')
+      setIsSyncingDimensions(false)
+      return
+    }
+
+    const engine = new Engine(hiddenCanvasRef.current, true, { preserveDrawingBuffer: true, stencil: true })
+    const scene = new Scene(engine)
+    scene.useRightHandedSystem = true // Ensure consistent coordinate system
+
+    const dimensionUpdates: { id: number; dimensions: string }[] = []
+    const totalProducts = products.length
+
+    try {
+      for (let i = 0; i < totalProducts; i++) {
+        const product = products[i]
+        setSyncProgress(Math.floor(((i + 1) / totalProducts) * 100))
+
+        try {
+          const modelPath = product.line === 'product2' && product.id > 100
+            ? `/models/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
+            : `/models/MODEL_${product.id}.glb`
+
+          const result = await SceneLoader.LoadAssetContainerAsync(modelPath, '', scene)
+          const meshes = result.meshes.filter(m => m.name !== '__root__')
+
+          if (meshes.length > 0) {
+            // Create a parent TransformNode to group all meshes for accurate bounding box calculation
+            const parentNode = new TransformNode("parent", scene);
+            meshes.forEach(mesh => {
+              mesh.setParent(parentNode);
+            });
+            const dimensions = calculateDimensions(parentNode);
+            dimensionUpdates.push({ id: product.id, dimensions });
+            parentNode.dispose(); // Clean up the parent node
+          } else {
+            console.warn(`No meshes found for product ID: ${product.id}`);
+          }
+          result.dispose(); // Dispose of the asset container
+        } catch (error) {
+          console.error(`Failed to load or process model for product ID: ${product.id}`, error);
+          addActivity('Dimension Sync Error', `Failed to process model for ID: ${product.id}. Error: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+
+      if (dimensionUpdates.length > 0) {
+        // Convert to Record<string, string>
+        const updatesRecord: Record<string, string> = {}
+        dimensionUpdates.forEach(u => {
+          updatesRecord[u.id.toString()] = u.dimensions
+        })
+
+        const updateResult = await updateProductDimensionsBatch(updatesRecord)
+        if (updateResult.success) {
+          toast.success('Dimensions Synced', { description: `${dimensionUpdates.length} products updated.` })
+          addActivity('Dimension Sync Complete', `${dimensionUpdates.length} product dimensions updated successfully.`)
+          loadData() // Reload data to reflect changes
+        } else {
+          toast.error('Failed to save dimension updates to database.')
+          addActivity('Dimension Sync Error', `Failed to save updates to database. Error: ${updateResult.error}`)
+        }
+      } else {
+        toast.info('No dimensions were updated.')
+        addActivity('Dimension Sync Complete', 'No dimensions were updated.')
+      }
+    } catch (error) {
+      toast.error('An unexpected error occurred during dimension sync.')
+      addActivity('Dimension Sync Error', `Unexpected error: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      scene.dispose()
+      engine.dispose()
+      setIsSyncingDimensions(false)
+      setSyncProgress(0)
+    }
   }
 
   const filteredProducts = products.filter(
@@ -388,6 +518,9 @@ export default function AdminPage() {
 
   return (
     <Flex style={{ height: '100vh', backgroundColor: '#F8FAFC' }}>
+      {/* Hidden canvas for Babylon.js dimension calculation */}
+      <canvas ref={hiddenCanvasRef} style={{ display: 'none' }} />
+
       {/* Sidebar */}
       <Box
         style={{
@@ -737,6 +870,24 @@ export default function AdminPage() {
                   </Flex>
 
                   <Flex gap="2">
+                    <Button
+                      variant="soft"
+                      color="orange"
+                      size="3"
+                      disabled={isSyncingDimensions || loading}
+                      onClick={handleSyncDimensions}
+                      style={{ cursor: 'pointer', borderRadius: '10px' }}
+                    >
+                      {isSyncingDimensions ? (
+                        <Flex align="center" gap="2">
+                          <Spinner /> {syncProgress}%
+                        </Flex>
+                      ) : (
+                        <Flex align="center" gap="2">
+                          <Ruler size={16} /> Sync Dims
+                        </Flex>
+                      )}
+                    </Button>
                     <Button
                       variant="soft"
                       color="gray"
