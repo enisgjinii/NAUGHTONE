@@ -1832,7 +1832,19 @@ export default function Page() {
       return modelTemplates.get(modelId)!
     }
 
-    const modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+    // Determine the correct path based on model ID
+    // Product 2 models have IDs > 100 (e.g., 101-112)
+    let modelPath: string
+    if (modelId > 100) {
+      // Product 2: Convert ID 101-112 to 01-12 with zero-padding
+      const modelNum = modelId - 100
+      const paddedNum = modelNum.toString().padStart(2, '0')
+      modelPath = `/Models [ UK ]/Second Models/Model_${paddedNum}.glb`
+    } else {
+      // Product 1: Original path format
+      modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+    }
+
     const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
       .replace(/\[/g, '%5B')
       .replace(/\]/g, '%5D')

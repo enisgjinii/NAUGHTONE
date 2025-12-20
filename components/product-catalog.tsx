@@ -9,14 +9,28 @@ interface Product {
   name: string
   dimensions: string
   file: string
+  line: 'product1' | 'product2'
 }
 
 
 
-function ProductThumbnail({ productId }: { productId: number }) {
+function ProductThumbnail({ productId, productLine }: { productId: number; productLine?: 'product1' | 'product2' }) {
+  // For Product 2 (IDs 101-112), use Second Models directory with zero-padded names
+  const isProduct2 = productLine === 'product2' || productId > 100
+
+  let src: string
+  if (isProduct2) {
+    // Convert ID 101-112 to 01-12 with zero-padding
+    const modelNum = productId > 100 ? productId - 100 : productId
+    const paddedNum = modelNum.toString().padStart(2, '0')
+    src = `/thumbnails/Second Models/Model_${paddedNum}.png`
+  } else {
+    src = `/thumbnails/MODEL_${productId}.png`
+  }
+
   return (
     <img
-      src={`/thumbnails/MODEL_${productId}.png`}
+      src={src}
       alt={`Model ${productId}`}
       style={{
         width: '100%',
@@ -29,6 +43,7 @@ function ProductThumbnail({ productId }: { productId: number }) {
     />
   )
 }
+
 
 export default function ProductCatalog({
   onSelect,
@@ -185,7 +200,7 @@ export default function ProductCatalog({
                       minHeight: '100px',
                     }}
                   >
-                    <ProductThumbnail productId={product.id} />
+                    <ProductThumbnail productId={product.id} productLine={product.line} />
                   </Box>
                   <Box p="2" style={{ backgroundColor: 'white' }}>
                     <Text

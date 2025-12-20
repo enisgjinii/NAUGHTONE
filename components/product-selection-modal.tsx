@@ -162,7 +162,7 @@ export default function ProductSelectionModal({ open, onSelect }: ProductSelecti
                     Product 2
                   </Text>
                   <Text size="2" color="gray">
-                    New Collection (Coming Soon)
+                    New Collection
                   </Text>
                 </Flex>
               </Button>

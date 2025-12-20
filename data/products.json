@@ -54,9 +54,64 @@
     "dimensions": "w800 d800 h450 (mm)",
     "line": "product1"
   },
-  "30": {
-    "name": "Autem non officiis s",
-    "dimensions": "Explicabo Qui qui l",
+  "101": {
+    "name": "Model 1",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "102": {
+    "name": "Model 2",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "103": {
+    "name": "Model 3",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "104": {
+    "name": "Model 4",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "105": {
+    "name": "Model 5",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "106": {
+    "name": "Model 6",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "107": {
+    "name": "Model 7",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "108": {
+    "name": "Model 8",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "109": {
+    "name": "Model 9",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "110": {
+    "name": "Model 10",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "111": {
+    "name": "Model 11",
+    "dimensions": "",
+    "line": "product2"
+  },
+  "112": {
+    "name": "Model 12",
+    "dimensions": "",
     "line": "product2"
   }
 }
