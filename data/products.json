@@ -1,117 +1,117 @@
 {
   "1": {
     "name": "Model 1",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w2523 d2495 h900 (mm)",
     "line": "product1"
   },
   "2": {
     "name": "Model 2",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w2442 d1975 h900 (mm)",
     "line": "product1"
   },
   "3": {
     "name": "Model 3",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w2527 d2499 h1300 (mm)",
     "line": "product1"
   },
   "4": {
     "name": "Model 4",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w2440 d1965 h1300 (mm)",
     "line": "product1"
   },
   "5": {
     "name": "Model 5",
-    "dimensions": "w1400 d1400 h850 (mm)",
+    "dimensions": "w800 d817 h430 (mm)",
     "line": "product1"
   },
   "6": {
     "name": "Model 6",
-    "dimensions": "w1400 d1400 h850 (mm)",
+    "dimensions": "w900 d817 h430 (mm)",
     "line": "product1"
   },
   "7": {
     "name": "Model 7",
-    "dimensions": "w1400 d1400 h850 (mm)",
+    "dimensions": "w300 d780 h436 (mm)",
     "line": "product1"
   },
   "8": {
     "name": "Model 8",
-    "dimensions": "w1400 d1400 h850 (mm)",
+    "dimensions": "w2022 d2139 h900 (mm)",
     "line": "product1"
   },
   "9": {
     "name": "Model 9",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w2034 d2148 h1300 (mm)",
     "line": "product1"
   },
   "10": {
     "name": "Model 10",
-    "dimensions": "w1400 d1400 h1350 (mm)",
+    "dimensions": "w1396 d1092 h1300 (mm)",
     "line": "product1"
   },
   "11": {
     "name": "Model 11",
-    "dimensions": "w800 d800 h450 (mm)",
+    "dimensions": "w1396 d1092 h900 (mm)",
     "line": "product1"
   },
   "101": {
     "name": "Model 1",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w750 d450 h1300 (mm)",
     "line": "product2"
   },
   "102": {
     "name": "Model 2",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w670 d749 h1300 (mm)",
     "line": "product2"
   },
   "103": {
     "name": "Model 3",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w600 d649 h1300 (mm)",
     "line": "product2"
   },
   "104": {
     "name": "Model 4",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w750 d670 h1300 (mm)",
     "line": "product2"
   },
   "105": {
     "name": "Model 5",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w750 d670 h1300 (mm)",
     "line": "product2"
   },
   "106": {
     "name": "Model 6",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w670 d250 h1300 (mm)",
     "line": "product2"
   },
   "107": {
     "name": "Model 7",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w210 d375 h115 (mm)",
     "line": "product2"
   },
   "108": {
     "name": "Model 8",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w200 d630 h1300 (mm)",
     "line": "product2"
   },
   "109": {
     "name": "Model 9",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w719 d630 h1300 (mm)",
     "line": "product2"
   },
   "110": {
     "name": "Model 10",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w670 d250 h1300 (mm)",
     "line": "product2"
   },
   "111": {
     "name": "Model 11",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w1211 d650 h1300 (mm)",
     "line": "product2"
   },
   "112": {
     "name": "Model 12",
-    "dimensions": "w1200 d800 h450 (mm)",
+    "dimensions": "w800 d670 h1301 (mm)",
     "line": "product2"
   }
 }

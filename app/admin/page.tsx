@@ -328,10 +328,13 @@ export default function AdminPage() {
 
         try {
           const modelPath = product.line === 'product2' && product.id > 100
-            ? `/models/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
-            : `/models/MODEL_${product.id}.glb`
+            ? `/Models [ UK ]/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
+            : `/Models [ UK ]/Model_${product.id}.glb`
 
-          const result = await SceneLoader.LoadAssetContainerAsync(modelPath, '', scene)
+          // Encode URL to handle spaces and brackets
+          const encodedPath = encodeURI(modelPath).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
+
+          const result = await SceneLoader.LoadAssetContainerAsync(encodedPath, '', scene)
           const meshes = result.meshes.filter(m => m.name !== '__root__')
 
           if (meshes.length > 0) {
