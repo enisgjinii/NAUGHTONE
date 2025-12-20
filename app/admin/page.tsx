@@ -39,6 +39,16 @@ import {
   MoreHorizontal,
   Calendar,
   Database,
+  Activity,
+  Eye,
+  Download,
+  RefreshCw,
+  Filter,
+  Layers,
+  Clock,
+  Zap,
+  Globe,
+  Shield,
 } from 'lucide-react'
 import {
   verifyAdmin,
@@ -77,7 +87,7 @@ export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [activeView, setActiveView] = useState('dashboard') // dashboard, products, settings
+  const [activeView, setActiveView] = useState('dashboard') // dashboard, products, settings, activity
 
   const [products, setProducts] = useState<Product[]>([])
   const [configSettings, setConfigSettings] = useState<any>({})
@@ -99,6 +109,23 @@ export default function AdminPage() {
   const [selectedModelFile, setSelectedModelFile] = useState<File | null>(null)
   const [selectedThumbFile, setSelectedThumbFile] = useState<File | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+
+  // Bulk selection state
+  const [selectedProducts, setSelectedProducts] = useState<Set<number>>(new Set())
+  const [filterLine, setFilterLine] = useState<'all' | 'product1' | 'product2'>('all')
+
+  // Preview modal
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null)
+
+  // Activity log
+  const [activityLog, setActivityLog] = useState<{ action: string, time: Date, details: string }[]>([
+    { action: 'System Started', time: new Date(), details: 'Admin panel initialized' },
+  ])
+
+  // Add activity helper
+  const addActivity = (action: string, details: string) => {
+    setActivityLog(prev => [{ action, time: new Date(), details }, ...prev].slice(0, 50))
+  }
 
   useEffect(() => {
     // Check for existing session
@@ -229,8 +256,9 @@ export default function AdminPage() {
 
   const filteredProducts = products.filter(
     p =>
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.id.toString().includes(searchQuery)
+      (filterLine === 'all' || p.line === filterLine) &&
+      (p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        p.id.toString().includes(searchQuery))
   )
 
   // Stats calculation
@@ -410,6 +438,12 @@ export default function AdminPage() {
               onClick={() => setActiveView('products')}
             />
             <NavButton
+              active={activeView === 'activity'}
+              icon={<Activity size={20} />}
+              label="Activity Log"
+              onClick={() => setActiveView('activity')}
+            />
+            <NavButton
               active={activeView === 'settings'}
               icon={<Settings size={20} />}
               label="Global Settings"
@@ -467,11 +501,13 @@ export default function AdminPage() {
               <Text size="6" weight="bold" style={{ letterSpacing: '-0.02em', color: '#0F172A' }}>
                 {activeView === 'dashboard' && 'System Overview'}
                 {activeView === 'products' && 'Product Catalog'}
+                {activeView === 'activity' && 'Activity Log'}
                 {activeView === 'settings' && 'Global Configuration'}
               </Text>
               <Text size="2" color="gray" mt="1">
                 {activeView === 'dashboard' && 'Welcome back. Here is what is happening today.'}
                 {activeView === 'products' && 'Manage your entire furniture library.'}
+                {activeView === 'activity' && 'Track all system events and changes.'}
                 {activeView === 'settings' && 'Fine-tune the configurator experience.'}
               </Text>
             </Box>
@@ -655,29 +691,80 @@ export default function AdminPage() {
             {/* PRODUCTS VIEW */}
             {activeView === 'products' && (
               <Flex direction="column" gap="4">
-                <Flex justify="between" align="center" mb="2">
-                  <TextField.Root
-                    placeholder="Search by name or ID..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    style={{ width: '320px', height: '44px' }}
-                  >
-                    <TextField.Slot>
-                      <Search size={18} />
-                    </TextField.Slot>
-                  </TextField.Root>
-                  <Button
-                    size="3"
-                    onClick={() => setIsAddDialogOpen(true)}
-                    style={{
-                      borderRadius: '10px',
-                      cursor: 'pointer',
-                      paddingLeft: '20px',
-                      paddingRight: '20px',
-                    }}
-                  >
-                    <Plus size={18} /> Create New
-                  </Button>
+                <Flex justify="between" align="center" mb="2" wrap="wrap" gap="3">
+                  <Flex gap="3" align="center">
+                    <TextField.Root
+                      placeholder="Search by name or ID..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      style={{ width: '280px', height: '44px' }}
+                    >
+                      <TextField.Slot>
+                        <Search size={18} />
+                      </TextField.Slot>
+                    </TextField.Root>
+
+                    {/* Filter Buttons */}
+                    <Flex gap="2">
+                      <Button
+                        variant={filterLine === 'all' ? 'solid' : 'soft'}
+                        color="gray"
+                        size="2"
+                        onClick={() => setFilterLine('all')}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        All ({products.length})
+                      </Button>
+                      <Button
+                        variant={filterLine === 'product1' ? 'solid' : 'soft'}
+                        color="blue"
+                        size="2"
+                        onClick={() => setFilterLine('product1')}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        Standard ({products.filter(p => p.line === 'product1').length})
+                      </Button>
+                      <Button
+                        variant={filterLine === 'product2' ? 'solid' : 'soft'}
+                        color="purple"
+                        size="2"
+                        onClick={() => setFilterLine('product2')}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        Prototype ({products.filter(p => p.line === 'product2').length})
+                      </Button>
+                    </Flex>
+                  </Flex>
+
+                  <Flex gap="2">
+                    <Button
+                      variant="soft"
+                      color="gray"
+                      size="3"
+                      onClick={() => {
+                        loadData()
+                        addActivity('Data Refreshed', 'Product catalog reloaded')
+                      }}
+                      style={{ cursor: 'pointer', borderRadius: '10px' }}
+                    >
+                      <RefreshCw size={16} /> Refresh
+                    </Button>
+                    <Button
+                      size="3"
+                      onClick={() => {
+                        setIsAddDialogOpen(true)
+                        addActivity('Add Product Dialog', 'Opened new product creation form')
+                      }}
+                      style={{
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        paddingLeft: '20px',
+                        paddingRight: '20px',
+                      }}
+                    >
+                      <Plus size={18} /> Create New
+                    </Button>
+                  </Flex>
                 </Flex>
 
                 <Card
@@ -978,6 +1065,124 @@ export default function AdminPage() {
                       {loading ? <Spinner /> : 'Deploy Configuration'}
                     </Button>
                   </Box>
+                </Card>
+              </Box>
+            )}
+
+            {/* ACTIVITY LOG VIEW */}
+            {activeView === 'activity' && (
+              <Box style={{ maxWidth: '900px', margin: '0 auto' }}>
+                <Card
+                  style={{
+                    padding: '32px',
+                    borderRadius: '24px',
+                    boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)',
+                  }}
+                >
+                  <Flex justify="between" align="center" mb="6">
+                    <Flex align="center" gap="3">
+                      <Box p="3" style={{ background: '#F1F5F9', borderRadius: '12px' }}>
+                        <Activity size={24} color="#475569" />
+                      </Box>
+                      <Box>
+                        <Text size="4" weight="bold" as="div">Recent Activity</Text>
+                        <Text size="2" color="gray">Last 50 events tracked</Text>
+                      </Box>
+                    </Flex>
+                    <Button
+                      variant="soft"
+                      color="gray"
+                      onClick={() => addActivity('Manual Refresh', 'Activity log refreshed by admin')}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <RefreshCw size={16} /> Refresh
+                    </Button>
+                  </Flex>
+
+                  <Separator my="4" size="4" />
+
+                  <ScrollArea style={{ height: '500px' }}>
+                    <Flex direction="column" gap="3">
+                      {activityLog.length === 0 ? (
+                        <Flex align="center" justify="center" p="8">
+                          <Text color="gray">No activity recorded yet</Text>
+                        </Flex>
+                      ) : (
+                        activityLog.map((item, index) => (
+                          <Box
+                            key={index}
+                            style={{
+                              padding: '16px',
+                              background: index === 0 ? '#F0FDF4' : '#FAFAFA',
+                              borderRadius: '12px',
+                              borderLeft: `4px solid ${index === 0 ? '#22c55e' : '#e2e8f0'}`,
+                            }}
+                          >
+                            <Flex justify="between" align="start">
+                              <Box>
+                                <Flex align="center" gap="2" mb="1">
+                                  <Zap size={14} color={index === 0 ? '#22c55e' : '#94a3b8'} />
+                                  <Text size="2" weight="bold">{item.action}</Text>
+                                  {index === 0 && (
+                                    <Badge color="green" variant="soft" size="1">Latest</Badge>
+                                  )}
+                                </Flex>
+                                <Text size="2" color="gray">{item.details}</Text>
+                              </Box>
+                              <Flex align="center" gap="1">
+                                <Clock size={12} color="#94a3b8" />
+                                <Text size="1" color="gray">
+                                  {item.time.toLocaleTimeString()}
+                                </Text>
+                              </Flex>
+                            </Flex>
+                          </Box>
+                        ))
+                      )}
+                    </Flex>
+                  </ScrollArea>
+                </Card>
+
+                {/* System Info Card */}
+                <Card
+                  style={{
+                    marginTop: '24px',
+                    padding: '24px',
+                    borderRadius: '20px',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+                    color: 'white',
+                  }}
+                >
+                  <Flex justify="between" wrap="wrap" gap="4">
+                    <Flex align="center" gap="3">
+                      <Globe size={20} />
+                      <Box>
+                        <Text size="1" style={{ opacity: 0.7 }}>Environment</Text>
+                        <Text size="3" weight="bold">Production</Text>
+                      </Box>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Shield size={20} />
+                      <Box>
+                        <Text size="1" style={{ opacity: 0.7 }}>Security</Text>
+                        <Text size="3" weight="bold">Protected</Text>
+                      </Box>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Layers size={20} />
+                      <Box>
+                        <Text size="1" style={{ opacity: 0.7 }}>Total Assets</Text>
+                        <Text size="3" weight="bold">{products.length}</Text>
+                      </Box>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Database size={20} />
+                      <Box>
+                        <Text size="1" style={{ opacity: 0.7 }}>Storage</Text>
+                        <Text size="3" weight="bold">{products.reduce((acc, p) => acc + parseFloat(p.size || '0'), 0).toFixed(1)} MB</Text>
+                      </Box>
+                    </Flex>
+                  </Flex>
                 </Card>
               </Box>
             )}
