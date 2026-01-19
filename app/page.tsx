@@ -324,6 +324,8 @@ export default function Page() {
             showMeasurements: settings.showMeasurements ?? prev.showMeasurements,
             showShadows: settings.showShadows ?? prev.showShadows,
             environmentIntensity: settings.environmentIntensity ?? prev.environmentIntensity,
+            snapTolerance: settings.snapTolerance ?? prev.snapTolerance,
+            gridSize: settings.gridSize ?? prev.gridSize,
           }))
         }
 
@@ -395,6 +397,8 @@ export default function Page() {
     shadowIntensity: 0.4,
     dimEnvironment: false,
     environmentIntensity: 0.8,
+    snapTolerance: 2.5, // cm
+    gridSize: 1.0, // meters
   })
 
   // Keep settingsRef in sync with settings state
@@ -1086,6 +1090,11 @@ export default function Page() {
     }))
   }
 
+  const getSnapToleranceMeters = () => {
+    const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 2.5
+    return Math.max(0, snapCm) / 100
+  }
+
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     // Update cursor for hoverable models when not dragging
@@ -1124,7 +1133,7 @@ export default function Page() {
 
     // Grid Snapping (when grid is visible)
     if (settings.showGrid) {
-      const gridSize = 1.0 // Match the grid division size
+      const gridSize = Math.max(0.1, settings.gridSize || 1.0)
       newPos.x = Math.round(newPos.x / gridSize) * gridSize
       newPos.z = Math.round(newPos.z / gridSize) * gridSize
     }
@@ -1134,12 +1143,12 @@ export default function Page() {
 
     // Check closest snap point
     let bestSnapVec: Vector3 | null = null
-    let minSnapDist = 2.5 // Snap threshold distance
+    let minSnapDist = getSnapToleranceMeters()
 
     // We need current snap points at the proposed position
     const currentRealBounds = getBoundsWorld(root, scene)
 
-    if (currentRealBounds) {
+    if (currentRealBounds && settings.snapItems && minSnapDist > 0) {
       // Calculate points at current location
       const currentSnapPoints = getSnapPoints(root, scene)
 
@@ -1169,7 +1178,7 @@ export default function Page() {
     }
 
     // Apply Snap (only X and Z, keep Y at ground level)
-    if (bestSnapVec) {
+    if (bestSnapVec && settings.snapItems) {
       newPos.x += bestSnapVec.x
       newPos.z += bestSnapVec.z
     }
@@ -1397,7 +1406,16 @@ export default function Page() {
 
   // Apply final exact snap
   const applyFinalSnap = (root: TransformNode, scene: Scene) => {
-    const minSnapDist = 1.0 // Smaller threshold for final check
+    if (!settingsRef.current.snapItems) {
+      ensureModelOnGround(root, scene)
+      return
+    }
+
+    const minSnapDist = getSnapToleranceMeters()
+    if (minSnapDist <= 0) {
+      ensureModelOnGround(root, scene)
+      return
+    }
 
     const currentSnapPoints = getSnapPoints(root, scene)
     if (!currentSnapPoints) return
@@ -1491,7 +1509,9 @@ export default function Page() {
 
   // Snap to neighbors
   const snapToNeighbors = (root: TransformNode, scene: Scene) => {
-    const threshold = 50
+    if (!settingsRef.current.snapItems) return
+    const threshold = getSnapToleranceMeters()
+    if (threshold <= 0) return
     const currentBounds = getBoundsWorld(root, scene)
     if (!currentBounds) return
 
@@ -1555,14 +1575,14 @@ export default function Page() {
 
     const existingGrid = scene.getTransformNodeByName('__gridRoot')
     if (existingGrid) {
-      existingGrid.setEnabled(settings.showGrid)
-      return
+      existingGrid.dispose()
     }
 
     if (settings.showGrid) {
       const gridRoot = new TransformNode('__gridRoot', scene)
       const size = 100
-      const divisions = 100 // Finer grid (1 unit per cell)
+      const gridSize = Math.max(0.1, settings.gridSize || 1.0)
+      const divisions = Math.max(2, Math.round(size / gridSize))
       const half = size / 2
       const step = size / divisions
       const lines: Vector3[][] = []
@@ -1579,7 +1599,7 @@ export default function Page() {
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
-  }, [settings.showGrid])
+  }, [settings.showGrid, settings.gridSize])
 
   // Update mesh pickability when snap setting changes
   useEffect(() => {
