@@ -28,7 +28,19 @@ import ProductSelectionModal from '@/components/product-selection-modal'
 import { AppSkeleton, Skeleton as SkeletonLoader } from '@/components/ui/skeleton'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
-import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
+import {
+  FileText,
+  Image,
+  Box as BoxIcon,
+  Ruler,
+  Lock,
+  Grid3x3,
+  MousePointer2,
+  Hand,
+  Rotate3d,
+  ZoomIn,
+  Move,
+} from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Settings,
@@ -270,6 +282,7 @@ export default function Page() {
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
+  const [showControls, setShowControls] = useState(false)
   // const [showControls, setShowControls] = useState(false) // Removed controls modal state
   const [toast, setToast] = useState<{
     open: boolean
@@ -3395,8 +3408,118 @@ export default function Page() {
           )}
         </AnimatePresence>
 
+        {/* Controls Modal */}
+        <AnimatePresence>
+          {showControls && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 50,
+                background: 'rgba(0, 0, 0, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '24px',
+              }}
+              onClick={() => setShowControls(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.96, opacity: 0, y: 8 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.96, opacity: 0, y: 8 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                style={{
+                  width: 'min(620px, 92vw)',
+                  background: 'white',
+                  borderRadius: '12px',
+                  boxShadow: '0 12px 40px rgba(0, 0, 0, 0.2)',
+                  overflow: 'hidden',
+                }}
+                onClick={e => e.stopPropagation()}
+              >
+                <Box
+                  style={{
+                    background: 'black',
+                    color: 'white',
+                    padding: '18px 20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    position: 'relative',
+                  }}
+                >
+                  <Text size="5" weight="bold" style={{ letterSpacing: '0.12em' }}>
+                    CONTROLS
+                  </Text>
+                  <IconButton
+                    onClick={() => setShowControls(false)}
+                    style={{
+                      position: 'absolute',
+                      right: 12,
+                      top: 10,
+                      width: 36,
+                      height: 36,
+                      background: 'transparent',
+                      color: 'white',
+                      border: '1px solid rgba(255, 255, 255, 0.3)',
+                    }}
+                    title="Close"
+                  >
+                    ✕
+                  </IconButton>
+                </Box>
+
+                <Box style={{ padding: '24px 28px 28px' }}>
+                  <Flex direction="column" gap="4">
+                    <Flex align="center" gap="3">
+                      <MousePointer2 size={24} />
+                      <Text size="3">Click an item to select it</Text>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Hand size={24} />
+                      <Text size="3">Click and hold on an item, then drag to move it</Text>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Rotate3d size={24} />
+                      <Text size="3">Click and hold outside of items, then drag to rotate</Text>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <ZoomIn size={24} />
+                      <Text size="3">Use mouse wheel to zoom</Text>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Move size={24} />
+                      <Text size="3">Hold right mouse button, then drag to pan</Text>
+                    </Flex>
+                  </Flex>
+                </Box>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Left Sidebar - Action Buttons */}
         <Box className="left-sidebar">
+          {/* Controls Button */}
+          <IconButton
+            className="action-btn"
+            style={{
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
+            }}
+            variant="solid"
+            title="Controls"
+            onClick={() => setShowControls(true)}
+          >
+            <MousePointer2 size={16} />
+          </IconButton>
+
           {/* Undo Button */}
           <IconButton
             className="action-btn"
