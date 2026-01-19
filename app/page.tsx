@@ -3505,20 +3505,6 @@ export default function Page() {
 
         {/* Left Sidebar - Action Buttons */}
         <Box className="left-sidebar">
-          {/* Controls Button */}
-          <IconButton
-            className="action-btn"
-            style={{
-              backgroundColor: 'black',
-              color: 'white',
-              border: '1px solid white',
-            }}
-            variant="solid"
-            title="Controls"
-            onClick={() => setShowControls(true)}
-          >
-            <MousePointer2 size={16} />
-          </IconButton>
 
           {/* Undo Button */}
           <IconButton
@@ -3645,8 +3631,6 @@ export default function Page() {
             <Maximize size={16} />
           </IconButton>
 
-          {/* Controls Button - Removed */}
-
           {/* Info Button */}
           <IconButton
             onClick={() => {
@@ -3663,6 +3647,21 @@ export default function Page() {
             title="Documentation"
           >
             <Info size={16} />
+          </IconButton>
+
+          {/* Controls Button */}
+          <IconButton
+            className="action-btn"
+            style={{
+              backgroundColor: 'black',
+              color: 'white',
+              border: '1px solid white',
+            }}
+            variant="solid"
+            title="Controls"
+            onClick={() => setShowControls(true)}
+          >
+            <MousePointer2 size={16} />
           </IconButton>
         </Box>
 
