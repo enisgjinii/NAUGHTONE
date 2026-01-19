@@ -544,8 +544,8 @@ export default function Page() {
     // Create subtle ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.92, 0.92, 0.92)
-    groundMat.specularColor = new Color3(0.05, 0.05, 0.05)
+    groundMat.diffuseColor = new Color3(0.85, 0.85, 0.85)
+    groundMat.specularColor = new Color3(0.03, 0.03, 0.03)
     ground.material = groundMat
 
     // Pointer events
@@ -1638,7 +1638,7 @@ export default function Page() {
     const { DynamicTexture } = require('@babylonjs/core')
     const { StandardMaterial } = require('@babylonjs/core')
 
-    const offset = 0.6 // Distance from the model
+    const offset = 1.0 // Distance from the model
     const tickSize = 0.1 // Size of the end ticks
     const lineColor = new Color3(0.1, 0.1, 0.1) // Dark grey/black
     const totalRoot = new TransformNode('__totalDimensions', scene)
@@ -1752,7 +1752,7 @@ export default function Page() {
 
     // Width Label - Aligned with X axis
     // Text should run left-to-right along the line.
-    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y, widthZ + 0.2), {
+    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y, widthZ + 0.5), {
       flat: true,
       rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
     })
@@ -1800,7 +1800,7 @@ export default function Page() {
     heightTick2.parent = totalRoot
 
     // Height Label - Upright, next to line
-    createLabel(formatMeasurement(height), new Vector3(heightX - 0.4, (min.y + max.y) / 2, heightZ))
+    createLabel(formatMeasurement(height), new Vector3(heightX - 0.7, (min.y + max.y) / 2, heightZ))
 
     // --- DEPTH (Along Z axis, static position at right side) ---
     // Line along Z axis, always at the right (max X) regardless of camera rotation
@@ -1846,7 +1846,7 @@ export default function Page() {
 
     // Depth Label - Aligned with Z axis
     // Text should run along Z axis.
-    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.4, depthY, (min.z + max.z) / 2), {
+    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.7, depthY, (min.z + max.z) / 2), {
       flat: true,
       rotationY: Math.PI / 2, // Rotated to face outwards
     })
