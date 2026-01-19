@@ -462,7 +462,7 @@ export default function Page() {
         // Disable wheel zoom by setting precision extremely high
         camera.wheelPrecision = 1000000
       } else {
-        camera.wheelPrecision = 30 // Restore default
+        camera.wheelPrecision = 120 // Finer zoom steps
       }
     }
   }, [selectedInstanceId])
@@ -480,7 +480,7 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.98, 0.98, 0.98, 1)
+    scene.clearColor = new Color4(0.94, 0.94, 0.94, 1)
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -501,7 +501,7 @@ export default function Page() {
       camera.inputs.addMouseWheel()
     }
 
-    camera.wheelPrecision = 50 // Standard precision since we might handle manually
+    camera.wheelPrecision = 120 // Finer zoom steps to avoid large jumps
 
     // Debug logging removed
 
@@ -544,8 +544,8 @@ export default function Page() {
     // Create subtle ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.95, 0.95, 0.95)
-    groundMat.specularColor = new Color3(0.1, 0.1, 0.1)
+    groundMat.diffuseColor = new Color3(0.92, 0.92, 0.92)
+    groundMat.specularColor = new Color3(0.05, 0.05, 0.05)
     ground.material = groundMat
 
     // Pointer events
