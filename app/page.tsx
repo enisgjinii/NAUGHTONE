@@ -1650,7 +1650,7 @@ export default function Page() {
       opts?: { flat?: boolean; rotationY?: number }
     ) => {
       const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.5, height: 0.5 }, scene)
+      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.1, height: 0.32 }, scene)
       labelPlane.position = position.clone()
 
       // Ensure labels render on top of geometry so they don't get occluded
@@ -1659,14 +1659,14 @@ export default function Page() {
       labelPlane.parent = totalRoot
 
       // Use a larger dynamic texture for crisp text
-      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 512, height: 170 }, scene)
+      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 384, height: 128 }, scene)
       texture.hasAlpha = true
       const ctx = texture.getContext()
-      ctx.clearRect(0, 0, 512, 170)
+      ctx.clearRect(0, 0, 384, 128)
 
-      // Use the project's UI font (Montserrat) and larger size for better readability
-      ctx.font = 'bold 72px "Montserrat", sans-serif'
-      ctx.fillStyle = '#111111'
+      // Use the project's UI font but smaller and lighter for a subtle look
+      ctx.font = '500 44px "Montserrat", sans-serif'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
 
@@ -1674,7 +1674,7 @@ export default function Page() {
       // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
       // ctx.shadowBlur = 4;
 
-      ctx.fillText(text, 256, 85)
+      ctx.fillText(text, 192, 64)
       texture.update()
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
