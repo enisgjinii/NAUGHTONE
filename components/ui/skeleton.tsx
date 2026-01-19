@@ -202,4 +202,70 @@ export function MaterialGridSkeleton({ count = 12 }: { count?: number }) {
   )
 }
 
+// App-level Skeleton (full layout placeholder)
+export function AppSkeleton() {
+  return (
+    <Box
+      style={{
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: '#f7f7f7',
+        padding: '20px',
+        boxSizing: 'border-box',
+        display: 'flex',
+        gap: '16px',
+      }}
+    >
+      {/* Logo placeholder */}
+      <Box
+        style={{
+          position: 'fixed',
+          top: '20px',
+          left: '20px',
+          zIndex: 2,
+        }}
+      >
+        <Skeleton width={160} height={36} borderRadius="6px" />
+      </Box>
+
+      {/* Left sidebar */}
+      <Box
+        style={{
+          width: '64px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+          paddingTop: '80px',
+        }}
+      >
+        {Array.from({ length: 7 }).map((_, i) => (
+          <Skeleton key={i} width={44} height={44} borderRadius="10px" />
+        ))}
+      </Box>
+
+      {/* Main viewer */}
+      <Box style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <Skeleton width="100%" height="100%" borderRadius="16px" />
+      </Box>
+
+      {/* Right panel */}
+      <Box
+        style={{
+          width: '360px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+        }}
+      >
+        <Skeleton width="70%" height={28} borderRadius="8px" />
+        <TextLineSkeleton lines={3} />
+        <Skeleton width="100%" height={140} borderRadius="12px" />
+        <Skeleton width="60%" height={20} borderRadius="8px" />
+        <TextLineSkeleton lines={4} />
+        <Skeleton width="100%" height={220} borderRadius="12px" />
+      </Box>
+    </Box>
+  )
+}
+
 export default Skeleton

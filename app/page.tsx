@@ -25,7 +25,7 @@ import QRDialog from '@/components/qr-dialog'
 import ToastNotification from '@/components/toast-notification'
 import DocsModal from '@/components/docs-modal'
 import ProductSelectionModal from '@/components/product-selection-modal'
-import { Skeleton as SkeletonLoader } from '@/components/ui/skeleton'
+import { AppSkeleton, Skeleton as SkeletonLoader } from '@/components/ui/skeleton'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
 import { FileText, Image, Box as BoxIcon, Ruler, Lock, Grid3x3 } from 'lucide-react'
@@ -257,6 +257,7 @@ export default function Page() {
 
   const [activeTab, setActiveTab] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
+  const [sceneReady, setSceneReady] = useState(false)
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null)
   const [previewModelId, setPreviewModelId] = useState<number | null>(null)
@@ -568,6 +569,7 @@ export default function Page() {
     })
 
     engine.runRenderLoop(() => scene.render())
+    setSceneReady(true)
 
     const handleResize = () => engine.resize()
     window.addEventListener('resize', handleResize)
@@ -3181,6 +3183,8 @@ export default function Page() {
     }
   }, []) // Depend on nothing to avoid re-binding loop, or [addModel] if it's stable
 
+  const isBootstrapping = !sceneReady || catalogLoading
+
   return (
     <>
       <ToastNotification
@@ -4243,6 +4247,19 @@ export default function Page() {
             </Box>
           </Tabs.Root>
         </Box>
+
+        {isBootstrapping && (
+          <Box
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 40,
+              background: 'transparent',
+            }}
+          >
+            <AppSkeleton />
+          </Box>
+        )}
       </Box>
     </>
   )
