@@ -3691,12 +3691,13 @@ export default function Page() {
                   let delta = e.deltaY
 
                   // Basic scaling
-                  const wheelPrecision = 5 // Higher = slower/more precise. 5 is good for responsiveness.
+                  // Higher = slower/more precise. Increase to add more zoom steps.
+                  const wheelPrecision = 300
 
                   // Apply to inertial offset for smooth damping
                   // Note: wheelPrecision in native input divides the delta.
                   // We'll mimic this: delta / precision
-                  const zoomAmount = delta * 0.01
+                  const zoomAmount = delta / wheelPrecision
 
                   // Add to inertial offset (Babylon engine handles the smoothing)
                   // INVERTED: User requested inversion
