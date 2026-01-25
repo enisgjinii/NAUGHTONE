@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { motion, AnimatePresence } from 'framer-motion'
 
@@ -92,11 +93,11 @@ export default function DocsModal({
   )
 
   // Custom renderer to handle action links
-  const components = {
-    a: ({ href, children, ...props }: any) => {
+  const components: Components = {
+    a: ({ href, children, ...props }) => {
       if (href?.startsWith('action:')) {
         const action = href.split(':')[1]
-        const handleClick = (e: React.MouseEvent) => {
+        const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
           e.preventDefault()
           if (action === 'pdf') onExportPDF?.()
           if (action === 'image') onExportImage?.()

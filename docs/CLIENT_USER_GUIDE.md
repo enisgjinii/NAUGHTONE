@@ -17,22 +17,22 @@ Click on your desired product line to begin.
 
 ### Desktop Controls
 
-| Action | Control |
-|--------|---------|
-| Rotate View | Left-click + Drag |
-| Pan View | Right-click + Drag |
-| Zoom | Mouse Scroll Wheel |
-| Select Model | Click on model |
-| Move Model | Drag selected model |
+| Action       | Control             |
+| ------------ | ------------------- |
+| Rotate View  | Left-click + Drag   |
+| Pan View     | Right-click + Drag  |
+| Zoom         | Mouse Scroll Wheel  |
+| Select Model | Click on model      |
+| Move Model   | Drag selected model |
 
 ### Mobile/Touch Controls
 
-| Action | Control |
-|--------|---------|
-| Rotate View | One finger drag |
-| Zoom | Pinch gesture |
-| Select Model | Tap on model |
-| Move Model | Touch and drag |
+| Action       | Control           |
+| ------------ | ----------------- |
+| Rotate View  | One finger drag   |
+| Zoom         | Pinch gesture     |
+| Select Model | Tap on model      |
+| Move Model   | Touch and drag    |
 | Rotate Model | Two-finger rotate |
 
 ---
@@ -67,31 +67,36 @@ Click on your desired product line to begin.
 ## Exporting Your Design
 
 ### PDF Export
+
 Click the **PDF icon** to generate a specification document with:
+
 - Model list
 - Dimensions
 - Material selections
 
 ### Image Export
+
 Click the **Camera icon** → **Capture Screenshot**
 
 ### 3D File Export
+
 Click the **Download icon** to export as GLB file
 
 ### Share via QR Code
+
 Click **Generate QR Code** to create a shareable link
 
 ---
 
 ## Keyboard Shortcuts
 
-| Key | Action |
-|-----|--------|
-| S | Toggle snap-to-grid |
-| G | Toggle grid visibility |
-| M | Toggle measurements |
-| U | Switch units (Metric/Imperial) |
-| C | Toggle camera auto-framing |
+| Key | Action                         |
+| --- | ------------------------------ |
+| S   | Toggle snap-to-grid            |
+| G   | Toggle grid visibility         |
+| M   | Toggle measurements            |
+| U   | Switch units (Metric/Imperial) |
+| C   | Toggle camera auto-framing     |
 
 ---
 
@@ -101,4 +106,4 @@ Click the **Maximize icon** to enter fullscreen mode for the 3D viewer only. Pre
 
 ---
 
-*For technical support, contact your administrator.*
+_For technical support, contact your administrator._

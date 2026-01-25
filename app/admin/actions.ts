@@ -35,7 +35,9 @@ export async function getProducts() {
 
     // Read Product 1 models from main directory
     const files = fs.readdirSync(MODELS_DIR)
-    const glbFiles = files.filter(file => file.endsWith('.glb') && !fs.statSync(path.join(MODELS_DIR, file)).isDirectory())
+    const glbFiles = files.filter(
+      file => file.endsWith('.glb') && !fs.statSync(path.join(MODELS_DIR, file)).isDirectory()
+    )
 
     for (const file of glbFiles) {
       const id = parseInt(file.replace('Model_', '').replace('.glb', ''))
@@ -159,7 +161,7 @@ export async function updateProductDimensionsBatch(updates: Record<string, strin
         productMetadata[id] = {
           name: `Model ${id}`,
           dimensions: dim,
-          line: parseInt(id) > 100 ? 'product2' : 'product1'
+          line: parseInt(id) > 100 ? 'product2' : 'product1',
         }
         updatedCount++
       }
@@ -215,17 +217,17 @@ export async function getSettings() {
       return { success: true, settings }
     }
     return { success: true, settings: {} }
-  } catch (err) {
+  } catch {
     return { success: false, error: 'Failed to read settings' }
   }
 }
 
-export async function updateSettings(settings: any) {
+export async function updateSettings(settings: Record<string, unknown>) {
   try {
     fs.writeFileSync(SETTINGS_JSON_PATH, JSON.stringify(settings, null, 2))
     revalidatePath('/')
     return { success: true }
-  } catch (err) {
+  } catch {
     return { success: false, error: 'Failed to save settings' }
   }
 }

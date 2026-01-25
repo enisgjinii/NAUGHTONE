@@ -1,9 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
 
+interface Attachment {
+  filename: string
+  content: string
+  encoding?: string
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const { to, subject, message, attachments } = await request.json()
+    const { to, subject, message, attachments } = (await request.json()) as {
+      to: string
+      subject: string
+      message?: string
+      attachments?: Attachment[]
+    }
 
     // Validate input
     if (!to || !subject) {
@@ -23,7 +34,7 @@ export async function POST(request: NextRequest) {
     })
 
     // Prepare email options
-    const mailOptions: any = {
+    const mailOptions: nodemailer.SendMailOptions = {
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to,
       subject,
@@ -41,10 +52,10 @@ export async function POST(request: NextRequest) {
 
     // Add attachments if provided
     if (attachments && attachments.length > 0) {
-      mailOptions.attachments = attachments.map((att: any) => ({
+      mailOptions.attachments = attachments.map(att => ({
         filename: att.filename,
         content: att.content,
-        encoding: 'base64',
+        encoding: att.encoding ?? 'base64',
       }))
     }
 

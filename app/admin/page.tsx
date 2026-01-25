@@ -1,4 +1,5 @@
 'use client'
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useState, useEffect, useRef } from 'react'
 import {
@@ -27,7 +28,6 @@ import {
   Pencil,
   Trash2,
   ArrowLeft,
-  Upload,
   FileBox,
   Settings,
   Image as ImageIcon,
@@ -37,11 +37,8 @@ import {
   LogOut,
   Box as BoxIcon,
   Search,
-  MoreHorizontal,
-  Calendar,
   Database,
   Activity,
-  Eye,
   RefreshCw,
   Layers,
   Clock,
@@ -52,8 +49,6 @@ import {
   FileText,
   FileSpreadsheet,
   ArrowUpDown,
-  Edit,
-  Filter,
   Download,
 } from 'lucide-react'
 import { Checkbox } from '@radix-ui/themes'
@@ -68,16 +63,8 @@ import {
   updateSettings,
   updateProductDimensionsBatch, // Added new action
 } from './actions'
-import dynamic from 'next/dynamic'
 import jsPDF from 'jspdf'
-import {
-  SceneLoader,
-  Vector3,
-  AbstractMesh,
-  TransformNode,
-  Engine,
-  Scene,
-} from '@babylonjs/core'
+import { SceneLoader, Vector3, TransformNode, Engine, Scene } from '@babylonjs/core'
 import '@babylonjs/loaders/glTF' // Import loaders side-effect
 
 // Only import canvas needed components dynamically to avoid SSR issues if any
@@ -93,7 +80,6 @@ import {
 } from 'recharts'
 import { toast } from 'sonner'
 import Cookies from 'js-cookie'
-import { Skeleton, ProductCardSkeleton } from '@/components/ui/skeleton'
 
 interface Product {
   id: number
@@ -105,6 +91,16 @@ interface Product {
   lastModified?: string // New field
 }
 
+interface ConfigSettings {
+  snapTolerance?: number
+  gridSize?: number
+  defaultMaterial?: string
+  showMeasurements?: boolean
+  showShadows?: boolean
+  environmentIntensity?: number
+  [key: string]: unknown
+}
+
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [password, setPassword] = useState('')
@@ -112,7 +108,7 @@ export default function AdminPage() {
   const [activeView, setActiveView] = useState('dashboard') // dashboard, products, settings, activity
 
   const [products, setProducts] = useState<Product[]>([])
-  const [configSettings, setConfigSettings] = useState<any>({})
+  const [configSettings, setConfigSettings] = useState<ConfigSettings>({})
   const [isDataLoading, setIsDataLoading] = useState(false)
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
@@ -136,13 +132,10 @@ export default function AdminPage() {
   const [selectedProducts, setSelectedProducts] = useState<Set<number>>(new Set())
   const [filterLine, setFilterLine] = useState<'all' | 'product1' | 'product2'>('all')
 
-  // Preview modal
-  const [previewProduct, setPreviewProduct] = useState<Product | null>(null)
-
   // Activity log
-  const [activityLog, setActivityLog] = useState<{ action: string, time: Date, details: string }[]>([
-    { action: 'System Started', time: new Date(), details: 'Admin panel initialized' },
-  ])
+  const [activityLog, setActivityLog] = useState<{ action: string; time: Date; details: string }[]>(
+    [{ action: 'System Started', time: new Date(), details: 'Admin panel initialized' }]
+  )
 
   // Sync Dimensions State
   const [isSyncingDimensions, setIsSyncingDimensions] = useState(false)
@@ -154,7 +147,10 @@ export default function AdminPage() {
   // Advanced Features State
   const [currentPage, setCurrentPage] = useState(1)
   const [itemsPerPage, setItemsPerPage] = useState(10)
-  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' }>({ key: 'id', direction: 'asc' })
+  const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({
+    key: 'id',
+    direction: 'asc',
+  })
   const [advancedFilter, setAdvancedFilter] = useState<'all' | 'missing_dims'>('all')
 
   // Add activity helper
@@ -296,7 +292,7 @@ export default function AdminPage() {
 
     // Calculate bounds manually since TransformNode doesn't have getBoundingInfo like a Mesh
     const meshes = parentNode.getChildMeshes()
-    if (meshes.length === 0) return ""
+    if (meshes.length === 0) return ''
 
     let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
     let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
@@ -327,7 +323,10 @@ export default function AdminPage() {
       return
     }
 
-    const engine = new Engine(hiddenCanvasRef.current, true, { preserveDrawingBuffer: true, stencil: true })
+    const engine = new Engine(hiddenCanvasRef.current, true, {
+      preserveDrawingBuffer: true,
+      stencil: true,
+    })
     const scene = new Scene(engine)
     scene.useRightHandedSystem = true // Ensure consistent coordinate system
 
@@ -340,9 +339,10 @@ export default function AdminPage() {
         setSyncProgress(Math.floor(((i + 1) / totalProducts) * 100))
 
         try {
-          const modelPath = product.line === 'product2' && product.id > 100
-            ? `/Models [ UK ]/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
-            : `/Models [ UK ]/Model_${product.id}.glb`
+          const modelPath =
+            product.line === 'product2' && product.id > 100
+              ? `/Models [ UK ]/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
+              : `/Models [ UK ]/Model_${product.id}.glb`
 
           // Encode URL to handle spaces and brackets
           const encodedPath = encodeURI(modelPath).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
@@ -352,20 +352,23 @@ export default function AdminPage() {
 
           if (meshes.length > 0) {
             // Create a parent TransformNode to group all meshes for accurate bounding box calculation
-            const parentNode = new TransformNode("parent", scene);
+            const parentNode = new TransformNode('parent', scene)
             meshes.forEach(mesh => {
-              mesh.setParent(parentNode);
-            });
-            const dimensions = calculateDimensions(parentNode);
-            dimensionUpdates.push({ id: product.id, dimensions });
-            parentNode.dispose(); // Clean up the parent node
+              mesh.setParent(parentNode)
+            })
+            const dimensions = calculateDimensions(parentNode)
+            dimensionUpdates.push({ id: product.id, dimensions })
+            parentNode.dispose() // Clean up the parent node
           } else {
-            console.warn(`No meshes found for product ID: ${product.id}`);
+            console.warn(`No meshes found for product ID: ${product.id}`)
           }
-          result.dispose(); // Dispose of the asset container
+          result.dispose() // Dispose of the asset container
         } catch (error) {
-          console.error(`Failed to load or process model for product ID: ${product.id}`, error);
-          addActivity('Dimension Sync Error', `Failed to process model for ID: ${product.id}. Error: ${error instanceof Error ? error.message : String(error)}`)
+          console.error(`Failed to load or process model for product ID: ${product.id}`, error)
+          addActivity(
+            'Dimension Sync Error',
+            `Failed to process model for ID: ${product.id}. Error: ${error instanceof Error ? error.message : String(error)}`
+          )
         }
       }
 
@@ -378,12 +381,20 @@ export default function AdminPage() {
 
         const updateResult = await updateProductDimensionsBatch(updatesRecord)
         if (updateResult.success) {
-          toast.success('Dimensions Synced', { description: `${dimensionUpdates.length} products updated.` })
-          addActivity('Dimension Sync Complete', `${dimensionUpdates.length} product dimensions updated successfully.`)
+          toast.success('Dimensions Synced', {
+            description: `${dimensionUpdates.length} products updated.`,
+          })
+          addActivity(
+            'Dimension Sync Complete',
+            `${dimensionUpdates.length} product dimensions updated successfully.`
+          )
           loadData() // Reload data to reflect changes
         } else {
           toast.error('Failed to save dimension updates to database.')
-          addActivity('Dimension Sync Error', `Failed to save updates to database. Error: ${updateResult.error}`)
+          addActivity(
+            'Dimension Sync Error',
+            `Failed to save updates to database. Error: ${updateResult.error}`
+          )
         }
       } else {
         toast.info('No dimensions were updated.')
@@ -391,7 +402,10 @@ export default function AdminPage() {
       }
     } catch (error) {
       toast.error('An unexpected error occurred during dimension sync.')
-      addActivity('Dimension Sync Error', `Unexpected error: ${error instanceof Error ? error.message : String(error)}`)
+      addActivity(
+        'Dimension Sync Error',
+        `Unexpected error: ${error instanceof Error ? error.message : String(error)}`
+      )
     } finally {
       scene.dispose()
       engine.dispose()
@@ -409,16 +423,16 @@ export default function AdminPage() {
       p.line,
       `"${p.dimensions}"`,
       p.size,
-      p.lastModified
+      p.lastModified,
     ])
 
-    const csvContent = "data:text/csv;charset=utf-8,"
-      + [headers.join(','), ...rows.map(e => e.join(','))].join('\n')
+    const csvContent =
+      'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n')
 
     const encodedUri = encodeURI(csvContent)
-    const link = document.createElement("a")
-    link.setAttribute("href", encodedUri)
-    link.setAttribute("download", `products_export_${new Date().toISOString().slice(0, 10)}.csv`)
+    const link = document.createElement('a')
+    link.setAttribute('href', encodedUri)
+    link.setAttribute('download', `products_export_${new Date().toISOString().slice(0, 10)}.csv`)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -426,11 +440,14 @@ export default function AdminPage() {
   }
 
   const handleExportTXT = () => {
-    const content = filteredProducts.map(p =>
-      `ID: ${p.id}\nName: ${p.name}\nLine: ${p.line}\nDimensions: ${p.dimensions}\nSize: ${p.size}\nModified: ${p.lastModified}\n-------------------`
-    ).join('\n')
+    const content = filteredProducts
+      .map(
+        p =>
+          `ID: ${p.id}\nName: ${p.name}\nLine: ${p.line}\nDimensions: ${p.dimensions}\nSize: ${p.size}\nModified: ${p.lastModified}\n-------------------`
+      )
+      .join('\n')
 
-    const element = document.createElement("a")
+    const element = document.createElement('a')
     const file = new Blob([content], { type: 'text/plain' })
     element.href = URL.createObjectURL(file)
     element.download = `products_export_${new Date().toISOString().slice(0, 10)}.txt`
@@ -486,7 +503,8 @@ export default function AdminPage() {
       (filterLine === 'all' || p.line === filterLine) &&
       (p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         p.id.toString().includes(searchQuery)) &&
-      (advancedFilter === 'all' || (advancedFilter === 'missing_dims' && (!p.dimensions || p.dimensions.trim() === '')))
+      (advancedFilter === 'all' ||
+        (advancedFilter === 'missing_dims' && (!p.dimensions || p.dimensions.trim() === '')))
   )
 
   const sortedProducts = [...filteredProductsRaw].sort((a, b) => {
@@ -1062,13 +1080,27 @@ export default function AdminPage() {
                 </Flex>
 
                 {/* Advanced Controls Bar */}
-                <Flex justify="between" align="center" mb="2" wrap="wrap" gap="3" style={{ background: 'white', padding: '12px', borderRadius: '12px', border: '1px solid #eee' }}>
+                <Flex
+                  justify="between"
+                  align="center"
+                  mb="2"
+                  wrap="wrap"
+                  gap="3"
+                  style={{
+                    background: 'white',
+                    padding: '12px',
+                    borderRadius: '12px',
+                    border: '1px solid #eee',
+                  }}
+                >
                   <Flex gap="3" align="center">
-                    <Text size="2" color="gray">Sort by:</Text>
+                    <Text size="2" color="gray">
+                      Sort by:
+                    </Text>
                     <select
                       style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
                       value={sortConfig.key}
-                      onChange={(e) => setSortConfig({ ...sortConfig, key: e.target.value })}
+                      onChange={e => setSortConfig({ ...sortConfig, key: e.target.value })}
                     >
                       <option value="id">ID</option>
                       <option value="name">Name</option>
@@ -1078,16 +1110,26 @@ export default function AdminPage() {
                     <Button
                       variant="ghost"
                       color="gray"
-                      onClick={() => setSortConfig({ ...sortConfig, direction: sortConfig.direction === 'asc' ? 'desc' : 'asc' })}
+                      onClick={() =>
+                        setSortConfig({
+                          ...sortConfig,
+                          direction: sortConfig.direction === 'asc' ? 'desc' : 'asc',
+                        })
+                      }
                     >
                       <ArrowUpDown size={16} /> {sortConfig.direction.toUpperCase()}
                     </Button>
 
-                    <Text size="2" color="gray" ml="2">Show:</Text>
+                    <Text size="2" color="gray" ml="2">
+                      Show:
+                    </Text>
                     <select
                       style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
                       value={itemsPerPage}
-                      onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+                      onChange={e => {
+                        setItemsPerPage(Number(e.target.value))
+                        setCurrentPage(1)
+                      }}
                     >
                       <option value="10">10</option>
                       <option value="25">25</option>
@@ -1095,11 +1137,13 @@ export default function AdminPage() {
                       <option value="100">100</option>
                     </select>
 
-                    <Text size="2" color="gray" ml="2">Status:</Text>
+                    <Text size="2" color="gray" ml="2">
+                      Status:
+                    </Text>
                     <select
                       style={{ padding: '6px', borderRadius: '6px', border: '1px solid #ddd' }}
                       value={advancedFilter}
-                      onChange={(e) => setAdvancedFilter(e.target.value as any)}
+                      onChange={e => setAdvancedFilter(e.target.value as any)}
                     >
                       <option value="all">All Items</option>
                       <option value="missing_dims">Missing Dimensions</option>
@@ -1107,13 +1151,28 @@ export default function AdminPage() {
                   </Flex>
 
                   <Flex gap="2">
-                    <Button variant="outline" color="gray" onClick={handleExportCSV} title="Export CSV">
+                    <Button
+                      variant="outline"
+                      color="gray"
+                      onClick={handleExportCSV}
+                      title="Export CSV"
+                    >
                       <FileSpreadsheet size={16} /> CSV
                     </Button>
-                    <Button variant="outline" color="gray" onClick={handleExportPDF} title="Export PDF">
+                    <Button
+                      variant="outline"
+                      color="gray"
+                      onClick={handleExportPDF}
+                      title="Export PDF"
+                    >
                       <Download size={16} /> PDF
                     </Button>
-                    <Button variant="outline" color="gray" onClick={handleExportTXT} title="Export TXT">
+                    <Button
+                      variant="outline"
+                      color="gray"
+                      onClick={handleExportTXT}
+                      title="Export TXT"
+                    >
                       <FileText size={16} /> TXT
                     </Button>
                   </Flex>
@@ -1151,12 +1210,15 @@ export default function AdminPage() {
                         </Table.Header>
 
                         <Table.Body>
-                          {displayProducts.map((product) => (
-                            <Table.Row key={product.id} style={{ verticalAlign: 'middle', height: '72px' }}>
+                          {displayProducts.map(product => (
+                            <Table.Row
+                              key={product.id}
+                              style={{ verticalAlign: 'middle', height: '72px' }}
+                            >
                               <Table.Cell>
                                 <Checkbox
                                   checked={selectedProducts.has(product.id)}
-                                  onCheckedChange={(checked) => {
+                                  onCheckedChange={checked => {
                                     const newSelected = new Set(selectedProducts)
                                     if (checked) newSelected.add(product.id)
                                     else newSelected.delete(product.id)
@@ -1182,9 +1244,9 @@ export default function AdminPage() {
                                         ? `/thumbnails/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.png`
                                         : `/thumbnails/MODEL_${product.id}.png`
                                     }
-                                    onError={(e) =>
-                                    (e.currentTarget.src =
-                                      'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2YwZjBmMCIvPjwvc3ZnPg==')
+                                    onError={e =>
+                                      (e.currentTarget.src =
+                                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2YwZjBmMCIvPjwvc3ZnPg==')
                                     }
                                     style={{
                                       width: '100%',
@@ -1210,11 +1272,15 @@ export default function AdminPage() {
                                 )}
                               </Table.Cell>
                               <Table.Cell>
-                                <Text size="2" color="gray">{product.size}</Text>
+                                <Text size="2" color="gray">
+                                  {product.size}
+                                </Text>
                               </Table.Cell>
                               <Table.Cell>
                                 <Text size="2" color="gray">
-                                  {product.lastModified ? new Date(product.lastModified).toLocaleDateString() : '-'}
+                                  {product.lastModified
+                                    ? new Date(product.lastModified).toLocaleDateString()
+                                    : '-'}
                                 </Text>
                               </Table.Cell>
                               <Table.Cell>
@@ -1433,14 +1499,20 @@ export default function AdminPage() {
                         <Activity size={24} color="#475569" />
                       </Box>
                       <Box>
-                        <Text size="4" weight="bold" as="div">Recent Activity</Text>
-                        <Text size="2" color="gray">Last 50 events tracked</Text>
+                        <Text size="4" weight="bold" as="div">
+                          Recent Activity
+                        </Text>
+                        <Text size="2" color="gray">
+                          Last 50 events tracked
+                        </Text>
                       </Box>
                     </Flex>
                     <Button
                       variant="soft"
                       color="gray"
-                      onClick={() => addActivity('Manual Refresh', 'Activity log refreshed by admin')}
+                      onClick={() =>
+                        addActivity('Manual Refresh', 'Activity log refreshed by admin')
+                      }
                       style={{ cursor: 'pointer' }}
                     >
                       <RefreshCw size={16} /> Refresh
@@ -1470,12 +1542,18 @@ export default function AdminPage() {
                               <Box>
                                 <Flex align="center" gap="2" mb="1">
                                   <Zap size={14} color={index === 0 ? '#22c55e' : '#94a3b8'} />
-                                  <Text size="2" weight="bold">{item.action}</Text>
+                                  <Text size="2" weight="bold">
+                                    {item.action}
+                                  </Text>
                                   {index === 0 && (
-                                    <Badge color="green" variant="soft" size="1">Latest</Badge>
+                                    <Badge color="green" variant="soft" size="1">
+                                      Latest
+                                    </Badge>
                                   )}
                                 </Flex>
-                                <Text size="2" color="gray">{item.details}</Text>
+                                <Text size="2" color="gray">
+                                  {item.details}
+                                </Text>
                               </Box>
                               <Flex align="center" gap="1">
                                 <Clock size={12} color="#94a3b8" />
@@ -1505,29 +1583,48 @@ export default function AdminPage() {
                     <Flex align="center" gap="3">
                       <Globe size={20} />
                       <Box>
-                        <Text size="1" style={{ opacity: 0.7 }}>Environment</Text>
-                        <Text size="3" weight="bold">Production</Text>
+                        <Text size="1" style={{ opacity: 0.7 }}>
+                          Environment
+                        </Text>
+                        <Text size="3" weight="bold">
+                          Production
+                        </Text>
                       </Box>
                     </Flex>
                     <Flex align="center" gap="3">
                       <Shield size={20} />
                       <Box>
-                        <Text size="1" style={{ opacity: 0.7 }}>Security</Text>
-                        <Text size="3" weight="bold">Protected</Text>
+                        <Text size="1" style={{ opacity: 0.7 }}>
+                          Security
+                        </Text>
+                        <Text size="3" weight="bold">
+                          Protected
+                        </Text>
                       </Box>
                     </Flex>
                     <Flex align="center" gap="3">
                       <Layers size={20} />
                       <Box>
-                        <Text size="1" style={{ opacity: 0.7 }}>Total Assets</Text>
-                        <Text size="3" weight="bold">{products.length}</Text>
+                        <Text size="1" style={{ opacity: 0.7 }}>
+                          Total Assets
+                        </Text>
+                        <Text size="3" weight="bold">
+                          {products.length}
+                        </Text>
                       </Box>
                     </Flex>
                     <Flex align="center" gap="3">
                       <Database size={20} />
                       <Box>
-                        <Text size="1" style={{ opacity: 0.7 }}>Storage</Text>
-                        <Text size="3" weight="bold">{products.reduce((acc, p) => acc + parseFloat(p.size || '0'), 0).toFixed(1)} MB</Text>
+                        <Text size="1" style={{ opacity: 0.7 }}>
+                          Storage
+                        </Text>
+                        <Text size="3" weight="bold">
+                          {products
+                            .reduce((acc, p) => acc + parseFloat(p.size || '0'), 0)
+                            .toFixed(1)}{' '}
+                          MB
+                        </Text>
                       </Box>
                     </Flex>
                   </Flex>
@@ -1859,7 +1956,7 @@ export default function AdminPage() {
           </Flex>
         </Dialog.Content>
       </Dialog.Root>
-    </Flex >
+    </Flex>
   )
 }
 
@@ -1950,6 +2047,11 @@ function StatCard({
           >
             {value}
           </Text>
+          {trend && (
+            <Text size="2" color="gray" style={{ marginTop: '4px' }}>
+              {trend}
+            </Text>
+          )}
         </Box>
         <Box
           style={{

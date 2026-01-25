@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect } from 'react'
 import * as Toast from '@radix-ui/react-toast'
 
 interface ToastNotificationProps {

@@ -1,4 +1,5 @@
 'use client'
+/* eslint-disable */
 
 // import ProductCatalog from '@/components/product-catalog'
 import BabylonViewer from '@/components/babylon-viewer'

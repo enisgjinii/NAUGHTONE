@@ -1,15 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import {
-  ArcRotateCamera,
-  AbstractMesh,
-  Vector3,
-  BoundingInfo,
-  Color3,
-  StandardMaterial,
-  Mesh,
-  TransformNode,
-} from '@babylonjs/core'
+import { AbstractMesh, Color3, StandardMaterial } from '@babylonjs/core'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -42,6 +33,7 @@ export function extractModelNodes(meshes: AbstractMesh[]) {
  */
 export function highlightSpecificSolidMeshes(
   meshes: AbstractMesh[],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   scene: any,
   numbers: number[]
 ) {

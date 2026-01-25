@@ -65,22 +65,26 @@ NAUGHTONE/
 ## Key Components
 
 ### 1. Main Page (page.tsx)
+
 - Babylon.js scene initialization
 - Model loading and placement
 - Drag-and-drop interactions
 - Material application system
 
 ### 2. Product Catalog
+
 - Lazy-loaded thumbnails
 - Product line filtering
 - Skeleton loading states
 
 ### 3. Material Picker
+
 - Preloaded textures on hover
 - Lazy image loading
 - Memoized cards for performance
 
 ### 4. Export System
+
 - PDF generation with layouts
 - High-res image capture
 - GLB file compilation
@@ -89,12 +93,12 @@ NAUGHTONE/
 
 ## API Endpoints
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/models` | GET | List all available 3D models |
-| `/api/settings` | GET/POST | User preferences |
-| `/api/send-email` | POST | Send design via email |
-| `/api/docs` | GET | Documentation content |
+| Endpoint          | Method   | Description                  |
+| ----------------- | -------- | ---------------------------- |
+| `/api/models`     | GET      | List all available 3D models |
+| `/api/settings`   | GET/POST | User preferences             |
+| `/api/send-email` | POST     | Send design via email        |
+| `/api/docs`       | GET      | Documentation content        |
 
 ---
 
@@ -108,4 +112,4 @@ NAUGHTONE/
 
 ---
 
-*Technical documentation for development team*
+_Technical documentation for development team_

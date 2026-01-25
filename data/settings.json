@@ -1,5 +1,5 @@
 {
-  "snapTolerance": 2.5,
+  "snapTolerance": 12.0,
   "gridSize": 1.0,
   "defaultMaterial": "IF059_TILE.jpg",
   "showMeasurements": true,

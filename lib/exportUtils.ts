@@ -76,7 +76,7 @@ export async function generatePDF(
       if (placedModels.length === 0) {
         pdf.text('No models placed', 20, yPos)
       } else {
-        placedModels.forEach((model, index) => {
+        placedModels.forEach(model => {
           pdf.text(`Model ${model.modelId}: ${model.count} instance(s)`, 20, yPos)
           yPos += 7
         })

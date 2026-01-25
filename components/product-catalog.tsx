@@ -165,7 +165,6 @@ export default function ProductCatalog({
                     selectedId === product.id ? '0 2px 8px rgba(59, 130, 246, 0.15)' : 'none',
                 }}
                 onClick={() => {
-                  console.log('Product clicked:', product.id, product.name)
                   if (onSelect) {
                     onSelect(product.id)
                   }

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 18+ 
+- Node.js 18+
 - pnpm package manager
 - Git
 
@@ -43,13 +43,13 @@ NEXT_PUBLIC_GA_ID=UA-XXXXXXXXX
 
 ## Build Commands
 
-| Command | Description |
-|---------|-------------|
-| `pnpm run dev` | Start development server |
-| `pnpm run build` | Create production build |
-| `pnpm run start` | Start production server |
-| `pnpm run lint` | Run ESLint checks |
-| `pnpm run format` | Format with Prettier |
+| Command           | Description              |
+| ----------------- | ------------------------ |
+| `pnpm run dev`    | Start development server |
+| `pnpm run build`  | Create production build  |
+| `pnpm run start`  | Start production server  |
+| `pnpm run lint`   | Run ESLint checks        |
+| `pnpm run format` | Format with Prettier     |
 
 ---
 
@@ -61,6 +61,7 @@ NEXT_PUBLIC_GA_ID=UA-XXXXXXXXX
 4. Deploy automatically on push
 
 ### Build Settings
+
 - Framework: Next.js
 - Build Command: `pnpm run build`
 - Output Directory: `.next`
@@ -71,10 +72,12 @@ NEXT_PUBLIC_GA_ID=UA-XXXXXXXXX
 ## Adding New Models
 
 ### Step 1: Prepare Files
+
 - GLB file (3D model)
 - PNG thumbnail (preview image)
 
 ### Step 2: Place Files
+
 ```
 Product 1:
 - Model: /public/Models [ UK ]/Model_X.glb
@@ -86,6 +89,7 @@ Product 2:
 ```
 
 ### Step 3: Update products.json
+
 ```json
 {
   "12": {
@@ -109,16 +113,19 @@ Product 2:
 ## Maintenance Tasks
 
 ### Weekly
+
 - Check error logs
 - Monitor performance metrics
 - Review user feedback
 
 ### Monthly
+
 - Update dependencies
 - Security patches
 - Backup data files
 
 ### As Needed
+
 - Add new models
 - Add new textures
 - Update documentation
@@ -128,16 +135,19 @@ Product 2:
 ## Troubleshooting
 
 ### Models not loading
+
 - Check file paths (case-sensitive)
 - Verify GLB file format
 - Check browser console for errors
 
 ### Textures not displaying
+
 - Ensure texture files exist
 - Check file permissions
 - Verify image format (JPG)
 
 ### Build failures
+
 - Run `pnpm install`
 - Check TypeScript errors
 - Verify environment variables
@@ -150,4 +160,4 @@ For technical issues, contact the development team.
 
 ---
 
-*Deployment and maintenance documentation*
+_Deployment and maintenance documentation_

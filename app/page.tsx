@@ -1,6 +1,8 @@
 'use client'
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useState, useRef, useEffect, memo } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   ArcRotateCamera,
   Scene,
@@ -24,7 +26,6 @@ import EmailDialog from '@/components/email-dialog'
 import QRDialog from '@/components/qr-dialog'
 import ToastNotification from '@/components/toast-notification'
 import DocsModal from '@/components/docs-modal'
-import ProductSelectionModal from '@/components/product-selection-modal'
 import { AppSkeleton, Skeleton as SkeletonLoader } from '@/components/ui/skeleton'
 import { Box, Text, IconButton, Button, Flex, Tabs, Switch } from '@radix-ui/themes'
 import '@radix-ui/themes/styles.css'
@@ -167,6 +168,12 @@ const LazyMaterialCard = memo(function LazyMaterialCard({
 })
 
 export default function Page() {
+  const pathname = usePathname()
+  const router = useRouter()
+
+  const getProductLineFromPath = (path: string): 'product1' | 'product2' =>
+    path.startsWith('/product2') ? 'product2' : 'product1'
+
   // Drag physics state for mobile panel
   const panelRef = useRef<HTMLDivElement>(null)
   const dragStartY = useRef(0)
@@ -272,9 +279,8 @@ export default function Page() {
   const [sceneReady, setSceneReady] = useState(false)
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null)
-  const [previewModelId, setPreviewModelId] = useState<number | null>(null)
   const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
-  const [placementMode, setPlacementMode] = useState<'right' | 'left' | 'alternate'>('right')
+  const [placementMode] = useState<'right' | 'left' | 'alternate'>('right')
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
   const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
   const [showDocs, setShowDocs] = useState(false)
@@ -304,22 +310,44 @@ export default function Page() {
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
-  const [productLine, setProductLine] = useState<'product1' | 'product2' | null>(null)
-  const [showProductModal, setShowProductModal] = useState(true)
+  // Remove product line selection - now handled by URL routing
+  const [productLine, setProductLine] = useState<'product1' | 'product2'>(
+    getProductLineFromPath(pathname)
+  )
 
-  const handleProductLineSelect = (line: 'product1' | 'product2') => {
+  const resetForProductLine = (line: 'product1' | 'product2') => {
     setProductLine(line)
-    setShowProductModal(false)
+    // Clear placed models when switching product lines
+    placedModelsRef.current = []
+    setPlacedCounts({})
+    setSelectedModelId(null)
+    setSelectedInstanceId(null)
 
-    // For Product 2, we just clear the catalog products for now (dummy state)
-    // If we want to reload later, we can trigger a fetch here.
-    if (line === 'product2') {
-      setCatalogProducts([])
-    } else {
-      // Trigger a re-fetch or ensure existing products are shown
-      // Since fetching happens in useEffect below, we might need to depend on this state
+    // Clear scene
+    const scene = sceneRef.current
+    if (scene) {
+      scene.meshes.forEach(mesh => {
+        if ((mesh as any).metadata?.isPlaced) {
+          mesh.dispose()
+        }
+      })
+      // Clear dimension displays
+      const existingTotal = scene.getTransformNodeByName('__totalDimensions')
+      if (existingTotal) {
+        existingTotal.getChildMeshes().forEach(m => m.dispose())
+        existingTotal.dispose()
+      }
     }
   }
+
+  useEffect(() => {
+    if (pathname === '/') {
+      router.replace('/product1')
+      return
+    }
+
+    resetForProductLine(getProductLineFromPath(pathname))
+  }, [pathname, router])
 
   // Fetch products and calculate dimensions
   useEffect(() => {
@@ -408,10 +436,10 @@ export default function Page() {
     useImperialUnits: false,
     lockForEdit: false,
     showShadows: true,
-    shadowIntensity: 0.4,
+    shadowIntensity: 0.6,
     dimEnvironment: false,
     environmentIntensity: 0.8,
-    snapTolerance: 2.5, // cm
+    snapTolerance: 12.0, // Increased for more forgiving snapping
     gridSize: 1.0, // meters
   })
 
@@ -457,21 +485,10 @@ export default function Page() {
     }
   }
 
-  // Long-press support for mobile selection
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const longPressStartPos = useRef<{ x: number; y: number } | null>(null)
-  const LONG_PRESS_DURATION = 300 // ms
-  const LONG_PRESS_TOLERANCE = 10 // pixels
-
-  // Check if device is touch-enabled
-  const isTouchDevice = () => {
-    return 'ontouchstart' in window || navigator.maxTouchPoints > 0
-  }
-
   // Keep window._selectedInstanceId in sync for Babylon observer
   // And toggle camera zoom behavior
   useEffect(() => {
-    ; (window as any)._selectedInstanceId = selectedInstanceId
+    ;(window as any)._selectedInstanceId = selectedInstanceId
 
     // Toggle camera zoom
     const camera = cameraRef.current
@@ -480,7 +497,7 @@ export default function Page() {
         // Disable wheel zoom by setting precision extremely high
         camera.wheelPrecision = 1000000
       } else {
-        camera.wheelPrecision = 120 // Finer zoom steps
+        camera.wheelPrecision = 300 // Increased for smoother zoom
       }
     }
   }, [selectedInstanceId])
@@ -498,7 +515,7 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.94, 0.94, 0.94, 1)
+    scene.clearColor = new Color4(0.78, 0.78, 0.78, 1) // Grey background
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -509,24 +526,31 @@ export default function Page() {
       Vector3.Zero(),
       scene
     )
-    // RESTORED: Standard camera controls
+    // RESTORED: Enhanced camera controls with middle mouse button support
     // Using false (or no arg) for noPreventDefault allows Babylon to capture events (preventing browser scroll)
     camera.attachControl(canvas, false)
 
-    // Explicitly add mouse wheel input to ensure it's active
-    // This is sometimes needed if inputs were modified or based on specific device pointers
+    // Enable all standard inputs including middle mouse panning
     if (!camera.inputs.attached.mousewheel) {
       camera.inputs.addMouseWheel()
     }
 
-    camera.wheelPrecision = 120 // Finer zoom steps to avoid large jumps
+    // Middle mouse button panning is already included in default inputs
+    // The camera now supports:
+    // - Left click + drag: Rotate
+    // - Middle click + drag: Pan
+    // - Right click + drag: Zoom (alternative to wheel)
+    // - Scroll wheel: Zoom
+
+    camera.wheelPrecision = 300 // More zoom steps for finer control
+    camera.wheelDeltaPercentage = 0.01
 
     // Debug logging removed
 
     camera.lowerBetaLimit = 0.1
     camera.upperBetaLimit = Math.PI / 2 - 0.1
-    camera.lowerRadiusLimit = 2
-    camera.upperRadiusLimit = 20
+    camera.lowerRadiusLimit = 3
+    camera.upperRadiusLimit = 28
     camera.checkCollisions = true
     camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
@@ -535,19 +559,20 @@ export default function Page() {
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
     hemiLight.intensity = 0.7
 
-    const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
-    dirLight.position = new Vector3(20, 40, 20)
-    dirLight.intensity = 1.0
+    // Directional light positioned more directly overhead for downward shadows
+    const dirLight = new DirectionalLight('dirLight', new Vector3(0, -1, 0), scene)
+    dirLight.position = new Vector3(0, 35, 0)
+    dirLight.intensity = 1.15
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
-    // Shadow generator
+    // Shadow generator with enhanced visibility
     const { ShadowGenerator } = require('@babylonjs/core')
     const shadowGenerator = new ShadowGenerator(2048, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 64
-    shadowGenerator.darkness = settings.shadowIntensity
-    shadowGenerator.setDarkness(settings.shadowIntensity)
+    shadowGenerator.blurKernel = 24
+    shadowGenerator.darkness = 0.75 // Stronger, more obvious shadows
+    shadowGenerator.setDarkness(0.75)
     shadowGeneratorRef.current = shadowGenerator
 
     // Environment intensity
@@ -555,16 +580,17 @@ export default function Page() {
 
     // Ground plane (for picking and shadows)
     const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
-    ground.isVisible = !settings.showGrid // Show when grid is off
+    ground.isVisible = true
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Create subtle ground material
+    // Create soft grey ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.85, 0.85, 0.85)
-    groundMat.specularColor = new Color3(0.03, 0.03, 0.03)
+    groundMat.diffuseColor = new Color3(0.78, 0.78, 0.78) // Grey tone
+    groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
     ground.material = groundMat
+
 
     // Pointer events
     scene.onPointerObservable.add(pointerInfo => {
@@ -694,7 +720,13 @@ export default function Page() {
     // if (settings.snapItems) return
 
     const pick = scene.pick(scene.pointerX, scene.pointerY)
-    if (!pick?.pickedMesh) return
+    if (!pick?.pickedMesh) {
+      setSelectedInstanceId(null)
+      updateBoundingBoxColors(scene, null)
+      camera.attachControl(canvas, true)
+      canvas.style.cursor = 'default'
+      return
+    }
 
     // Find parent root node
     let node: any = pick.pickedMesh
@@ -708,7 +740,13 @@ export default function Page() {
       node = node.parent
     }
 
-    if (!foundRoot) return
+    if (!foundRoot) {
+      setSelectedInstanceId(null)
+      updateBoundingBoxColors(scene, null)
+      camera.attachControl(canvas, true)
+      canvas.style.cursor = 'default'
+      return
+    }
 
     const planeY = foundRoot.position.y
     const ray = pick.ray
@@ -828,68 +866,6 @@ export default function Page() {
     return { center, halfExtents, axes, corners, min, max, rotationY }
   }
 
-  // Project OBB onto axis and get min/max
-  const projectOBBOnAxis = (corners: Vector3[], axis: Vector3): { min: number; max: number } => {
-    let min = Vector3.Dot(corners[0], axis)
-    let max = min
-    for (let i = 1; i < corners.length; i++) {
-      const projection = Vector3.Dot(corners[i], axis)
-      if (projection < min) min = projection
-      if (projection > max) max = projection
-    }
-    return { min, max }
-  }
-
-  // Separating Axis Theorem (SAT) for OBB collision
-  const checkOBBCollisionSAT = (
-    obbA: ReturnType<typeof getOBBData>,
-    obbB: ReturnType<typeof getOBBData>
-  ): { hasCollision: boolean; overlapDepth: number; separatingAxis: Vector3 | null } => {
-    if (!obbA || !obbB) return { hasCollision: false, overlapDepth: 0, separatingAxis: null }
-
-    let minOverlap = Infinity
-    let minOverlapAxis: Vector3 | null = null
-
-    // Test 15 potential separating axes
-    // 3 from box A + 3 from box B + 9 cross products
-    const testAxes: Vector3[] = [...obbA.axes, ...obbB.axes]
-
-    // Add cross product axes (only if not parallel)
-    for (const axisA of obbA.axes) {
-      for (const axisB of obbB.axes) {
-        const cross = Vector3.Cross(axisA, axisB)
-        if (cross.lengthSquared() > 0.0001) {
-          testAxes.push(cross.normalize())
-        }
-      }
-    }
-
-    for (const axis of testAxes) {
-      const projA = projectOBBOnAxis(obbA.corners, axis)
-      const projB = projectOBBOnAxis(obbB.corners, axis)
-
-      // Check for gap (separation)
-      if (projA.max < projB.min || projB.max < projA.min) {
-        // Found separating axis - no collision
-        return { hasCollision: false, overlapDepth: 0, separatingAxis: axis }
-      }
-
-      // Calculate overlap on this axis
-      const overlap = Math.min(projA.max - projB.min, projB.max - projA.min)
-      if (overlap < minOverlap) {
-        minOverlap = overlap
-        minOverlapAxis = axis.clone()
-
-        // Ensure axis points from A to B
-        const centerDir = obbB.center.subtract(obbA.center)
-        if (Vector3.Dot(centerDir, minOverlapAxis) < 0) {
-          minOverlapAxis.scaleInPlace(-1)
-        }
-      }
-    }
-    return { hasCollision: true, overlapDepth: minOverlap, separatingAxis: minOverlapAxis }
-  }
-
   // Advanced collision check - ALLOW STACKING / ALLOW OVERLAP
   const checkAdvancedCollision = (
     draggedRoot: TransformNode,
@@ -923,6 +899,7 @@ export default function Page() {
 
     let highestStackY = 0
     let foundStack = false
+    const pushOut = new Vector3(0, 0, 0)
 
     // Check against all other placed models
     for (const model of placedModelsRef.current) {
@@ -936,16 +913,44 @@ export default function Page() {
       const intersectZ = virtualOBB.min.z < otherOBB.max.z && virtualOBB.max.z > otherOBB.min.z
 
       if (intersectX && intersectZ) {
-        // We have an XZ overlap (model over model)
-        // Mark as "collision" but allowing overlap (severity none)
         result.hasCollision = true
         result.collidingModelId = model.id
 
-        // Check if stackable (if we are roughly above it or user wants to stack)
-        // We simply find the highest object we are initiating overlap with
-        if (otherOBB.max.y > highestStackY) {
-          highestStackY = otherOBB.max.y
-          foundStack = true
+        const verticalOverlap =
+          virtualOBB.min.y < otherOBB.max.y - 0.01 &&
+          virtualOBB.max.y > otherOBB.min.y + 0.01
+
+        // Allow stacking when we're above another model
+        const isStacking = virtualOBB.min.y >= otherOBB.max.y - 0.02
+        if (isStacking) {
+          if (otherOBB.max.y > highestStackY) {
+            highestStackY = otherOBB.max.y
+            foundStack = true
+          }
+          continue
+        }
+
+        // Blocking overlap on the same plane
+        if (verticalOverlap) {
+          const overlapX = Math.min(
+            virtualOBB.max.x - otherOBB.min.x,
+            otherOBB.max.x - virtualOBB.min.x
+          )
+          const overlapZ = Math.min(
+            virtualOBB.max.z - otherOBB.min.z,
+            otherOBB.max.z - virtualOBB.min.z
+          )
+
+          if (overlapX < overlapZ) {
+            const dir = virtualOBB.center.x < otherOBB.center.x ? -1 : 1
+            pushOut.x += overlapX * dir
+          } else {
+            const dir = virtualOBB.center.z < otherOBB.center.z ? -1 : 1
+            pushOut.z += overlapZ * dir
+          }
+
+          result.overlapDepth = Math.max(result.overlapDepth, Math.min(overlapX, overlapZ))
+          result.severity = 'blocking'
         }
       }
     }
@@ -955,33 +960,14 @@ export default function Page() {
       result.stackTargetY = highestStackY
     }
 
-    // Always return severity 'none' to allow movement/overlap
-    result.severity = 'none'
+    if (pushOut.lengthSquared() > 0) {
+      result.pushOutVector = pushOut
+    }
 
     return result
   }
 
-  // Legacy AABB check for backwards compatibility
-  const checkCollision = (
-    posA: Vector3,
-    boundsA: { min: Vector3; max: Vector3 },
-    posB: Vector3,
-    boundsB: { min: Vector3; max: Vector3 }
-  ): boolean => {
-    const minA = boundsA.min.add(posA)
-    const maxA = boundsA.max.add(posA)
-    const minB = boundsB.min.add(posB)
-    const maxB = boundsB.max.add(posB)
-
-    return (
-      minA.x < maxB.x &&
-      maxA.x > minB.x &&
-      minA.y < maxB.y &&
-      maxA.y > minB.y &&
-      minA.z < maxB.z &&
-      maxA.z > minB.z
-    )
-  }
+  // Legacy AABB check - Removed unused function
 
   // Apply push-out to resolve collision with optional animation
   const resolveCollisionWithPushOut = (
@@ -1106,8 +1092,81 @@ export default function Page() {
   }
 
   const getSnapToleranceMeters = () => {
-    const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 2.5
-    return Math.max(0, snapCm) / 100
+    const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 8
+    return Math.max(3, snapCm) / 100
+  }
+
+  const getSnapVector = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number
+  ): Vector3 | null => {
+    const rootBounds = getBoundsWorld(root, scene)
+    if (!rootBounds) return null
+
+    const delta = proposedPos.subtract(root.position)
+    const virtualBounds = {
+      min: rootBounds.min.add(delta),
+      max: rootBounds.max.add(delta),
+    }
+
+    let bestVec: Vector3 | null = null
+    let bestDist = maxDist
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const otherBounds = getBoundsWorld(model.rootNode, scene)
+      if (!otherBounds) continue
+
+      const overlapX =
+        virtualBounds.min.x <= otherBounds.max.x + maxDist &&
+        virtualBounds.max.x >= otherBounds.min.x - maxDist
+      const overlapZ =
+        virtualBounds.min.z <= otherBounds.max.z + maxDist &&
+        virtualBounds.max.z >= otherBounds.min.z - maxDist
+
+      // Snap along X if Z overlaps
+      if (overlapZ) {
+        const dx1 = otherBounds.min.x - virtualBounds.max.x
+        const dx2 = otherBounds.max.x - virtualBounds.min.x
+
+        const absDx1 = Math.abs(dx1)
+        const absDx2 = Math.abs(dx2)
+
+        if (absDx1 <= maxDist && absDx1 < bestDist) {
+          bestDist = absDx1
+          bestVec = new Vector3(dx1, 0, 0)
+        }
+
+        if (absDx2 <= maxDist && absDx2 < bestDist) {
+          bestDist = absDx2
+          bestVec = new Vector3(dx2, 0, 0)
+        }
+      }
+
+      // Snap along Z if X overlaps
+      if (overlapX) {
+        const dz1 = otherBounds.min.z - virtualBounds.max.z
+        const dz2 = otherBounds.max.z - virtualBounds.min.z
+
+        const absDz1 = Math.abs(dz1)
+        const absDz2 = Math.abs(dz2)
+
+        if (absDz1 <= maxDist && absDz1 < bestDist) {
+          bestDist = absDz1
+          bestVec = new Vector3(0, 0, dz1)
+        }
+
+        if (absDz2 <= maxDist && absDz2 < bestDist) {
+          bestDist = absDz2
+          bestVec = new Vector3(0, 0, dz2)
+        }
+      }
+    }
+
+    return bestVec
   }
 
   // Handle pointer move
@@ -1136,7 +1195,7 @@ export default function Page() {
 
     if (!draggingRef.current) return
 
-    const { root, offset, planeY, startPosition, originalColor } = draggingRef.current
+    const { root, offset, planeY, originalColor } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
     const distance = ray.intersectsPlane(plane)
@@ -1146,56 +1205,23 @@ export default function Page() {
     let newPos = pickPoint.add(offset)
     newPos.y = planeY
 
-    // Grid Snapping (when grid is visible)
-    if (settings.showGrid) {
+    // Grid Snapping (when grid is visible and snapping is enabled)
+    if (settings.showGrid && settings.snapItems) {
       const gridSize = Math.max(0.1, settings.gridSize || 1.0)
       newPos.x = Math.round(newPos.x / gridSize) * gridSize
       newPos.z = Math.round(newPos.z / gridSize) * gridSize
     }
 
-    // Calculate tentative Snap Points at Proposed Position
+    // Calculate tentative Snap using advanced edge alignment
     const proposedPos = newPos.clone()
 
-    // Check closest snap point
-    let bestSnapVec: Vector3 | null = null
-    let minSnapDist = getSnapToleranceMeters()
-
-    // We need current snap points at the proposed position
-    const currentRealBounds = getBoundsWorld(root, scene)
-
-    if (currentRealBounds && settings.snapItems && minSnapDist > 0) {
-      // Calculate points at current location
-      const currentSnapPoints = getSnapPoints(root, scene)
-
-      if (currentSnapPoints) {
-        // Shift points to proposed location for calculation
-        const delta = proposedPos.subtract(root.position)
-        currentSnapPoints.forEach(p => p.position.addInPlace(delta))
-
-        // Compare with other models
-        for (const model of placedModelsRef.current) {
-          if (model.rootNode === root) continue
-
-          const otherPoints = getSnapPoints(model.rootNode, scene)
-          if (!otherPoints) continue
-
-          for (const myPoint of currentSnapPoints) {
-            for (const otherPoint of otherPoints) {
-              const dist = Vector3.Distance(myPoint.position, otherPoint.position)
-              if (dist < minSnapDist) {
-                minSnapDist = dist
-                bestSnapVec = otherPoint.position.subtract(myPoint.position)
-              }
-            }
-          }
-        }
+    const snapDist = getSnapToleranceMeters()
+    if (settings.snapItems && snapDist > 0) {
+      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 1.5)
+      if (snapVec) {
+        newPos.x += snapVec.x
+        newPos.z += snapVec.z
       }
-    }
-
-    // Apply Snap (only X and Z, keep Y at ground level)
-    if (bestSnapVec && settings.snapItems) {
-      newPos.x += bestSnapVec.x
-      newPos.z += bestSnapVec.z
     }
 
     // Ensure Y stays at the original ground level (planeY) unless stacking
@@ -1218,7 +1244,7 @@ export default function Page() {
       const feedbackColor = getCollisionFeedbackColor('blocking')
       meshes.forEach(mesh => {
         if (mesh.material) {
-          ; (mesh.material as any).emissiveColor = feedbackColor
+          ;(mesh.material as any).emissiveColor = feedbackColor
         }
       })
 
@@ -1231,7 +1257,7 @@ export default function Page() {
       // No collision - restore original colors and allow movement
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -1268,7 +1294,6 @@ export default function Page() {
       // Check if model is still in collision and push it out
       const finalCollision = checkAdvancedCollision(root, root.position, scene)
       if (finalCollision.hasCollision && finalCollision.pushOutVector) {
-        console.log('Applying push-out resolution:', finalCollision.pushOutVector)
         resolveCollisionWithPushOut(root, finalCollision.pushOutVector, true)
       }
 
@@ -1283,7 +1308,7 @@ export default function Page() {
       // Restore original colors
       originalColor.forEach((color, mesh) => {
         if (mesh.material) {
-          ; (mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
+          ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
 
@@ -1348,7 +1373,7 @@ export default function Page() {
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
-      ; (newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+    ;(newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
 
     newBbox.isPickable = false
     newBbox.isVisible = false // Hide bounding box
@@ -1360,58 +1385,14 @@ export default function Page() {
       const bbox = scene.getMeshByName(`${model.id} _bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId
-          ; (bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+        ;(bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
         bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
   }
 
   // Show snap guides (connection lines) - DISABLED
-  const updateSnapGuides = (root: TransformNode, scene: Scene) => {
-    // Snap guides disabled - no orange lines or blue points will be shown
-    clearSnapGuides()
-    return
-
-    /* DISABLED SNAP GUIDE VISUALIZATION
-    const snapThreshold = 3.0 // Visual threshold can be larger than magnetic threshold
-    const currentSnapPoints = getSnapPoints(root, scene)
-    if (!currentSnapPoints) return
-   
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-   
-      const otherPoints = getSnapPoints(model.rootNode, scene)
-      if (!otherPoints) continue
-   
-      for (const myPoint of currentSnapPoints) {
-        for (const otherPoint of otherPoints) {
-          const dist = Vector3.Distance(myPoint.position, otherPoint.position)
-   
-          if (dist < snapThreshold) {
-            // Draw a connector line
-            const guideLines: Vector3[][] = [
-              [myPoint.position, otherPoint.position]
-            ]
-   
-            const guide = MeshBuilder.CreateLineSystem('snapGuide', { lines: guideLines }, scene)
-              ; (guide as any).color = new Color3(1, 0.5, 0) // Orange
-            guide.isPickable = false
-            snapGuidesRef.current.push(guide)
-   
-            // Draw a small sphere at the snap target
-            const sphere = MeshBuilder.CreateSphere('snapPoint', { diameter: 0.3 }, scene)
-            sphere.position = otherPoint.position
-            const mat = new (require('@babylonjs/core').StandardMaterial)('snapMat', scene)
-            mat.emissiveColor = new Color3(0, 0.8, 1) // Cyan
-            sphere.material = mat
-            sphere.isPickable = false
-            snapGuidesRef.current.push(sphere)
-          }
-        }
-      }
-    }
-    */
-  }
+  // Removed updateSnapGuides function as it's not used
 
   // Clear snap guide visuals
   const clearSnapGuides = () => {
@@ -1420,47 +1401,27 @@ export default function Page() {
   }
 
   // Apply final exact snap
-  const applyFinalSnap = (root: TransformNode, scene: Scene) => {
+  const applyFinalSnap = (
+    root: TransformNode,
+    scene: Scene,
+    opts?: { auto?: boolean }
+  ) => {
     if (!settingsRef.current.snapItems) {
       ensureModelOnGround(root, scene)
       return
     }
 
-    const minSnapDist = getSnapToleranceMeters()
+    const baseSnapDist = getSnapToleranceMeters()
+    const minSnapDist = opts?.auto ? baseSnapDist * 4 : baseSnapDist
     if (minSnapDist <= 0) {
       ensureModelOnGround(root, scene)
       return
     }
 
-    const currentSnapPoints = getSnapPoints(root, scene)
-    if (!currentSnapPoints) return
-
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-
-      const otherPoints = getSnapPoints(model.rootNode, scene)
-      if (!otherPoints) continue
-
-      let bestVec: Vector3 | null = null
-      let closestInfo = minSnapDist
-
-      for (const myPoint of currentSnapPoints) {
-        for (const otherPoint of otherPoints) {
-          const dist = Vector3.Distance(myPoint.position, otherPoint.position)
-          if (dist < closestInfo) {
-            closestInfo = dist
-            bestVec = otherPoint.position.subtract(myPoint.position)
-          }
-        }
-      }
-
-      if (bestVec) {
-        // Only apply X and Z snap, keep Y unchanged to maintain ground position
-        root.position.x += bestVec.x
-        root.position.z += bestVec.z
-        // Don't apply bestVec.y to keep model on ground
-        break
-      }
+    const snapVec = getSnapVector(root, root.position.clone(), scene, minSnapDist)
+    if (snapVec) {
+      root.position.x += snapVec.x
+      root.position.z += snapVec.z
     }
 
     // Ensure model stays on ground after snap
@@ -1522,48 +1483,7 @@ export default function Page() {
     placedModel.boundingBox = { min, max }
   }
 
-  // Snap to neighbors
-  const snapToNeighbors = (root: TransformNode, scene: Scene) => {
-    if (!settingsRef.current.snapItems) return
-    const threshold = getSnapToleranceMeters()
-    if (threshold <= 0) return
-    const currentBounds = getBoundsWorld(root, scene)
-    if (!currentBounds) return
-
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-
-      const neighborBounds = getBoundsWorld(model.rootNode, scene)
-      if (!neighborBounds) continue
-
-      // X-axis snapping
-      const gapRightToLeft = Math.abs(currentBounds.max.x - neighborBounds.min.x)
-      if (gapRightToLeft < threshold) {
-        root.position.x += neighborBounds.min.x - currentBounds.max.x
-        return
-      }
-
-      const gapLeftToRight = Math.abs(currentBounds.min.x - neighborBounds.max.x)
-      if (gapLeftToRight < threshold) {
-        root.position.x += neighborBounds.max.x - currentBounds.min.x
-        return
-      }
-
-      // Z-axis snapping
-      const gapFrontToBack = Math.abs(currentBounds.max.z - neighborBounds.min.z)
-      if (gapFrontToBack < threshold) {
-        root.position.z += neighborBounds.min.z - currentBounds.max.z
-        return
-      }
-
-      const gapBackToFront = Math.abs(currentBounds.min.z - neighborBounds.max.z)
-      if (gapBackToFront < threshold) {
-        root.position.z += neighborBounds.max.z - currentBounds.min.z
-        return
-      }
-    }
-  }
-
+  // Snap to neighbors - Removed unused function
   // Get bounding box in world space
   const getBoundsWorld = (root: TransformNode, scene: Scene) => {
     const meshes = scene.meshes.filter(
@@ -1610,7 +1530,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-        ; (gridMesh as any).color = new Color3(0.85, 0.85, 0.85)
+      ;(gridMesh as any).color = new Color3(0.7, 0.7, 0.7)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
@@ -1673,9 +1593,10 @@ export default function Page() {
     const { DynamicTexture } = require('@babylonjs/core')
     const { StandardMaterial } = require('@babylonjs/core')
 
-    const offset = 1.0 // Distance from the model
-    const tickSize = 0.1 // Size of the end ticks
-    const lineColor = new Color3(0.1, 0.1, 0.1) // Dark grey/black
+    const offset = 1.2 // Distance from the model to avoid overlap
+    const labelOffset = 0.3
+    const tickSize = 0.08 // Size of the end ticks
+    const lineColor = new Color3(0, 0, 0) // Black
     const totalRoot = new TransformNode('__totalDimensions', scene)
 
     // Helper to create text label
@@ -1685,7 +1606,11 @@ export default function Page() {
       opts?: { flat?: boolean; rotationY?: number }
     ) => {
       const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(`label_${uid}`, { width: 1.1, height: 0.32 }, scene)
+      const labelPlane = MeshBuilder.CreatePlane(
+        `label_${uid}`,
+        { width: 0.85, height: 0.24 },
+        scene
+      )
       labelPlane.position = position.clone()
 
       // Ensure labels render on top of geometry so they don't get occluded
@@ -1694,14 +1619,14 @@ export default function Page() {
       labelPlane.parent = totalRoot
 
       // Use a larger dynamic texture for crisp text
-      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 384, height: 128 }, scene)
+      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 256, height: 96 }, scene)
       texture.hasAlpha = true
       const ctx = texture.getContext()
-      ctx.clearRect(0, 0, 384, 128)
+      ctx.clearRect(0, 0, 256, 96)
 
-      // Use the project's UI font but smaller and lighter for a subtle look
-      ctx.font = '500 44px "Montserrat", sans-serif'
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)'
+      // Use the project's UI font but much smaller and lighter for a subtle, non-overlapping look
+      ctx.font = '300 24px "Montserrat", sans-serif'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
 
@@ -1709,18 +1634,18 @@ export default function Page() {
       // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
       // ctx.shadowBlur = 4;
 
-      ctx.fillText(text, 192, 64)
+      ctx.fillText(text, 128, 48)
       texture.update()
 
       const mat = new StandardMaterial(`label_mat_${uid}`, scene)
       mat.diffuseTexture = texture
-        // Use the alpha channel of the diffuse texture for transparency
-        ; (mat as any).useAlphaFromDiffuseTexture = true
+      // Use the alpha channel of the diffuse texture for transparency
+      ;(mat as any).useAlphaFromDiffuseTexture = true
       mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
       mat.disableLighting = true
       mat.backFaceCulling = false
-        // Draw labels on top of the scene by disabling depth write
-        ; (mat as any).disableDepthWrite = true
+      // Draw labels on top of the scene by disabling depth write
+      ;(mat as any).disableDepthWrite = true
       labelPlane.material = mat
 
       // Orientation Logic
@@ -1785,12 +1710,16 @@ export default function Page() {
     widthTick2.color = lineColor
     widthTick2.parent = totalRoot
 
-    // Width Label - Aligned with X axis
+    // Width Label - Aligned with X axis, positioned further away
     // Text should run left-to-right along the line.
-    createLabel(formatMeasurement(width), new Vector3((min.x + max.x) / 2, min.y, widthZ + 0.5), {
+    createLabel(
+      formatMeasurement(width),
+      new Vector3((min.x + max.x) / 2, min.y, widthZ + labelOffset),
+      {
       flat: true,
       rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
-    })
+      }
+    )
 
     // --- HEIGHT (Along Y axis, static position at left-front corner) ---
     // Line along Y axis, always at the left-front corner regardless of camera rotation
@@ -1834,8 +1763,11 @@ export default function Page() {
     heightTick2.color = lineColor
     heightTick2.parent = totalRoot
 
-    // Height Label - Upright, next to line
-    createLabel(formatMeasurement(height), new Vector3(heightX - 0.7, (min.y + max.y) / 2, heightZ))
+    // Height Label - Upright, next to line, positioned further away
+    createLabel(
+      formatMeasurement(height),
+      new Vector3(heightX - (labelOffset + 0.2), (min.y + max.y) / 2, heightZ)
+    )
 
     // --- DEPTH (Along Z axis, static position at right side) ---
     // Line along Z axis, always at the right (max X) regardless of camera rotation
@@ -1879,12 +1811,16 @@ export default function Page() {
     depthTick2.color = lineColor
     depthTick2.parent = totalRoot
 
-    // Depth Label - Aligned with Z axis
+    // Depth Label - Aligned with Z axis, positioned further away
     // Text should run along Z axis.
-    createLabel(formatMeasurement(depth), new Vector3(depthX + 0.7, depthY, (min.z + max.z) / 2), {
+    createLabel(
+      formatMeasurement(depth),
+      new Vector3(depthX + (labelOffset + 0.2), depthY, (min.z + max.z) / 2),
+      {
       flat: true,
       rotationY: Math.PI / 2, // Rotated to face outwards
-    })
+      }
+    )
   }
 
   // Shadow control effect
@@ -1954,12 +1890,6 @@ export default function Page() {
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
-    console.log(`Loaded model ${modelId}:`, {
-      totalMeshes: result.meshes.length,
-      filteredMeshes: meshes.length,
-      meshNames: meshes.map(m => m.name),
-    })
-
     if (meshes.length === 0) {
       throw new Error(`No meshes found in model: ${modelPath}`)
     }
@@ -1980,7 +1910,7 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-        ; (mesh as any).metadata = { isTemplate: true, modelId }
+      ;(mesh as any).metadata = { isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -2214,7 +2144,7 @@ export default function Page() {
 
       // Create preview bounding box
       const previewRoot = new TransformNode(`preview_${modelId}`, scene)
-        ; (previewRoot as any).metadata = { isPreview: true, modelId }
+      ;(previewRoot as any).metadata = { isPreview: true, modelId }
 
       const center = Vector3.Center(bounds.min, bounds.max)
       const width = bounds.max.x - bounds.min.x
@@ -2259,15 +2189,11 @@ export default function Page() {
       ]
 
       const bboxMesh = MeshBuilder.CreateLineSystem(`previewBbox_${modelId}`, { lines }, scene)
-        ; (bboxMesh as any).color = new Color3(0.2, 0.5, 1)
+      ;(bboxMesh as any).color = new Color3(0.2, 0.5, 1)
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide preview bounding box
       bboxMesh.parent = previewRoot
 
-      // Add dimension labels
-      const dimensionText = `${(width * 100).toFixed(0)} × ${(height * 100).toFixed(0)} × ${(depth * 100).toFixed(0)} mm`
-
-      setPreviewModelId(modelId)
       setSelectedModelId(modelId)
 
       if (settings.cameraAutoFraming) {
@@ -2287,7 +2213,6 @@ export default function Page() {
 
     const previews = scene.transformNodes.filter(n => (n as any).metadata?.isPreview)
     previews.forEach(p => p.dispose())
-    setPreviewModelId(null)
   }
 
   // Add model to canvas with proper edge-to-edge snapping
@@ -2301,22 +2226,16 @@ export default function Page() {
     setIsLoading(true)
     try {
       const template = await loadModelTemplate(modelId)
-      const { meshes: templateMeshes, bounds } = template
-
-      const center = Vector3.Center(bounds.min, bounds.max)
-      const width = bounds.max.x - bounds.min.x
-      const height = bounds.max.y - bounds.min.y
-      const depth = bounds.max.z - bounds.min.z
+      const { meshes: templateMeshes } = template
 
       // Create instance
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
       const instanceRoot = new TransformNode(instanceId, scene)
-        ; (instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
+      ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
       // Clone meshes - keep their original relative positions
       const clonedMeshes: AbstractMesh[] = []
-      console.log(`Cloning ${templateMeshes.length} meshes for model ${modelId}`)
 
       templateMeshes.forEach((templateMesh, idx) => {
         try {
@@ -2328,7 +2247,7 @@ export default function Page() {
             clone.scaling = templateMesh.scaling.clone()
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
-              ; (clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -2337,8 +2256,6 @@ export default function Page() {
           console.error(`Error cloning mesh ${idx}:`, err)
         }
       })
-
-      console.log(`Successfully cloned ${clonedMeshes.length} meshes`)
 
       // Check if we have any cloned meshes
       if (clonedMeshes.length === 0) {
@@ -2365,12 +2282,6 @@ export default function Page() {
       instanceRoot.position.z = -instCenter.z
       // Position Y so the bottom of the model is at ground level (y=0)
       instanceRoot.position.y = -instMin.y
-
-      console.log(`Model ${modelId} initial positioning:`, {
-        instMin: instMin.y,
-        instMax: instMax.y,
-        rootPosY: instanceRoot.position.y,
-      })
 
       // Recompute bounds after centering
       instanceRoot.computeWorldMatrix(true)
@@ -2440,14 +2351,10 @@ export default function Page() {
 
       // CRITICAL: Ensure model sits exactly on ground (y=0)
       // This is the final adjustment after all positioning
-      console.log(
-        `Final ground check for model ${modelId}. Current min Y: ${newMin.y}, max Y: ${newMax.y}`
-      )
 
       // Always adjust to ensure bottom is at y=0, regardless of floating point errors
       const yAdjustment = -newMin.y
       if (Math.abs(yAdjustment) > 0.0001) {
-        console.log(`Applying ground adjustment: ${yAdjustment}`)
         instanceRoot.position.y += yAdjustment
 
         // Force update
@@ -2465,9 +2372,26 @@ export default function Page() {
           newMin = Vector3.Minimize(newMin, bb.minimumWorld)
           newMax = Vector3.Maximize(newMax, bb.maximumWorld)
         }
-        console.log(`After ground adjustment - new min Y: ${newMin.y}, new max Y: ${newMax.y}`)
-      } else {
-        console.log(`Model already on ground, no adjustment needed`)
+      }
+
+      // Prevent overlaps on initial placement
+      const initialCollision = checkAdvancedCollision(instanceRoot, instanceRoot.position, scene)
+      if (initialCollision.hasCollision && initialCollision.pushOutVector) {
+        resolveCollisionWithPushOut(instanceRoot, initialCollision.pushOutVector, false)
+
+        instanceRoot.computeWorldMatrix(true)
+        clonedMeshes.forEach(m => {
+          m.computeWorldMatrix(true)
+          m.refreshBoundingInfo({})
+        })
+
+        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        for (let i = 1; i < clonedMeshes.length; i++) {
+          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        }
       }
 
       // Create bounding box
@@ -2491,13 +2415,16 @@ export default function Page() {
         { lines: bboxLines },
         scene
       )
-        ; (bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
+      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
       bboxMesh.isPickable = false
       bboxMesh.isVisible = false // Hide bounding box
 
       // Select the new model
       setSelectedInstanceId(instanceId)
       updateBoundingBoxColors(scene, instanceId)
+
+      // Auto snap newly added model to nearest neighbor
+      applyFinalSnap(instanceRoot, scene, { auto: true })
 
       // Add meshes to shadow generator
       const shadowGen = shadowGeneratorRef.current
@@ -2627,14 +2554,6 @@ export default function Page() {
     await addModel(model.modelId)
   }
 
-  // Remove model (for catalog compatibility)
-  const removeModel = (modelId: number) => {
-    const instances = placedModelsRef.current.filter(m => m.modelId === modelId)
-    if (instances.length === 0) return
-    const lastInstance = instances[instances.length - 1]
-    removeModelByInstanceId(lastInstance.id)
-  }
-
   // Apply material to selected model
   const applyMaterial = async (texturePath: string) => {
     const scene = sceneRef.current
@@ -2741,10 +2660,9 @@ export default function Page() {
               uvs.push(u, v)
             }
             mesh.setVerticesData('uv', uvs)
-            console.log(`Generated Box Mapping UVs for mesh ${index}`)
           }
-        } catch (e) {
-          console.log(`Could not generate UVs for mesh ${index}`)
+        } catch {
+          // Silent fail for UV generation
         }
       }
 
@@ -2758,8 +2676,7 @@ export default function Page() {
       // If it's vertical, we use Y
       // A simple heuristic is to scale texture so ~50 units = 1 repeat (assuming cms)
       // or if using meters, ~0.5 units = 1 repeat.
-      // Adjust this scalar to change texture density globally.
-      const TEXTURE_PHYSICAL_SIZE = 50 // e.g. 50cm per tile
+      // Adjust the divisor in the calculations below to change texture density globally.
 
       // Create StandardMaterial with fabric texture
       const material = new StandardMaterial(matName, scene)
@@ -2776,7 +2693,6 @@ export default function Page() {
 
       // Let's try a robust approach: Scale based on the largest dimension to ensure visible pattern
       const maxDim = Math.max(size.x, size.y, size.z)
-      const scale = Math.max(1, maxDim / TEXTURE_PHYSICAL_SIZE)
 
       // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
       // If the model interprets units as millimeters, 50cm = 500 units.
@@ -2832,10 +2748,6 @@ export default function Page() {
 
       // Apply to mesh
       mesh.material = material
-
-      console.log(
-        `Applied fabric texture "${texturePath}" to mesh ${index}, scale: ${finalScale.toFixed(2)} (dim: ${maxDim.toFixed(2)})`
-      )
     })
 
     // Store the material name for this instance
@@ -2877,8 +2789,6 @@ export default function Page() {
 
   // Handle catalog selection - show bounding box briefly then auto-place
   const handleCatalogSelect = async (modelId: number) => {
-    console.log('Model selected:', modelId)
-
     // Show bounding box preview first
     await previewModel(modelId)
 
@@ -2888,18 +2798,7 @@ export default function Page() {
     }, 300)
   }
 
-  // Handle add instance - directly add model
-  const handleAddInstance = (modelId: number) => {
-    console.log('Add instance:', modelId)
-    addModel(modelId)
-  }
-
-  // Handle remove instance
-  const handleRemoveInstance = (modelId: number) => {
-    if ((placedCounts[modelId] || 0) <= 0) return
-    console.log('Remove instance:', modelId)
-    removeModel(modelId)
-  }
+  // Removed unused handleAddInstance and handleRemoveInstance
 
   // Export handlers
   const handleGeneratePDF = async () => {
@@ -3190,7 +3089,7 @@ export default function Page() {
 
   // Expose for testing
   useEffect(() => {
-    ; (window as any).__page = {
+    ;(window as any).__page = {
       addModel: (id: number) => addModel(id),
       clearAll,
     }
@@ -3215,8 +3114,6 @@ export default function Page() {
         onExportImage={handleExportImage}
         onExportGLB={handleExportGLB}
       />
-
-      <ProductSelectionModal open={showProductModal} onSelect={handleProductLineSelect} />
 
       <Box className="app-container">
         {/* Logo in top-left corner */}
@@ -3475,6 +3372,46 @@ export default function Page() {
                 </Box>
 
                 <Box style={{ padding: '24px 28px 28px' }}>
+                  <Box
+                    style={{
+                      border: '1px solid #E5E7EB',
+                      borderRadius: '10px',
+                      padding: '12px 14px',
+                      marginBottom: '16px',
+                      background: '#F9FAFB',
+                    }}
+                  >
+                    <Text size="2" weight="medium" style={{ marginBottom: '8px', display: 'block' }}>
+                      Mouse buttons
+                    </Text>
+                    <Flex gap="8" align="center" wrap="wrap">
+                      {[
+                        { label: 'Left', action: 'Rotate / Select' },
+                        { label: 'Middle', action: 'Pan' },
+                        { label: 'Right', action: 'Zoom' },
+                      ].map(button => (
+                        <Flex
+                          key={button.label}
+                          direction="column"
+                          align="center"
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            border: '1px solid #E5E7EB',
+                            minWidth: '90px',
+                            background: 'white',
+                          }}
+                        >
+                          <Text size="2" weight="bold">
+                            {button.label}
+                          </Text>
+                          <Text size="1" color="gray" align="center">
+                            {button.action}
+                          </Text>
+                        </Flex>
+                      ))}
+                    </Flex>
+                  </Box>
                   <Flex direction="column" gap="4">
                     <Flex align="center" gap="3">
                       <MousePointer2 size={24} />
@@ -3505,7 +3442,6 @@ export default function Page() {
 
         {/* Left Sidebar - Action Buttons */}
         <Box className="left-sidebar">
-
           {/* Undo Button */}
           <IconButton
             className="action-btn"

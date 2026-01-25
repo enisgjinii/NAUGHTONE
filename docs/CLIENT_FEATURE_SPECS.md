@@ -3,12 +3,14 @@
 ## Product Line System
 
 ### Product 1 - Standard Collection
+
 - **Models**: 11 furniture configurations
 - **IDs**: 1-11
 - **Thumbnails**: `/thumbnails/MODEL_X.png`
 - **3D Files**: `/Models [ UK ]/Model_X.glb`
 
 ### Product 2 - New Collection
+
 - **Models**: 12 furniture configurations
 - **IDs**: 101-112
 - **Thumbnails**: `/thumbnails/Second Models/Model_XX.png`
@@ -20,8 +22,8 @@
 
 ### Available Fabrics (23 textures)
 
-| Code | Filename |
-|------|----------|
+| Code  | Filename       |
+| ----- | -------------- |
 | IF000 | IF000_TILE.jpg |
 | IF011 | IF011_TILE.jpg |
 | IF019 | IF019_TILE.jpg |
@@ -51,18 +53,21 @@
 ## Interaction Features
 
 ### Model Placement
+
 - Click-to-add from catalog
 - Automatic ground alignment
 - Model-to-model snapping
 - Grid snapping (1m cells)
 
 ### Model Manipulation
+
 - Free movement on XZ plane
 - 90° rotation increments
 - Duplicate/Clone models
 - Delete selected models
 
 ### Camera Controls
+
 - Orbital camera system
 - Preset camera views:
   - Front, Back, Left, Right
@@ -74,22 +79,26 @@
 ## Export Formats
 
 ### PDF Export
+
 - Model specifications
 - Dimension summary
 - Material selections
 - Layout diagram
 
 ### Image Export
+
 - High-resolution PNG
 - Transparent background option
 - Current camera view
 
 ### 3D Export (GLB)
+
 - Complete scene export
 - All models included
 - Applied materials
 
 ### Share (QR Code)
+
 - Unique design URL
 - Scannable QR code
 - One-click copy link
@@ -98,17 +107,17 @@
 
 ## Settings Options
 
-| Setting | Options | Default |
-|---------|---------|---------|
-| Snap Items | On/Off | On |
-| Auto-Framing | On/Off | On |
-| Show Measurements | On/Off | On |
-| Show Grid | On/Off | Off |
-| Units | Metric/Imperial | Metric |
-| Lock for Edit | On/Off | Off |
-| Show Shadows | On/Off | On |
-| Shadow Intensity | 0-100% | 40% |
+| Setting           | Options         | Default |
+| ----------------- | --------------- | ------- |
+| Snap Items        | On/Off          | On      |
+| Auto-Framing      | On/Off          | On      |
+| Show Measurements | On/Off          | On      |
+| Show Grid         | On/Off          | Off     |
+| Units             | Metric/Imperial | Metric  |
+| Lock for Edit     | On/Off          | Off     |
+| Show Shadows      | On/Off          | On      |
+| Shadow Intensity  | 0-100%          | 40%     |
 
 ---
 
-*Feature specifications document*
+_Feature specifications document_
