@@ -4,5 +4,6 @@
   "defaultMaterial": "IF059_TILE.jpg",
   "showMeasurements": true,
   "showShadows": true,
-  "environmentIntensity": 0.8
+  "environmentIntensity": 0.8,
+  "showGrid": true
 }

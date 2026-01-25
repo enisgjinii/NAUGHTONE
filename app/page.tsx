@@ -432,7 +432,7 @@ export default function Page() {
     snapItems: true,
     cameraAutoFraming: true,
     showMeasurements: true,
-    showGrid: false,
+    showGrid: true,
     useImperialUnits: false,
     lockForEdit: false,
     showShadows: true,
@@ -515,7 +515,10 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.78, 0.78, 0.78, 1) // Grey background
+    scene.clearColor = new Color4(0.8, 0.8, 0.8, 1) // Grey background
+    scene.fogMode = Scene.FOGMODE_EXP2
+    scene.fogColor = new Color3(0.8, 0.8, 0.8)
+    scene.fogDensity = 0.02
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -587,7 +590,7 @@ export default function Page() {
     // Create soft grey ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.78, 0.78, 0.78) // Grey tone
+    groundMat.diffuseColor = new Color3(0.8, 0.8, 0.8) // Grey tone
     groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
     ground.material = groundMat
 
@@ -1205,12 +1208,7 @@ export default function Page() {
     let newPos = pickPoint.add(offset)
     newPos.y = planeY
 
-    // Grid Snapping (when grid is visible and snapping is enabled)
-    if (settings.showGrid && settings.snapItems) {
-      const gridSize = Math.max(0.1, settings.gridSize || 1.0)
-      newPos.x = Math.round(newPos.x / gridSize) * gridSize
-      newPos.z = Math.round(newPos.z / gridSize) * gridSize
-    }
+    // Grid Snapping disabled: keep movement completely free even when grid is visible
 
     // Calculate tentative Snap using advanced edge alignment
     const proposedPos = newPos.clone()
@@ -1250,9 +1248,6 @@ export default function Page() {
 
       // Trigger haptic feedback for collision
       triggerHapticFeedback('collision')
-
-      // Don't update position - keep at last valid position
-      dragTargetRef.current = root.position.clone()
     } else {
       // No collision - restore original colors and allow movement
       originalColor.forEach((color, mesh) => {
@@ -1260,15 +1255,15 @@ export default function Page() {
           ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
-
-      // Keep model on ground plane (no stacking)
-      newPos.y = planeY
-
-      // Update visual position with smooth interpolation
-      dragTargetRef.current = newPos.clone()
-      const lerpFactor = 0.4
-      root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
     }
+
+    // Keep model on ground plane (no stacking)
+    newPos.y = planeY
+
+    // Update visual position with lighter interpolation for freer movement
+    dragTargetRef.current = newPos.clone()
+    const lerpFactor = 0.85
+    root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
 
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
@@ -1530,7 +1525,7 @@ export default function Page() {
       }
 
       const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.7, 0.7, 0.7)
+      ;(gridMesh as any).color = new Color3(0.68, 0.68, 0.68)
       gridMesh.isPickable = false
       gridMesh.parent = gridRoot
     }
