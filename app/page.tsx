@@ -19,6 +19,10 @@ import {
   PointerEventTypes,
   Plane,
   Matrix,
+  LinesMesh,
+  Mesh,
+  DynamicTexture,
+  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
@@ -1017,82 +1021,7 @@ export default function Page() {
   }
 
   // Connector Point Snapping Logic
-  interface SnapPoint {
-    position: Vector3
-    type: 'front' | 'back' | 'left' | 'right'
-    normal: Vector3
-  }
 
-  // Get connection points in world space (Oriented Bounding Box)
-  function getSnapPoints(root: TransformNode, scene: Scene): SnapPoint[] | null {
-    // 1. Calculate Local Bounds (relative to root)
-    // We assume the root scale is 1,1,1 for simplicity in this logic,
-    // or we apply scale to the dimensions.
-
-    const meshes = scene.meshes.filter(
-      m =>
-        (m.parent === root || m.parent?.parent === root) &&
-        m.isVisible &&
-        !m.name?.includes('_bbox')
-    )
-    if (meshes.length === 0) return null
-
-    // Initialize with extreme values
-    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
-    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
-
-    // Calculate bounds in LOCAL space of the root
-    // We do this by taking each mesh's local coords (if they are direct children)
-    // or by taking World coords and transforming by the inverse of the Root World Matrix.
-    // The inverse method is robust for any hierarchy.
-
-    const rootWorldMatrix = root.computeWorldMatrix(true)
-    const invertRootWorldParams = rootWorldMatrix.clone().invert()
-
-    let hasBounds = false
-
-    meshes.forEach(m => {
-      const boundingInfo = m.getBoundingInfo()
-      if (!boundingInfo) return
-
-      // Get world corners of the mesh's OBB
-      const corners = boundingInfo.boundingBox.vectorsWorld
-
-      // Transform each corner into the Root's Local Space
-      corners.forEach(corner => {
-        const localPos = Vector3.TransformCoordinates(corner, invertRootWorldParams)
-        min = Vector3.Minimize(min, localPos)
-        max = Vector3.Maximize(max, localPos)
-        hasBounds = true
-      })
-    })
-
-    if (!hasBounds) return null
-
-    // 2. Define Connector Points in LOCAL Space
-    const center = min.add(max).scale(0.5)
-    // Adjust center Y to be the floor if needed, or mid-height.
-    // Usually dragging is on XZ plane, so we care about the XZ center.
-
-    // Points: Right (+X), Left (-X), Front (+Z), Back (-Z)
-    // note: In BabylonJS +Z is usually discrete "Forward" but depends on model import.
-    // We will rely on the computed box.
-
-    const localPoints = [
-      { pos: new Vector3(max.x, center.y, center.z), type: 'right', normal: new Vector3(1, 0, 0) },
-      { pos: new Vector3(min.x, center.y, center.z), type: 'left', normal: new Vector3(-1, 0, 0) },
-      { pos: new Vector3(center.x, center.y, max.z), type: 'front', normal: new Vector3(0, 0, 1) },
-      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) },
-    ]
-
-    // 3. Transform Points to WORLD Space
-    // Rotation is automatically handled by the matrix transform
-    return localPoints.map(p => ({
-      position: Vector3.TransformCoordinates(p.pos, rootWorldMatrix),
-      type: p.type as any,
-      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize(),
-    }))
-  }
 
   const getSnapToleranceMeters = () => {
     const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 8
@@ -1269,7 +1198,7 @@ export default function Page() {
     updateBoundingBoxPosition(root, scene)
 
     // Update measurements during drag
-    updateTotalDimensions()
+
   }
 
   // Handle pointer up
@@ -1553,270 +1482,16 @@ export default function Page() {
       const remainingInches = Math.round(inches % 12)
 
       if (feet > 0) {
-        return remainingInches > 0 ? `${feet} ' ${remainingInches}"` : `${feet}'`
+        return remainingInches > 0 ? `${feet}' ${remainingInches}"` : `${feet}'`
       }
-      return `${Math.round(inches)} "`
+      return `${Math.round(inches)}"`
     } else {
-      // Metric: show in millimeters
-      return `${(valueInMeters * 1000).toFixed(0)} mm`
+      // Metric: show in millimeters with parenthesis as requested
+      return `${(valueInMeters * 1000).toFixed(0)} (mm)`
     }
   }
 
-  // Function to update total dimensions for all placed models
-  const updateTotalDimensions = () => {
-    const scene = sceneRef.current
-    if (!scene) return
 
-    // Remove existing total dimension displays
-    const existingTotal = scene.getTransformNodeByName('__totalDimensions')
-    if (existingTotal) {
-      existingTotal.getChildMeshes().forEach(m => m.dispose())
-      existingTotal.dispose()
-    }
-
-    if (placedModelsRef.current.length === 0 || !settings.showMeasurements) return
-
-    // Calculate total bounds
-    const bounds = calculateSceneBounds()
-    if (!bounds) return
-
-    const { min, max } = bounds
-    const width = max.x - min.x
-    const height = max.y - min.y
-    const depth = max.z - min.z
-
-    const { DynamicTexture } = require('@babylonjs/core')
-    const { StandardMaterial } = require('@babylonjs/core')
-
-    const offset = 1.2 // Distance from the model to avoid overlap
-    const labelOffset = 0.3
-    const tickSize = 0.08 // Size of the end ticks
-    const lineColor = new Color3(0, 0, 0) // Black
-    const totalRoot = new TransformNode('__totalDimensions', scene)
-
-    // Helper to create text label
-    const createLabel = (
-      text: string,
-      position: Vector3,
-      opts?: { flat?: boolean; rotationY?: number }
-    ) => {
-      const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(
-        `label_${uid}`,
-        { width: 0.85, height: 0.24 },
-        scene
-      )
-      labelPlane.position = position.clone()
-
-      // Ensure labels render on top of geometry so they don't get occluded
-      // labelPlane.renderingGroupId = 2 // REMOVED: Allow occlusion
-      labelPlane.isPickable = false
-      labelPlane.parent = totalRoot
-
-      // Use a larger dynamic texture for crisp text
-      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 256, height: 96 }, scene)
-      texture.hasAlpha = true
-      const ctx = texture.getContext()
-      ctx.clearRect(0, 0, 256, 96)
-
-      // Use the project's UI font but much smaller and lighter for a subtle, non-overlapping look
-      ctx.font = '300 24px "Montserrat", sans-serif'
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-
-      // Add a small whitespace buffer or shadow for readability if needed (optional)
-      // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
-      // ctx.shadowBlur = 4;
-
-      ctx.fillText(text, 128, 48)
-      texture.update()
-
-      const mat = new StandardMaterial(`label_mat_${uid}`, scene)
-      mat.diffuseTexture = texture
-      // Use the alpha channel of the diffuse texture for transparency
-      ;(mat as any).useAlphaFromDiffuseTexture = true
-      mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
-      mat.disableLighting = true
-      mat.backFaceCulling = false
-      // Draw labels on top of the scene by disabling depth write
-      // ;(mat as any).disableDepthWrite = true // REMOVED: Allow depth write so generic occlusion works
-      labelPlane.material = mat
-
-      // Orientation Logic
-      if (opts?.flat) {
-        // Flat on ground (X-Z plane).
-        // rotation.x = Math.PI/2 makes it flat.
-        // rotation.y controls orientation on the ground.
-        labelPlane.rotation.x = Math.PI / 2
-        labelPlane.rotation.y = opts.rotationY ?? 0
-
-        // Small lift to avoid z-fighting
-        labelPlane.position.y = Math.max(position.y, min.y + 0.02)
-      } else {
-        // Upright (Billboard usually, but we want fixed orientation for cleaner look if aligned)
-        // For height, we usually want it facing the camera or fixed side.
-        // Let's use BillboardMode.Y for Height so it's always readable but upright.
-        labelPlane.billboardMode = 2 // BillboardMode.Y
-      }
-
-      return labelPlane
-    }
-
-    // --- WIDTH (Along X axis, static position at front) ---
-    // Line along X axis, always at the front (max Z) regardless of camera rotation
-    const widthY = min.y
-    const widthZ = max.z + offset // Always at front (maximum Z)
-
-    const widthLine = MeshBuilder.CreateLines(
-      'totalDim_width',
-      {
-        points: [new Vector3(min.x, widthY, widthZ), new Vector3(max.x, widthY, widthZ)],
-      },
-      scene
-    )
-    widthLine.color = lineColor
-    widthLine.parent = totalRoot
-
-    // Ticks for Width (Vertical)
-    const widthTick1 = MeshBuilder.CreateLines(
-      'totalDim_width_tick1',
-      {
-        points: [
-          new Vector3(min.x, widthY - tickSize, widthZ),
-          new Vector3(min.x, widthY + tickSize, widthZ),
-        ],
-      },
-      scene
-    )
-    widthTick1.color = lineColor
-    widthTick1.parent = totalRoot
-
-    const widthTick2 = MeshBuilder.CreateLines(
-      'totalDim_width_tick2',
-      {
-        points: [
-          new Vector3(max.x, widthY - tickSize, widthZ),
-          new Vector3(max.x, widthY + tickSize, widthZ),
-        ],
-      },
-      scene
-    )
-    widthTick2.color = lineColor
-    widthTick2.parent = totalRoot
-
-    // Width Label - Aligned with X axis, positioned further away
-    // Text should run left-to-right along the line.
-    createLabel(
-      formatMeasurement(width),
-      new Vector3((min.x + max.x) / 2, min.y, widthZ + labelOffset),
-      {
-      flat: true,
-      rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
-      }
-    )
-
-    // --- HEIGHT (Along Y axis, static position at left-front corner) ---
-    // Line along Y axis, always at the left-front corner regardless of camera rotation
-    const heightX = min.x - offset // Always at left side (minimum X)
-    const heightZ = min.z - offset // Always at front (minimum Z)
-
-    const heightLine = MeshBuilder.CreateLines(
-      'totalDim_height',
-      {
-        points: [new Vector3(heightX, min.y, heightZ), new Vector3(heightX, max.y, heightZ)],
-      },
-      scene
-    )
-    heightLine.color = lineColor
-    heightLine.parent = totalRoot
-
-    // Ticks for Height (Horizontal along X)
-    const heightTick1 = MeshBuilder.CreateLines(
-      'totalDim_height_tick1',
-      {
-        points: [
-          new Vector3(heightX - tickSize, min.y, heightZ),
-          new Vector3(heightX + tickSize, min.y, heightZ),
-        ],
-      },
-      scene
-    )
-    heightTick1.color = lineColor
-    heightTick1.parent = totalRoot
-
-    const heightTick2 = MeshBuilder.CreateLines(
-      'totalDim_height_tick2',
-      {
-        points: [
-          new Vector3(heightX - tickSize, max.y, heightZ),
-          new Vector3(heightX + tickSize, max.y, heightZ),
-        ],
-      },
-      scene
-    )
-    heightTick2.color = lineColor
-    heightTick2.parent = totalRoot
-
-    // Height Label - Upright, next to line, positioned further away
-    createLabel(
-      formatMeasurement(height),
-      new Vector3(heightX - (labelOffset + 0.2), (min.y + max.y) / 2, heightZ)
-    )
-
-    // --- DEPTH (Along Z axis, static position at right side) ---
-    // Line along Z axis, always at the right (max X) regardless of camera rotation
-    const depthX = max.x + offset // Always at right side (maximum X)
-    const depthY = min.y
-
-    const depthLine = MeshBuilder.CreateLines(
-      'totalDim_depth',
-      {
-        points: [new Vector3(depthX, depthY, min.z), new Vector3(depthX, depthY, max.z)],
-      },
-      scene
-    )
-    depthLine.color = lineColor
-    depthLine.parent = totalRoot
-
-    // Ticks for Depth (Horizontal along X)
-    const depthTick1 = MeshBuilder.CreateLines(
-      'totalDim_depth_tick1',
-      {
-        points: [
-          new Vector3(depthX - tickSize, depthY, min.z),
-          new Vector3(depthX + tickSize, depthY, min.z),
-        ],
-      },
-      scene
-    )
-    depthTick1.color = lineColor
-    depthTick1.parent = totalRoot
-
-    const depthTick2 = MeshBuilder.CreateLines(
-      'totalDim_depth_tick2',
-      {
-        points: [
-          new Vector3(depthX - tickSize, depthY, max.z),
-          new Vector3(depthX + tickSize, depthY, max.z),
-        ],
-      },
-      scene
-    )
-    depthTick2.color = lineColor
-    depthTick2.parent = totalRoot
-
-    // Depth Label - Aligned with Z axis, positioned further away
-    // Text should run along Z axis.
-    createLabel(
-      formatMeasurement(depth),
-      new Vector3(depthX + (labelOffset + 0.2), depthY, (min.z + max.z) / 2),
-      {
-      flat: true,
-      rotationY: Math.PI / 2, // Rotated to face outwards
-      }
-    )
-  }
 
   // Shadow control effect
   useEffect(() => {
@@ -1846,9 +1521,343 @@ export default function Page() {
     }
   }, [settings.dimEnvironment, settings.environmentIntensity])
 
-  // Measurement visibility effect
+  // --- ADVANCED DIMENSIONS SYSTEM ---
+  
+  // Ref to hold all persistent dimension meshes
+  const dimensionsRef = useRef<{
+     root: TransformNode | null;
+     lines: { [key: string]: LinesMesh };
+     labels: { [key: string]: Mesh };
+     textures: { [key: string]: DynamicTexture };
+     lastValues: { width: number; height: number; depth: number };
+     lastQuadrant: string;
+  }>({
+     root: null,
+     lines: {},
+     labels: {},
+     textures: {},
+     lastValues: { width: -1, height: -1, depth: -1 },
+     lastQuadrant: 'init'
+  })
+
+  // Initialize Dimension Assets once
+  const initDimensionAssets = (scene: Scene) => {
+    if (dimensionsRef.current.root) return // Already initialized
+
+    const root = new TransformNode('__totalDimensions_advanced', scene)
+    dimensionsRef.current.root = root
+
+    const lineColor = new Color3(0, 0, 0)
+    
+    // Helper to create empty persistent line
+    const createLine = (name: string) => {
+       // Dashed lines look technical "advanced"
+       // But MeshBuilder.CreateDashedLines doesn't support "instance" updates in all versions easily
+       // Let's stick to standard solid lines for robustness, or assume updatable.
+       // Standard "CreateLines" supports updatable: true.
+       const mesh = MeshBuilder.CreateLines(name, { points: [Vector3.Zero(), Vector3.Zero()], updatable: true }, scene)
+       mesh.color = lineColor
+       mesh.parent = root
+       mesh.isPickable = false
+       dimensionsRef.current.lines[name] = mesh
+    }
+
+    // Helper to create persistent label
+    const createLabel = (name: string) => {
+       const plane = MeshBuilder.CreatePlane(name, { width: 0.85, height: 0.24 }, scene)
+       plane.parent = root
+       plane.isPickable = false
+       
+       const texture = new DynamicTexture(name + '_tex', { width: 512, height: 192 }, scene)
+       texture.hasAlpha = true
+       dimensionsRef.current.textures[name] = texture
+       
+       const mat = new StandardMaterial(name + '_mat', scene)
+       mat.diffuseTexture = texture
+       ;(mat as any).useAlphaFromDiffuseTexture = true
+       mat.emissiveColor = new Color3(0,0,0)
+       mat.disableLighting = true
+       mat.backFaceCulling = false
+       plane.material = mat
+       
+       dimensionsRef.current.labels[name] = plane
+    }
+
+    // Create all required meshes (Lines, Extensions, Ticks)
+    const lineNames = [
+        'widthMain', 'widthExt1', 'widthExt2', 'widthTick1', 'widthTick2',
+        'heightMain', 'heightExt1', 'heightExt2', 'heightTick1a', 'heightTick1b', 'heightTick2a', 'heightTick2b',
+        'depthMain', 'depthExt1', 'depthExt2', 'depthTick1', 'depthTick2'
+    ]
+    
+    lineNames.forEach(name => {
+        createLine(name)
+    })
+
+    createLabel('width')
+    createLabel('height')
+    createLabel('depth')
+  }
+
+  // Main Render Loop Logic
   useEffect(() => {
-    updateTotalDimensions()
+    const scene = sceneRef.current
+    if (!scene) return
+
+    initDimensionAssets(scene)
+    
+    // Cleanup old totalDimensions if any
+    const oldRoot = scene.getTransformNodeByName('__totalDimensions')
+    if (oldRoot) {
+        oldRoot.getChildMeshes().forEach(m => m.dispose())
+        oldRoot.dispose()
+    }
+
+    const observer = scene.onBeforeRenderObservable.add(() => {
+        const root = dimensionsRef.current.root
+        if (!root) return
+
+        // Global Visibility check
+        if (!settings.showMeasurements || placedModelsRef.current.length === 0) {
+            root.setEnabled(false)
+            return
+        }
+        root.setEnabled(true)
+
+        // 1. Calculate Bounds (Real-time)
+        let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+        let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+        let hasMeshes = false
+
+        scene.meshes.forEach(m => {
+            if (m.isVisible && (m as any).metadata?.isPlaced) {
+                const bb = m.getBoundingInfo().boundingBox
+                min = Vector3.Minimize(min, bb.minimumWorld)
+                max = Vector3.Maximize(max, bb.maximumWorld)
+                hasMeshes = true
+            }
+        })
+        if (!hasMeshes) {
+            root.setEnabled(false)
+            return
+        }
+
+        const width = max.x - min.x
+        const height = max.y - min.y
+        const depth = max.z - min.z
+        const center = min.add(max).scale(0.5)
+
+        // 2. Camera Logic & Hysteresis
+        const camera = scene.activeCamera as ArcRotateCamera
+        if (!camera) return
+
+        const dx = camera.position.x - center.x
+        const dz = camera.position.z - center.z
+        
+        const hyst = 0.5 
+        let currentQ = dimensionsRef.current.lastQuadrant
+        let [qX, qZ] = currentQ === 'init' ? ['R', 'F'] : currentQ.split('')
+
+        // Determine if we are "Right" or "Left"
+        if (dx > hyst) qX = 'R'
+        else if (dx < -hyst) qX = 'L'
+
+        // Determine if we are "Front" or "Back"
+        if (dz > hyst) qZ = 'F'
+        else if (dz < -hyst) qZ = 'B'
+
+        dimensionsRef.current.lastQuadrant = `${qX}${qZ}`
+
+        const isRight = qX === 'R'
+        const isFront = qZ === 'F'
+
+        // 3. Definition of offset / style
+        // Technical drawing style:
+        // Extension lines start near the object and go outwards.
+        // Dimension line runs perpendicular to extension lines.
+        const dimOffset = 0.45 // How far the main dimension line is from the object
+        const extGap = 0.05    // Gap between object and start of extension line
+        const extOver = 0.1    // How far extension line goes past the dimension line
+        const tickSize = 0.05  // Size of the small tick mark
+        
+        // Helpers
+        const setLine = (id: string, p1: Vector3, p2: Vector3) => {
+            const mesh = dimensionsRef.current.lines[id]
+            if (mesh) MeshBuilder.CreateLines(id, { points: [p1, p2], instance: mesh })
+        }
+        const setLabel = (id: string, text: string, pos: Vector3, rotY: number, flat: boolean) => {
+             const lbl = dimensionsRef.current.labels[id]
+             const tex = dimensionsRef.current.textures[id]
+             if (!lbl || !tex) return
+
+             lbl.position.copyFrom(pos)
+             if (flat) {
+                 lbl.rotation.x = Math.PI / 2
+                 lbl.rotation.y = rotY
+                 lbl.billboardMode = 0
+                 lbl.position.y = Math.max(lbl.position.y, min.y + 0.02)
+             } else {
+                 lbl.billboardMode = 2
+                 lbl.rotation.x = 0
+                 lbl.rotation.y = 0
+             }
+
+             const lastText = (tex as any)._lastText
+             if (lastText !== text) {
+                 const ctx = tex.getContext() as CanvasRenderingContext2D
+                 ctx.clearRect(0,0,512,192)
+                 // Clean, thin, sans-serif font
+                 ctx.font = '500 66px "Montserrat", sans-serif'
+                 ctx.fillStyle = '#000000'
+                 ctx.textAlign = 'center'
+                 ctx.textBaseline = 'middle'
+                 ctx.fillText(text, 256, 96)
+                 tex.update()
+                 ;(tex as any)._lastText = text
+             }
+        }
+
+        // --- WIDTH DIMENSION (Measured along X Axis) ---
+        // Placed along Z axis (Front or Back)
+        // If isFront (Camera at +Z), place dimension at +Z (max.z)
+        // Extensions run along Z axis.
+        const wZBase = isFront ? max.z : min.z
+        const wDimZ = isFront ? wZBase + dimOffset : wZBase - dimOffset
+        const wExtDir = isFront ? 1 : -1
+        
+        // Main Dimension Line (Parallel to X axis)
+        setLine('widthMain', 
+            new Vector3(min.x, min.y, wDimZ), 
+            new Vector3(max.x, min.y, wDimZ)
+        )
+
+        // Extensions (Left and Right) - Running along Z
+        // Start: bounding box Z + gap
+        // End: Dimension Line Z + overshoot
+        const wExtStartZ = wZBase + (extGap * wExtDir)
+        const wExtEndZ = wDimZ + (extOver * wExtDir)
+
+        setLine('widthExt1', new Vector3(min.x, min.y, wExtStartZ), new Vector3(min.x, min.y, wExtEndZ))
+        setLine('widthExt2', new Vector3(max.x, min.y, wExtStartZ), new Vector3(max.x, min.y, wExtEndZ))
+
+        // Ticks (Perpendicular small lines on the dimension line)
+        // Oriented along Z?
+        setLine('widthTick1', new Vector3(min.x, min.y, wDimZ - tickSize), new Vector3(min.x, min.y, wDimZ + tickSize))
+        setLine('widthTick2', new Vector3(max.x, min.y, wDimZ - tickSize), new Vector3(max.x, min.y, wDimZ + tickSize))
+
+        // Label
+        const wLabelRot = isFront ? Math.PI : 0
+        const wLabelZ = isFront ? wDimZ + 0.25 : wDimZ - 0.25
+        setLabel('width', formatMeasurement(width), new Vector3(center.x, min.y, wLabelZ), wLabelRot, true)
+
+
+        // --- DEPTH DIMENSION (Measured along Z Axis) ---
+        // Placed along X axis (Right or Left).
+        // If isRight (Camera at +X), place dimension at +X (max.x)
+        const dXBase = isRight ? max.x : min.x
+        const dDimX = isRight ? dXBase + dimOffset : dXBase - dimOffset
+        const dExtDir = isRight ? 1 : -1
+
+        // Main Dimension Line (Parallel to Z axis)
+        setLine('depthMain', 
+            new Vector3(dDimX, min.y, min.z), 
+            new Vector3(dDimX, min.y, max.z)
+        )
+
+        // Extensions
+        const dExtStartX = dXBase + (extGap * dExtDir)
+        const dExtEndX = dDimX + (extOver * dExtDir)
+
+        setLine('depthExt1', new Vector3(dExtStartX, min.y, min.z), new Vector3(dExtEndX, min.y, min.z))
+        setLine('depthExt2', new Vector3(dExtStartX, min.y, max.z), new Vector3(dExtEndX, min.y, max.z))
+
+        // Ticks
+        setLine('depthTick1', new Vector3(dDimX - tickSize, min.y, min.z), new Vector3(dDimX + tickSize, min.y, min.z))
+        setLine('depthTick2', new Vector3(dDimX - tickSize, min.y, max.z), new Vector3(dDimX + tickSize, min.y, max.z))
+
+        // Label
+        const dLabelRot = isRight ? -Math.PI / 2 : Math.PI / 2
+        const dLabelX = isRight ? dDimX + 0.25 : dDimX - 0.25
+        setLabel('depth', formatMeasurement(depth), new Vector3(dLabelX, min.y, center.z), dLabelRot, true)
+
+
+        // --- HEIGHT DIMENSION (Measured along Y Axis) ---
+        // Should be a vertical line standing next to the object.
+        // Position: 
+        // We put it at the "corner" formed by the two active sides + offset.
+        // Corner X = dDimX, Corner Z = wDimZ ?? No that's too far out.
+        // Visuals show it inline with the object face usually.
+        // Let's place it at the SAME depth as the Width Line (wDimZ) but offset in X?
+        // OR at the SAME X as the Depth Line (dDimX) but offset in Z?
+        
+        // Looking at the image: Height line is to the LEFT of the object (if looking from front).
+        // If we want it dynamic:
+        // Place it at the intersection of the "Visible X" and "Visible Z" planes?
+        // Let's place it at (dDimX, ..., wZBase). i.e. extended out from the side?
+        
+        // Let's try placing it at the corner defined by (dXBase, wZBase) -> The object corner close to camera
+        // And then push it out along the active X dimension logic.
+        // ACTUALLY, usually Height is separate.
+        // Let's put it on the Left or Right side (dDimX) but aligned with the BACK or FRONT?
+        // Let's align it with wZBase (the face we are measuring Width against).
+        
+        // Position: X = dDimX (side line), Z = wZBase (front/back face).
+        // But dDimX is the Depth dimension line. Maybe utilize that space?
+        // If we put it at dDimX, it might overlap with Depth dimension line?
+        // Depth line runs along Z. Height line runs along Y. They can cross or ideally offset.
+        // Let's offset Height line slightly relative to Depth line.
+        
+        // Re-evaluating Image 3: Height line is totally separate on the Left side.
+        // Let's put Height at:
+        // X = dDimX (roughly)
+        // Z = wZBase (roughly)
+        // This is the corner "closest" to the viewer (roughly).
+        
+        const hLineX = dDimX // Align with depth dimension line
+        const hLineZ = wExtStartZ // Align with front/back face of object? 
+        // Wait, if it's on the side, it should be at Z = approx center or such?
+        // A vertical line from Y=min to Y=max.
+
+        // Let's pick a fixed location logic:
+        // Always place Height line at the corner of (dDimX, wDimZ)? No, that's far out.
+        // Let's place it at (dDimX, some Z).
+        // If we place it at Z = center.z, it overlaps the Depth text.
+        // Let's place it at Z = max.z (if Front) or min.z?
+        
+        // Let's place it at the corner: X = dDimX, Z = wZBase (The face of the object).
+        // Vertical line.
+        
+        setLine('heightMain', new Vector3(hLineX, min.y, hLineZ), new Vector3(hLineX, max.y, hLineZ))
+
+        // Extensions for Height
+        // Top and Bottom extensions running from Object Corner (dXBase, wZBase) to Height Line (hLineX, hLineZ)
+        // This is a line along X axis (dXBase -> hLineX).
+        
+        // Bottom Ext
+        setLine('heightExt1', new Vector3(dXBase, min.y, hLineZ), new Vector3(hLineX + (extOver * dExtDir), min.y, hLineZ))
+        // Top Ext
+        setLine('heightExt2', new Vector3(dXBase, max.y, hLineZ), new Vector3(hLineX + (extOver * dExtDir), max.y, hLineZ))
+        
+        // Ticks for Height (Horizontal small lines)
+        setLine('heightTick1a', new Vector3(hLineX - tickSize, min.y, hLineZ), new Vector3(hLineX + tickSize, min.y, hLineZ)) // X-tick?
+        setLine('heightTick1b', new Vector3(hLineX, min.y, hLineZ - tickSize), new Vector3(hLineX, min.y, hLineZ + tickSize)) // Z-tick?
+        // Let's just do an X tick because the extension is X aligned
+        setLine('heightTick1a', new Vector3(hLineX - tickSize, min.y, hLineZ), new Vector3(hLineX + tickSize, min.y, hLineZ))
+        
+        // Top Ticks
+        setLine('heightTick2a', new Vector3(hLineX - tickSize, max.y, hLineZ), new Vector3(hLineX + tickSize, max.y, hLineZ))
+        setLine('heightTick2b', new Vector3(hLineX, max.y, hLineZ - tickSize), new Vector3(hLineX, max.y, hLineZ + tickSize)) // Make sure it crosses
+        
+        // Label Logic
+        // Place label at midpoint of height line.
+        // Offset it slightly outward?
+        const hLabelOffset = 0.25 * dExtDir
+        setLabel('height', formatMeasurement(height), new Vector3(hLineX + hLabelOffset, (min.y + max.y)/2, hLineZ), 0, false)
+    })
+
+    return () => {
+        scene.onBeforeRenderObservable.remove(observer)
+    }
   }, [settings.showMeasurements, settings.useImperialUnits])
 
   // Load model template
@@ -2450,7 +2459,7 @@ export default function Page() {
       }
 
       // Update total dimensions
-      updateTotalDimensions()
+
     } catch (err) {
       console.error('Error adding model:', err)
     } finally {
@@ -2489,7 +2498,7 @@ export default function Page() {
       frameCameraToFit()
     }
 
-    updateTotalDimensions()
+
   }
 
   // Rotate model
@@ -2537,7 +2546,7 @@ export default function Page() {
     model.meshes.forEach(m => m.computeWorldMatrix(true))
     updateBoundingBoxPosition(model.rootNode, scene)
     updatePlacedModelBounds(model.rootNode)
-    updateTotalDimensions()
+
   }
 
   // Duplicate model
@@ -2779,7 +2788,7 @@ export default function Page() {
     frameCameraToFit()
 
     // Update total dimensions (will remove them since no models)
-    updateTotalDimensions()
+
   }
 
   // Handle catalog selection - show bounding box briefly then auto-place
