@@ -171,6 +171,127 @@ const LazyMaterialCard = memo(function LazyMaterialCard({
   )
 })
 
+// Shared texture application logic
+const applyTextureToMesh = async (mesh: AbstractMesh, texturePath: string, scene: Scene) => {
+  let fullPath = texturePath
+  if (!texturePath.includes('/')) {
+    fullPath = `/textures/${texturePath}`
+  }
+  // Encode URI but respect existing encoding or slash structure
+  // If it's already a full path like used in default, be careful not to double encode
+  if (!fullPath.includes('%20') && fullPath.includes(' ')) {
+      fullPath = encodeURI(fullPath)
+  }
+
+  const { Texture, StandardMaterial } = await import('@babylonjs/core')
+
+  // Create fabric texture
+  const fabricTexture = new Texture(
+    fullPath,
+    scene,
+    false,
+    true, // invertY: true for GLTF compatibility
+    Texture.TRILINEAR_SAMPLINGMODE
+  )
+
+  // Wait for texture to load
+  await new Promise<void>(resolve => {
+    if (fabricTexture.isReady()) {
+      resolve()
+    } else {
+      fabricTexture.onLoadObservable.addOnce(() => resolve())
+    }
+  })
+
+  // Ensure unique material name per mesh to avoid conflicts
+  const matName = `${mesh.name}_fabric_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
+
+  // Check if mesh has UV coordinates
+  const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+  
+  // If no UVs, generate box projection UVs
+  if (!hasUVs && mesh.geometry) {
+    try {
+      const positions = mesh.getVerticesData('position')
+      if (positions) {
+          let minX = Infinity, maxX = -Infinity
+          let minZ = Infinity, maxZ = -Infinity
+          let minY = Infinity, maxY = -Infinity
+
+          for (let i = 0; i < positions.length; i += 3) {
+            const x = positions[i]
+            const y = positions[i + 1]
+            const z = positions[i + 2]
+            if (x < minX) minX = x; if (x > maxX) maxX = x
+            if (y < minY) minY = y; if (y > maxY) maxY = y
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+          }
+
+          const width = maxX - minX || 1
+          const height = maxY - minY || 1
+          const depth = maxZ - minZ || 1
+
+          const normals = mesh.getVerticesData('normal')
+          const uvs: number[] = []
+
+          for (let i = 0; i < positions.length; i += 3) {
+             const x = positions[i]
+             const y = positions[i + 1]
+             const z = positions[i + 2]
+             let u = 0, v = 0
+             
+             if (normals) {
+               const nx = Math.abs(normals[i])
+               const ny = Math.abs(normals[i + 1])
+               const nz = Math.abs(normals[i + 2])
+               if (ny > nx && ny > nz) { u = (x - minX) / width; v = (z - minZ) / depth } // Top/Bottom
+               else if (nx > ny && nx > nz) { u = (z - minZ) / depth; v = (y - minY) / height } // Left/Right
+               else { u = (x - minX) / width; v = (y - minY) / height } // Front/Back
+             } else {
+               u = (x - minX) / width; v = (z - minZ) / depth
+             }
+             uvs.push(u, v)
+          }
+          mesh.setVerticesData('uv', uvs)
+      }
+    } catch (e) { console.error('UV Gen Check', e) }
+  }
+
+  // Calculate scaling
+  mesh.computeWorldMatrix(true)
+  const boundingBox = mesh.getBoundingInfo().boundingBox
+  const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+  const maxDim = Math.max(size.x, size.y, size.z)
+  
+  // Heuristic scaling
+  let finalScale = 2.0
+  if (maxDim > 4) {
+    finalScale = maxDim / 500
+  } else {
+    finalScale = maxDim / 0.5
+  }
+  finalScale = Math.max(finalScale, 2.0)
+
+  const meshTexture = fabricTexture.clone()
+  meshTexture.uScale = finalScale
+  meshTexture.vScale = finalScale // standard
+  
+  // Enable seamless tiling
+  meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
+  meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
+
+  // Create new StandardMaterial
+  const material = new StandardMaterial(matName, scene)
+  material.diffuseTexture = meshTexture
+  material.diffuseColor = new Color3(1, 1, 1) // White base
+  material.specularColor = new Color3(0.05, 0.05, 0.05) // Low specularity for matte fabric
+  material.specularPower = 4
+  material.backFaceCulling = true
+  // material.twoSidedLighting = true // Type error in some versions, but okay in standard material generally
+
+  mesh.material = material
+}
+
 export default function Page() {
   const pathname = usePathname()
   const router = useRouter()
@@ -429,6 +550,7 @@ export default function Page() {
     'IF252_TILE.jpg',
     'IF272_TILE.jpg',
     'IF276_TILE.jpg',
+    'Kvadrat-Moss-0012-Diffuse-01.jpg',
   ]
 
   // Settings state
@@ -564,12 +686,12 @@ export default function Page() {
 
     // Lights
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.7
+    hemiLight.intensity = 0.8 // Increased back up to fix dark appearance (was 0.4)
 
     // Directional light positioned to cast natural-looking shadows to the side and back
-    const dirLight = new DirectionalLight('dirLight', new Vector3(1, -2, 1), scene)
-    dirLight.position = new Vector3(-10, 35, -10)
-    dirLight.intensity = 1.15
+    const dirLight = new DirectionalLight('dirLight', new Vector3(0.5, -2, 0.5), scene)
+    dirLight.position = new Vector3(-5, 35, -5)
+    dirLight.intensity = 1.2
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
@@ -577,9 +699,9 @@ export default function Page() {
     const { ShadowGenerator } = require('@babylonjs/core')
     const shadowGenerator = new ShadowGenerator(2048, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 64 // Much softer shadows to match reference
-    shadowGenerator.darkness = 0.6 // Slightly softer darkness
-    shadowGenerator.setDarkness(0.6)
+    shadowGenerator.blurKernel = 48 // Softer but distinct
+    shadowGenerator.darkness = 0.5 // Slightly lighter shadows to avoid pitch black
+    shadowGenerator.setDarkness(0.5)
     shadowGeneratorRef.current = shadowGenerator
 
     // Environment intensity
@@ -1880,6 +2002,21 @@ export default function Page() {
       throw new Error(`No meshes found in model: ${modelPath}`)
     }
 
+    // Apply default material mapping if applicable
+      // Apply default material mapping if applicable
+      meshes.forEach(async mesh => {
+        // Check for fuzzy match on material name OR specific mesh names
+        const isTargetMesh = 
+          (mesh.material && (mesh.material.name === 'Kvadrat___Moss_0012.001' || mesh.material.name.includes('Kvadrat___Moss'))) ||
+          ['Solid054', 'Solid053', 'Solid052'].includes(mesh.name)
+
+        if (isTargetMesh) {
+          console.log(`[TextureDebug] Applying default to mesh: ${mesh.name}`)
+          // Use shared helper
+          await applyTextureToMesh(mesh, 'Kvadrat-Moss-0012-Diffuse-01.jpg', scene)
+        }
+      })
+
     // Force compute world matrices before getting bounds
     meshes.forEach(m => m.computeWorldMatrix(true))
 
@@ -2417,7 +2554,10 @@ export default function Page() {
       if (shadowGen) {
         clonedMeshes.forEach(mesh => {
           shadowGen.addShadowCaster(mesh)
-          mesh.receiveShadows = true
+          // Only set receiveShadows on regular Meshes, not InstancedMeshes
+          if (mesh.getClassName() !== 'InstancedMesh') {
+            mesh.receiveShadows = true
+          }
         })
       }
 
@@ -2548,195 +2688,10 @@ export default function Page() {
     const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
     if (!model) return
 
-    const { Texture, StandardMaterial } = await import('@babylonjs/core')
+    // Apply to each mesh in the model
+    await Promise.all(model.meshes.map(mesh => applyTextureToMesh(mesh, texturePath, scene)))
 
-    // Create fabric texture
-    const fabricTexture = new Texture(
-      `/textures/${texturePath}`,
-      scene,
-      false,
-      true,
-      Texture.TRILINEAR_SAMPLINGMODE
-    )
-
-    // Wait for texture to load
-    await new Promise<void>(resolve => {
-      if (fabricTexture.isReady()) {
-        resolve()
-      } else {
-        fabricTexture.onLoadObservable.addOnce(() => resolve())
-      }
-    })
-
-    // Apply material to each mesh
-    model.meshes.forEach((mesh, index) => {
-      const matName = `${selectedInstanceId}_fabric_${index}`
-
-      // Check if mesh has UV coordinates
-      const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-      console.log(`Mesh ${index} has UVs: ${hasUVs}`)
-
-      // If no UVs, try to generate box projection UVs
-      if (!hasUVs && mesh.geometry) {
-        try {
-          // Generate simple planar UVs based on position
-          const positions = mesh.getVerticesData('position')
-          if (positions) {
-            // Find bounds for normalization
-            let minX = Infinity,
-              maxX = -Infinity
-            let minZ = Infinity,
-              maxZ = -Infinity
-            let minY = Infinity,
-              maxY = -Infinity
-
-            for (let i = 0; i < positions.length; i += 3) {
-              const x = positions[i]
-              const y = positions[i + 1]
-              const z = positions[i + 2]
-              if (x < minX) minX = x
-              if (x > maxX) maxX = x
-              if (y < minY) minY = y
-              if (y > maxY) maxY = y
-              if (z < minZ) minZ = z
-              if (z > maxZ) maxZ = z
-            }
-
-            const width = maxX - minX || 1
-            const height = maxY - minY || 1
-            const depth = maxZ - minZ || 1
-
-            // Get normals to determine projection plane
-            const normals = mesh.getVerticesData('normal')
-            const uvs: number[] = []
-
-            for (let i = 0; i < positions.length; i += 3) {
-              const x = positions[i]
-              const y = positions[i + 1]
-              const z = positions[i + 2]
-
-              let u = 0
-              let v = 0
-
-              if (normals) {
-                const nx = Math.abs(normals[i])
-                const ny = Math.abs(normals[i + 1])
-                const nz = Math.abs(normals[i + 2])
-
-                // Box Mapping Logic
-                if (ny > nx && ny > nz) {
-                  // Top/Bottom -> Map XZ
-                  u = (x - minX) / width
-                  v = (z - minZ) / depth
-                } else if (nx > ny && nx > nz) {
-                  // Left/Right -> Map ZY
-                  u = (z - minZ) / depth
-                  v = (y - minY) / height
-                } else {
-                  // Front/Back -> Map XY
-                  u = (x - minX) / width
-                  v = (y - minY) / height
-                }
-              } else {
-                // Fallback to Planar (XZ) if no normals
-                u = (x - minX) / width
-                v = (z - minZ) / depth
-              }
-
-              uvs.push(u, v)
-            }
-            mesh.setVerticesData('uv', uvs)
-          }
-        } catch {
-          // Silent fail for UV generation
-        }
-      }
-
-      // Calculate mesh dimensions for scaling
-      mesh.computeWorldMatrix(true)
-      const boundingBox = mesh.getBoundingInfo().boundingBox
-      const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
-
-      // Determine dominant dimensions for UV mapping scaling
-      // If it's mostly flat (like a cushion top), we scale based on X/Z
-      // If it's vertical, we use Y
-      // A simple heuristic is to scale texture so ~50 units = 1 repeat (assuming cms)
-      // or if using meters, ~0.5 units = 1 repeat.
-      // Adjust the divisor in the calculations below to change texture density globally.
-
-      // Create StandardMaterial with fabric texture
-      const material = new StandardMaterial(matName, scene)
-
-      // Clone texture for this mesh
-      const meshTexture = fabricTexture.clone()
-
-      // Dynamic Scaling:
-      // We want the texture to tile based on the physical size of the object
-      // uScale = ObjectWidth / TextureSize
-      // However, usually UVs are normalized 0..1.
-      // If UVs are already world-space (common in architectural models), scale should be 1/TextureSize.
-      // If UVs are 0..1 per face, we need to multiply by dimensions.
-
-      // Let's try a robust approach: Scale based on the largest dimension to ensure visible pattern
-      const maxDim = Math.max(size.x, size.y, size.z)
-
-      // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
-      // If the model interprets units as millimeters, 50cm = 500 units.
-      // If meters, 50cm = 0.5 units.
-      // Let's assume standard GLTF meters first, but if dimensions are huge, treat as mm.
-
-      let finalScale = 2.0 // fallback
-
-      if (maxDim > 4) {
-        // Likely Millimeters, Centimeters, or Inches
-        // If object is 1000 units wide (mm), request tiling every 500 units
-        // If object is 30 units wide (inches), 30 / 15 ≈ 2 (using a heuristic divisor)
-
-        // Let's use a divisor that works for mm (500) and inches (approx 15-20)
-        // If 500:
-        //   2000mm -> 4 tiles (Good)
-        //   30inches -> 0.06 tiles -> Clamped to 2 (Good)
-        //   100cm -> 0.2 tiles -> Clamped to 2 (Good)
-        finalScale = maxDim / 500
-      } else {
-        // Likely Meters
-        // If object is 1.0 units wide, request tiling every 0.5 units
-        finalScale = maxDim / 0.5
-      }
-
-      // Ensure minimum tiling to avoid giant pixelated blur
-      finalScale = Math.max(finalScale, 2.0)
-
-      meshTexture.uScale = finalScale
-      meshTexture.vScale = finalScale
-
-      // Enable seamless tiling
-      meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
-      meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
-
-      // Apply texture as diffuse (main color/pattern)
-      material.diffuseTexture = meshTexture
-
-      // Fix: Reset diffuseColor to WHITE so the texture shows true colors
-      // Otherwise it multiplies with the default or previous color (often grey/black)
-      material.diffuseColor = new Color3(1, 1, 1)
-
-      // Fabric material properties - matte finish
-      material.specularColor = new Color3(0.05, 0.05, 0.05) // Very low specular
-      material.specularPower = 4 // Soft, diffuse highlights
-      // Do NOT set ambientColor - it washes out the texture and removes shadows
-      // material.ambientColor = new Color3(0.5, 0.5, 0.5)
-      material.emissiveColor = new Color3(0, 0, 0) // No glow
-
-      // Lighting settings
-      material.backFaceCulling = true
-      material.twoSidedLighting = true
-
-      // Apply to mesh
-      mesh.material = material
-    })
-
-    // Store the material name for this instance
+    // Update state for UI
     const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
     setModelMaterials(prev => ({
       ...prev,
