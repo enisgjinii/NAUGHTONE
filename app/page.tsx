@@ -1976,16 +1976,25 @@ export default function Page() {
     }
 
     // Determine the correct path based on model ID
-    // Product 2 models have IDs > 100 (e.g., 101-112)
+    // Look up from catalogProducts to get the correct filename
+    const product = catalogProducts.find(p => p.id === modelId)
+    
     let modelPath: string
-    if (modelId > 100) {
-      // Product 2: Convert ID 101-112 to 01-12 with zero-padding
-      const modelNum = modelId - 100
-      const paddedNum = modelNum.toString().padStart(2, '0')
-      modelPath = `/Models [ UK ]/Second Models/Model_${paddedNum}.glb`
+    if (product) {
+      // Use the file path from the API
+      // API returns path relative to public, e.g. "Models [ UK ]/P4/file.glb"
+      // We need to ensure it starts with /
+      modelPath = product.file.startsWith('/') ? product.file : `/${product.file}`
     } else {
-      // Product 1: Original path format
-      modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+      console.warn(`[loadModelTemplate] Product ${modelId} not found in catalog, using fallback logic`)
+      // Fallback (though this is likely to fail if files are moved)
+      if (modelId > 100) {
+        const modelNum = modelId - 100
+        const paddedNum = modelNum.toString().padStart(2, '0')
+        modelPath = `/Models [ UK ]/Second Models/Model_${paddedNum}.glb`
+      } else {
+        modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+      }
     }
 
     const fullPath = encodeURI(`${window.location.origin}${modelPath}`)

@@ -13,41 +13,7 @@ interface Product {
   line: 'product1' | 'product2'
 }
 
-function ProductThumbnail({
-  productId,
-  productLine,
-}: {
-  productId: number
-  productLine?: 'product1' | 'product2'
-}) {
-  // For Product 2 (IDs 101-112), use Second Models directory with zero-padded names
-  const isProduct2 = productLine === 'product2' || productId > 100
 
-  let src: string
-  if (isProduct2) {
-    // Convert ID 101-112 to 01-12 with zero-padding
-    const modelNum = productId > 100 ? productId - 100 : productId
-    const paddedNum = modelNum.toString().padStart(2, '0')
-    src = `/thumbnails/Second Models/Model_${paddedNum}.png`
-  } else {
-    src = `/thumbnails/MODEL_${productId}.png`
-  }
-
-  return (
-    <img
-      src={src}
-      alt={`Model ${productId}`}
-      style={{
-        width: '100%',
-        height: '140px',
-        objectFit: 'contain',
-        display: 'block',
-        padding: '10px',
-        transition: 'transform 0.2s ease',
-      }}
-    />
-  )
-}
 
 export default function ProductCatalog({
   onSelect,
@@ -159,7 +125,7 @@ export default function ProductCatalog({
                   borderColor: selectedId === product.id ? '#3b82f6' : '#e5e5e5',
                   borderRadius: '8px',
                   padding: 0,
-                  backgroundColor: '#f8f8f8',
+                  backgroundColor: '#ffffff',
                   transition: 'all 0.2s ease',
                   boxShadow:
                     selectedId === product.id ? '0 2px 8px rgba(59, 130, 246, 0.15)' : 'none',
@@ -180,21 +146,7 @@ export default function ProductCatalog({
                   }
                 }}
               >
-                <Box
-                  style={{
-                    width: '100%',
-                    backgroundColor: '#f8f8f8',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
-                    aspectRatio: '1',
-                    minHeight: '100px',
-                  }}
-                >
-                  <ProductThumbnail productId={product.id} productLine={product.line} />
-                </Box>
-                <Box p="2" style={{ backgroundColor: 'white' }}>
+                <Box p="3" style={{ backgroundColor: 'white' }}>
                   <Text
                     size="2"
                     weight="medium"
@@ -208,17 +160,19 @@ export default function ProductCatalog({
                   >
                     {product.name}
                   </Text>
-                  <Text
-                    size="1"
-                    as="div"
-                    style={{
-                      color: '#888',
-                      fontSize: '11px',
-                      lineHeight: '1.3',
-                    }}
-                  >
-                    {product.dimensions}
-                  </Text>
+                  {product.dimensions && (
+                    <Text
+                      size="1"
+                      as="div"
+                      style={{
+                        color: '#888',
+                        fontSize: '11px',
+                        lineHeight: '1.3',
+                      }}
+                    >
+                      {product.dimensions}
+                    </Text>
+                  )}
                 </Box>
               </Box>
             ))}
