@@ -1194,6 +1194,8 @@ export default function Page() {
     const lerpFactor = 0.85
     root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
 
+
+
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
 
@@ -1247,6 +1249,32 @@ export default function Page() {
       isDraggingRef.current = false
       canvas.style.cursor = 'default'
       camera.attachControl(canvas, true)
+
+      // Post-drag Auto-framing: Smoothly pan camera to the model's new position
+      if (settingsRef.current.cameraAutoFraming) {
+         // Use the import from @babylonjs/core which is already available or using 'require' as seen elsewhere
+         const { Animation, CubicEase, EasingFunction } = require('@babylonjs/core')
+
+         const targetAnimation = new Animation(
+            'camTargetPan',
+            'target',
+            60,
+            Animation.ANIMATIONTYPE_VECTOR3,
+            Animation.ANIMATIONLOOPMODE_CONSTANT
+         )
+         
+         // Animate from current target to new root position
+         targetAnimation.setKeys([
+             { frame: 0, value: camera.target.clone() },
+             { frame: 60, value: root.position.clone() }
+         ])
+
+         const easing = new CubicEase()
+         easing.setEasingMode(EasingFunction.EASINGMODE_EASEINOUT)
+         targetAnimation.setEasingFunction(easing)
+
+         scene.beginDirectAnimation(camera, [targetAnimation], 0, 60, false)
+      }
     }
   }
 
