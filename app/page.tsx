@@ -519,10 +519,10 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.8, 0.8, 0.8, 1) // Grey background
+    scene.clearColor = new Color4(0.91, 0.91, 0.91, 1) // #E8E8E8 background
     scene.fogMode = Scene.FOGMODE_EXP2
-    scene.fogColor = new Color3(0.8, 0.8, 0.8)
-    scene.fogDensity = 0.02
+    scene.fogColor = new Color3(0.91, 0.91, 0.91)
+    scene.fogDensity = 0.015 // Slightly reduced fog for clarity
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -566,9 +566,9 @@ export default function Page() {
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
     hemiLight.intensity = 0.7
 
-    // Directional light positioned more directly overhead for downward shadows
-    const dirLight = new DirectionalLight('dirLight', new Vector3(0, -1, 0), scene)
-    dirLight.position = new Vector3(0, 35, 0)
+    // Directional light positioned to cast natural-looking shadows to the side and back
+    const dirLight = new DirectionalLight('dirLight', new Vector3(1, -2, 1), scene)
+    dirLight.position = new Vector3(-10, 35, -10)
     dirLight.intensity = 1.15
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
@@ -577,9 +577,9 @@ export default function Page() {
     const { ShadowGenerator } = require('@babylonjs/core')
     const shadowGenerator = new ShadowGenerator(2048, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 24
-    shadowGenerator.darkness = 0.75 // Stronger, more obvious shadows
-    shadowGenerator.setDarkness(0.75)
+    shadowGenerator.blurKernel = 64 // Much softer shadows to match reference
+    shadowGenerator.darkness = 0.6 // Slightly softer darkness
+    shadowGenerator.setDarkness(0.6)
     shadowGeneratorRef.current = shadowGenerator
 
     // Environment intensity
@@ -591,10 +591,10 @@ export default function Page() {
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Create soft grey ground material
+    // Create light grey ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.8, 0.8, 0.8) // Grey tone
+    groundMat.diffuseColor = new Color3(0.91, 0.91, 0.91) // #E8E8E8 ground
     groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
     ground.material = groundMat
 
@@ -1469,24 +1469,40 @@ export default function Page() {
 
     if (settings.showGrid) {
       const gridRoot = new TransformNode('__gridRoot', scene)
+      gridRoot.position.y = 0.005 // Lift slightly to prevent Z-fighting with ground
       const size = 100
-      const gridSize = Math.max(0.1, settings.gridSize || 1.0)
-      const divisions = Math.max(2, Math.round(size / gridSize))
+      const majorStep = Math.max(0.1, settings.gridSize || 1.0)
+      const minorStep = majorStep / 5 // 5 minor squares per major square
+      
+      const majorLines: Vector3[][] = []
+      const minorLines: Vector3[][] = []
       const half = size / 2
-      const step = size / divisions
-      const lines: Vector3[][] = []
 
-      // Main grid lines
-      for (let i = 0; i <= divisions; i++) {
-        const pos = -half + i * step
-        lines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
-        lines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
+      // Minor grid lines
+      for (let pos = -half; pos <= half; pos += minorStep) {
+        // Skip positions that would overlap with major lines to keep them distinct if needed
+        // but here we just push them all and major will be drawn on top or with different color
+        minorLines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
+        minorLines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
       }
 
-      const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
-      ;(gridMesh as any).color = new Color3(0.68, 0.68, 0.68)
-      gridMesh.isPickable = false
-      gridMesh.parent = gridRoot
+      // Major grid lines
+      for (let pos = -half; pos <= half; pos += majorStep) {
+        majorLines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
+        majorLines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
+      }
+
+      // Create minor grid mesh
+      const minorGridMesh = MeshBuilder.CreateLineSystem('minorGridLines', { lines: minorLines }, scene)
+      ;(minorGridMesh as any).color = new Color3(0.8, 0.8, 0.8) // Darker grey for minor lines
+      minorGridMesh.isPickable = false
+      minorGridMesh.parent = gridRoot
+
+      // Create major grid mesh
+      const majorGridMesh = MeshBuilder.CreateLineSystem('majorGridLines', { lines: majorLines }, scene)
+      ;(majorGridMesh as any).color = new Color3(0.65, 0.65, 0.65) // Darker grey for major lines
+      majorGridMesh.isPickable = false
+      majorGridMesh.parent = gridRoot
     }
   }, [settings.showGrid, settings.gridSize])
 
