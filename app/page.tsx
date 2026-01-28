@@ -1549,12 +1549,8 @@ export default function Page() {
 
     const lineColor = new Color3(0, 0, 0)
     
-    // Helper to create empty persistent line
+    // Helper to create persistent line
     const createLine = (name: string) => {
-       // Dashed lines look technical "advanced"
-       // But MeshBuilder.CreateDashedLines doesn't support "instance" updates in all versions easily
-       // Let's stick to standard solid lines for robustness, or assume updatable.
-       // Standard "CreateLines" supports updatable: true.
        const mesh = MeshBuilder.CreateLines(name, { points: [Vector3.Zero(), Vector3.Zero()], updatable: true }, scene)
        mesh.color = lineColor
        mesh.parent = root
@@ -1583,16 +1579,14 @@ export default function Page() {
        dimensionsRef.current.labels[name] = plane
     }
 
-    // Create all required meshes (Lines, Extensions, Ticks)
+    // Create all required meshes (Lines)
     const lineNames = [
-        'widthMain', 'widthExt1', 'widthExt2', 'widthTick1', 'widthTick2',
-        'heightMain', 'heightExt1', 'heightExt2', 'heightTick1a', 'heightTick1b', 'heightTick2a', 'heightTick2b',
-        'depthMain', 'depthExt1', 'depthExt2', 'depthTick1', 'depthTick2'
+        'widthMain',
+        'heightMain',
+        'depthMain'
     ]
     
-    lineNames.forEach(name => {
-        createLine(name)
-    })
+    lineNames.forEach(name => createLine(name))
 
     createLabel('width')
     createLabel('height')
@@ -1673,18 +1667,14 @@ export default function Page() {
 
         // 3. Definition of offset / style
         // Technical drawing style:
-        // Extension lines start near the object and go outwards.
-        // Dimension line runs perpendicular to extension lines.
-        const dimOffset = 0.45 // How far the main dimension line is from the object
-        const extGap = 0.05    // Gap between object and start of extension line
-        const extOver = 0.1    // How far extension line goes past the dimension line
-        const tickSize = 0.05  // Size of the small tick mark
+        const dimOffset = 0.15 // Reduced offset to be closer to model
         
         // Helpers
         const setLine = (id: string, p1: Vector3, p2: Vector3) => {
             const mesh = dimensionsRef.current.lines[id]
             if (mesh) MeshBuilder.CreateLines(id, { points: [p1, p2], instance: mesh })
         }
+
         const setLabel = (id: string, text: string, pos: Vector3, rotY: number, flat: boolean) => {
              const lbl = dimensionsRef.current.labels[id]
              const tex = dimensionsRef.current.textures[id]
@@ -1706,11 +1696,10 @@ export default function Page() {
              if (lastText !== text) {
                  const ctx = tex.getContext() as CanvasRenderingContext2D
                  ctx.clearRect(0,0,512,192)
-                 // Clean, thin, sans-serif font
-                 ctx.font = '500 66px "Montserrat", sans-serif'
+                 ctx.font = '500 72px "Montserrat", sans-serif' // Increased font size
                  ctx.fillStyle = '#000000'
                  ctx.textAlign = 'center'
-                 ctx.textBaseline = 'middle'
+                 ;(ctx as any).textBaseline = 'middle'
                  ctx.fillText(text, 256, 96)
                  tex.update()
                  ;(tex as any)._lastText = text
@@ -1718,140 +1707,87 @@ export default function Page() {
         }
 
         // --- WIDTH DIMENSION (Measured along X Axis) ---
-        // Placed along Z axis (Front or Back)
-        // If isFront (Camera at +Z), place dimension at +Z (max.z)
-        // Extensions run along Z axis.
+        // Extension lines run along Z
         const wZBase = isFront ? max.z : min.z
         const wDimZ = isFront ? wZBase + dimOffset : wZBase - dimOffset
-        const wExtDir = isFront ? 1 : -1
         
-        // Main Dimension Line (Parallel to X axis)
+        // Main Line
         setLine('widthMain', 
             new Vector3(min.x, min.y, wDimZ), 
             new Vector3(max.x, min.y, wDimZ)
         )
 
-        // Extensions (Left and Right) - Running along Z
-        // Start: bounding box Z + gap
-        // End: Dimension Line Z + overshoot
-        const wExtStartZ = wZBase + (extGap * wExtDir)
-        const wExtEndZ = wDimZ + (extOver * wExtDir)
-
-        setLine('widthExt1', new Vector3(min.x, min.y, wExtStartZ), new Vector3(min.x, min.y, wExtEndZ))
-        setLine('widthExt2', new Vector3(max.x, min.y, wExtStartZ), new Vector3(max.x, min.y, wExtEndZ))
-
-        // Ticks (Perpendicular small lines on the dimension line)
-        // Oriented along Z?
-        setLine('widthTick1', new Vector3(min.x, min.y, wDimZ - tickSize), new Vector3(min.x, min.y, wDimZ + tickSize))
-        setLine('widthTick2', new Vector3(max.x, min.y, wDimZ - tickSize), new Vector3(max.x, min.y, wDimZ + tickSize))
-
         // Label
         const wLabelRot = isFront ? Math.PI : 0
-        const wLabelZ = isFront ? wDimZ + 0.25 : wDimZ - 0.25
+        const wLabelZ = isFront ? wDimZ + 0.35 : wDimZ - 0.35
         setLabel('width', formatMeasurement(width), new Vector3(center.x, min.y, wLabelZ), wLabelRot, true)
 
 
         // --- DEPTH DIMENSION (Measured along Z Axis) ---
-        // Placed along X axis (Right or Left).
-        // If isRight (Camera at +X), place dimension at +X (max.x)
+        // Extension lines run along X
         const dXBase = isRight ? max.x : min.x
         const dDimX = isRight ? dXBase + dimOffset : dXBase - dimOffset
-        const dExtDir = isRight ? 1 : -1
 
-        // Main Dimension Line (Parallel to Z axis)
+        // Main Line
         setLine('depthMain', 
             new Vector3(dDimX, min.y, min.z), 
             new Vector3(dDimX, min.y, max.z)
         )
 
-        // Extensions
-        const dExtStartX = dXBase + (extGap * dExtDir)
-        const dExtEndX = dDimX + (extOver * dExtDir)
-
-        setLine('depthExt1', new Vector3(dExtStartX, min.y, min.z), new Vector3(dExtEndX, min.y, min.z))
-        setLine('depthExt2', new Vector3(dExtStartX, min.y, max.z), new Vector3(dExtEndX, min.y, max.z))
-
-        // Ticks
-        setLine('depthTick1', new Vector3(dDimX - tickSize, min.y, min.z), new Vector3(dDimX + tickSize, min.y, min.z))
-        setLine('depthTick2', new Vector3(dDimX - tickSize, min.y, max.z), new Vector3(dDimX + tickSize, min.y, max.z))
-
         // Label
         const dLabelRot = isRight ? -Math.PI / 2 : Math.PI / 2
-        const dLabelX = isRight ? dDimX + 0.25 : dDimX - 0.25
+        const dLabelX = isRight ? dDimX + 0.35 : dDimX - 0.35
         setLabel('depth', formatMeasurement(depth), new Vector3(dLabelX, min.y, center.z), dLabelRot, true)
 
 
         // --- HEIGHT DIMENSION (Measured along Y Axis) ---
-        // Should be a vertical line standing next to the object.
-        // Position: 
-        // We put it at the "corner" formed by the two active sides + offset.
-        // Corner X = dDimX, Corner Z = wDimZ ?? No that's too far out.
-        // Visuals show it inline with the object face usually.
-        // Let's place it at the SAME depth as the Width Line (wDimZ) but offset in X?
-        // OR at the SAME X as the Depth Line (dDimX) but offset in Z?
-        
-        // Looking at the image: Height line is to the LEFT of the object (if looking from front).
-        // If we want it dynamic:
-        // Place it at the intersection of the "Visible X" and "Visible Z" planes?
-        // Let's place it at (dDimX, ..., wZBase). i.e. extended out from the side?
-        
-        // Let's try placing it at the corner defined by (dXBase, wZBase) -> The object corner close to camera
-        // And then push it out along the active X dimension logic.
-        // ACTUALLY, usually Height is separate.
-        // Let's put it on the Left or Right side (dDimX) but aligned with the BACK or FRONT?
-        // Let's align it with wZBase (the face we are measuring Width against).
-        
-        // Position: X = dDimX (side line), Z = wZBase (front/back face).
-        // But dDimX is the Depth dimension line. Maybe utilize that space?
-        // If we put it at dDimX, it might overlap with Depth dimension line?
-        // Depth line runs along Z. Height line runs along Y. They can cross or ideally offset.
-        // Let's offset Height line slightly relative to Depth line.
-        
-        // Re-evaluating Image 3: Height line is totally separate on the Left side.
-        // Let's put Height at:
-        // X = dDimX (roughly)
-        // Z = wZBase (roughly)
-        // This is the corner "closest" to the viewer (roughly).
-        
-        const hLineX = dDimX // Align with depth dimension line
-        const hLineZ = wExtStartZ // Align with front/back face of object? 
-        // Wait, if it's on the side, it should be at Z = approx center or such?
-        // A vertical line from Y=min to Y=max.
-
-        // Let's pick a fixed location logic:
-        // Always place Height line at the corner of (dDimX, wDimZ)? No, that's far out.
-        // Let's place it at (dDimX, some Z).
-        // If we place it at Z = center.z, it overlaps the Depth text.
-        // Let's place it at Z = max.z (if Front) or min.z?
-        
-        // Let's place it at the corner: X = dDimX, Z = wZBase (The face of the object).
         // Vertical line.
+        // We want it on the Left (-X) or Right (+X) depending on view?
+        // User wants it distinct. Let's place it at the "Front-Left" corner relative to camera?
+        // Let's stick to placing it offset from the Width line.
+        // Width Line (wDimZ) is at min.x ... max.x.
+        // Let's place Height at min.x - offset (Left side) if we are looking from Front.
         
+        let hLineX = min.x - dimOffset
+        let hLineZ = wZBase // Align with the front/back face
+        
+        // Refine Position based on view
+        if (isRight) {
+             // If looking from Right, Left side is max.z? No.
+             // If Right View (+X camera), Width dimension is along Z? No, width is always X size.
+             // Let's stick to the concept: Width is X-axis size. Depth is Z-axis size. Height is Y.
+             // Dimensions are placed: Width at (Front/+Z or Back/-Z). Depth at (Right/+X or Left/-X).
+             // Height can be at (Left/-X) aligned with (Front/+Z)?
+        }
+
+        // Let's assume Height is always on the "Left" side of the Width dimension.
+        // If Width is at Front (+Z), Left is min.x.
+        // If Width is at Back (-Z), Left is max.x (from camera POV)? No, coordinates are fixed. min.x is always -x.
+        // Let's put Height at min.x - dimOffset.
+        // And align it with whatever Z the Width dimension is using (wDimZ)?
+        // Or align with the center?
+        // Technical drawing: Align with the object face (wZBase).
+        
+        // Align Height with Width line Z, but on the opposite side of Depth
+        // This creates a "frame" effect: Height (Left) - Width (Bottom) - Depth (Right)
+        
+        // Depth is at dDimX. Width is at wDimZ.
+        // If Depth is Right (max.x), put Height Left (min.x).
+        // If Depth is Left (min.x), put Height Right (max.x).
+        
+        // isRight determines where Depth is.
+        // isRight = true -> Depth at max.x + offset. Height should be at min.x - offset.
+        // isRight = false -> Depth at min.x - offset. Height should be at max.x + offset.
+        
+        hLineX = isRight ? (min.x - dimOffset) : (max.x + dimOffset)
+        hLineZ = wDimZ // Align with Width plane
+
+        // Vertical Line
         setLine('heightMain', new Vector3(hLineX, min.y, hLineZ), new Vector3(hLineX, max.y, hLineZ))
 
-        // Extensions for Height
-        // Top and Bottom extensions running from Object Corner (dXBase, wZBase) to Height Line (hLineX, hLineZ)
-        // This is a line along X axis (dXBase -> hLineX).
-        
-        // Bottom Ext
-        setLine('heightExt1', new Vector3(dXBase, min.y, hLineZ), new Vector3(hLineX + (extOver * dExtDir), min.y, hLineZ))
-        // Top Ext
-        setLine('heightExt2', new Vector3(dXBase, max.y, hLineZ), new Vector3(hLineX + (extOver * dExtDir), max.y, hLineZ))
-        
-        // Ticks for Height (Horizontal small lines)
-        setLine('heightTick1a', new Vector3(hLineX - tickSize, min.y, hLineZ), new Vector3(hLineX + tickSize, min.y, hLineZ)) // X-tick?
-        setLine('heightTick1b', new Vector3(hLineX, min.y, hLineZ - tickSize), new Vector3(hLineX, min.y, hLineZ + tickSize)) // Z-tick?
-        // Let's just do an X tick because the extension is X aligned
-        setLine('heightTick1a', new Vector3(hLineX - tickSize, min.y, hLineZ), new Vector3(hLineX + tickSize, min.y, hLineZ))
-        
-        // Top Ticks
-        setLine('heightTick2a', new Vector3(hLineX - tickSize, max.y, hLineZ), new Vector3(hLineX + tickSize, max.y, hLineZ))
-        setLine('heightTick2b', new Vector3(hLineX, max.y, hLineZ - tickSize), new Vector3(hLineX, max.y, hLineZ + tickSize)) // Make sure it crosses
-        
-        // Label Logic
-        // Place label at midpoint of height line.
-        // Offset it slightly outward?
-        const hLabelOffset = 0.25 * dExtDir
+        // Label
+        // Place label offset outwards
+        const hLabelOffset = 0.35 * (isRight ? -1 : 1)
         setLabel('height', formatMeasurement(height), new Vector3(hLineX + hLabelOffset, (min.y + max.y)/2, hLineZ), 0, false)
     })
 
