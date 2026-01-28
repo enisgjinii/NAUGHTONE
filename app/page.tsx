@@ -1609,7 +1609,7 @@ export default function Page() {
       labelPlane.position = position.clone()
 
       // Ensure labels render on top of geometry so they don't get occluded
-      labelPlane.renderingGroupId = 2
+      // labelPlane.renderingGroupId = 2 // REMOVED: Allow occlusion
       labelPlane.isPickable = false
       labelPlane.parent = totalRoot
 
@@ -1640,7 +1640,7 @@ export default function Page() {
       mat.disableLighting = true
       mat.backFaceCulling = false
       // Draw labels on top of the scene by disabling depth write
-      ;(mat as any).disableDepthWrite = true
+      // ;(mat as any).disableDepthWrite = true // REMOVED: Allow depth write so generic occlusion works
       labelPlane.material = mat
 
       // Orientation Logic
