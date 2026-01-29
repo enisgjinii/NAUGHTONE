@@ -2,14 +2,15 @@ import { NextResponse } from 'next/server'
 import fs from 'fs'
 import path from 'path'
 
+const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
+const MODELS_ROOT = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+
 export async function GET() {
   try {
-    const modelsDir = path.join(process.cwd(), 'public', 'Models [ UK ]')
-    
     // P4 folder for Product 1
-    const p4Dir = path.join(modelsDir, 'P4')
+    const p4Dir = path.join(MODELS_ROOT, 'P4')
     // P3 folder for Product 2
-    const p3Dir = path.join(modelsDir, 'P3')
+    const p3Dir = path.join(MODELS_ROOT, 'P3')
 
     // Read Product 1 models from P4 directory
     let product1Files: any[] = []
@@ -20,13 +21,13 @@ export async function GET() {
         .sort()
         .map((file, index) => {
           const id = index + 1
-          return {
-            id,
-            name: file.replace('.glb', '').replace(/-/g, ' '),
-            dimensions: '',
-            line: 'product1',
-            file: `Models [ UK ]/P4/${file}`,
-          }
+            return {
+              id,
+              name: file.replace('.glb', '').replace(/-/g, ' '),
+              dimensions: '',
+              line: 'product1',
+              file: `${MODELS_BASE_DIR}/P4/${file}`,
+            }
         })
     }
 
@@ -39,13 +40,13 @@ export async function GET() {
         .sort()
         .map((file, index) => {
           const id = 101 + index
-          return {
-            id,
-            name: file.replace('.glb', '').replace(/-/g, ' '),
-            dimensions: '',
-            line: 'product2',
-            file: `Models [ UK ]/P3/${file}`,
-          }
+            return {
+              id,
+              name: file.replace('.glb', '').replace(/-/g, ' '),
+              dimensions: '',
+              line: 'product2',
+              file: `${MODELS_BASE_DIR}/P3/${file}`,
+            }
         })
     }
 

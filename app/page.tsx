@@ -1829,10 +1829,11 @@ export default function Page() {
     // Look up from catalogProducts to get the correct filename
     const product = catalogProducts.find(p => p.id === modelId)
     
+    const modelsBase = process.env.NEXT_PUBLIC_MODELS_BASE || 'models-compressed'
     let modelPath: string
     if (product) {
       // Use the file path from the API
-      // API returns path relative to public, e.g. "Models [ UK ]/P4/file.glb"
+      // API returns path relative to public, e.g. "models-compressed/P4/file.glb"
       // We need to ensure it starts with /
       modelPath = product.file.startsWith('/') ? product.file : `/${product.file}`
     } else {
@@ -1841,9 +1842,9 @@ export default function Page() {
       if (modelId > 100) {
         const modelNum = modelId - 100
         const paddedNum = modelNum.toString().padStart(2, '0')
-        modelPath = `/Models [ UK ]/Second Models/Model_${paddedNum}.glb`
+        modelPath = `/${modelsBase}/Second Models/Model_${paddedNum}.glb`
       } else {
-        modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+        modelPath = `/${modelsBase}/Model_${modelId}.glb`
       }
     }
 

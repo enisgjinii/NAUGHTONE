@@ -357,7 +357,8 @@ export default function MultiModelViewer({
       return modelTemplates.get(modelId)!
     }
 
-    const modelPath = `/Models [ UK ]/Model_${modelId}.glb`
+    const modelsBase = process.env.NEXT_PUBLIC_MODELS_BASE || 'models-compressed'
+    const modelPath = `/${modelsBase}/Model_${modelId}.glb`
     const fullPath = `${window.location.origin}${modelPath}`
 
     // Check if file exists

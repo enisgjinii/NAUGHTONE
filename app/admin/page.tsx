@@ -339,13 +339,13 @@ export default function AdminPage() {
         setSyncProgress(Math.floor(((i + 1) / totalProducts) * 100))
 
         try {
-          const modelPath =
-            product.line === 'product2' && product.id > 100
-              ? `/Models [ UK ]/Second Models/Model_${(product.id - 100).toString().padStart(2, '0')}.glb`
-              : `/Models [ UK ]/Model_${product.id}.glb`
+          const modelsBase = process.env.NEXT_PUBLIC_MODELS_BASE || 'models-compressed'
+          const productFile = product.file || ''
+          const modelPath = productFile.startsWith('/') ? productFile : productFile ? `/${productFile}` : ''
+          const resolvedPath = modelPath || `/${modelsBase}/Model_${product.id}.glb`
 
           // Encode URL to handle spaces and brackets
-          const encodedPath = encodeURI(modelPath).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
+          const encodedPath = encodeURI(resolvedPath).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
 
           const result = await SceneLoader.LoadAssetContainerAsync(encodedPath, '', scene)
           const meshes = result.meshes.filter(m => m.name !== '__root__')
