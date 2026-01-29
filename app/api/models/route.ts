@@ -5,6 +5,7 @@ import path from 'path'
 export async function GET() {
   try {
     const modelsDir = path.join(process.cwd(), 'public', 'Models [ UK ]')
+    
     // P4 folder for Product 1
     const p4Dir = path.join(modelsDir, 'P4')
     // P3 folder for Product 2
@@ -21,7 +22,7 @@ export async function GET() {
           const id = index + 1
           return {
             id,
-            name: file.replace('.glb', '').replace(/-/g, ' '), // Use filename as name
+            name: file.replace('.glb', '').replace(/-/g, ' '),
             dimensions: '',
             line: 'product1',
             file: `Models [ UK ]/P4/${file}`,
@@ -37,11 +38,10 @@ export async function GET() {
         .filter(file => file.endsWith('.glb'))
         .sort()
         .map((file, index) => {
-          // IDs 101+ for product 2
           const id = 101 + index
           return {
             id,
-            name: file.replace('.glb', '').replace(/-/g, ' '), // Use filename as name
+            name: file.replace('.glb', '').replace(/-/g, ' '),
             dimensions: '',
             line: 'product2',
             file: `Models [ UK ]/P3/${file}`,

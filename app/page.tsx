@@ -171,127 +171,6 @@ const LazyMaterialCard = memo(function LazyMaterialCard({
   )
 })
 
-// Shared texture application logic
-const applyTextureToMesh = async (mesh: AbstractMesh, texturePath: string, scene: Scene) => {
-  let fullPath = texturePath
-  if (!texturePath.includes('/')) {
-    fullPath = `/textures/${texturePath}`
-  }
-  // Encode URI but respect existing encoding or slash structure
-  // If it's already a full path like used in default, be careful not to double encode
-  if (!fullPath.includes('%20') && fullPath.includes(' ')) {
-      fullPath = encodeURI(fullPath)
-  }
-
-  const { Texture, StandardMaterial } = await import('@babylonjs/core')
-
-  // Create fabric texture
-  const fabricTexture = new Texture(
-    fullPath,
-    scene,
-    false,
-    true, // invertY: true for GLTF compatibility
-    Texture.TRILINEAR_SAMPLINGMODE
-  )
-
-  // Wait for texture to load
-  await new Promise<void>(resolve => {
-    if (fabricTexture.isReady()) {
-      resolve()
-    } else {
-      fabricTexture.onLoadObservable.addOnce(() => resolve())
-    }
-  })
-
-  // Ensure unique material name per mesh to avoid conflicts
-  const matName = `${mesh.name}_fabric_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
-
-  // Check if mesh has UV coordinates
-  const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-  
-  // If no UVs, generate box projection UVs
-  if (!hasUVs && mesh.geometry) {
-    try {
-      const positions = mesh.getVerticesData('position')
-      if (positions) {
-          let minX = Infinity, maxX = -Infinity
-          let minZ = Infinity, maxZ = -Infinity
-          let minY = Infinity, maxY = -Infinity
-
-          for (let i = 0; i < positions.length; i += 3) {
-            const x = positions[i]
-            const y = positions[i + 1]
-            const z = positions[i + 2]
-            if (x < minX) minX = x; if (x > maxX) maxX = x
-            if (y < minY) minY = y; if (y > maxY) maxY = y
-            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
-          }
-
-          const width = maxX - minX || 1
-          const height = maxY - minY || 1
-          const depth = maxZ - minZ || 1
-
-          const normals = mesh.getVerticesData('normal')
-          const uvs: number[] = []
-
-          for (let i = 0; i < positions.length; i += 3) {
-             const x = positions[i]
-             const y = positions[i + 1]
-             const z = positions[i + 2]
-             let u = 0, v = 0
-             
-             if (normals) {
-               const nx = Math.abs(normals[i])
-               const ny = Math.abs(normals[i + 1])
-               const nz = Math.abs(normals[i + 2])
-               if (ny > nx && ny > nz) { u = (x - minX) / width; v = (z - minZ) / depth } // Top/Bottom
-               else if (nx > ny && nx > nz) { u = (z - minZ) / depth; v = (y - minY) / height } // Left/Right
-               else { u = (x - minX) / width; v = (y - minY) / height } // Front/Back
-             } else {
-               u = (x - minX) / width; v = (z - minZ) / depth
-             }
-             uvs.push(u, v)
-          }
-          mesh.setVerticesData('uv', uvs)
-      }
-    } catch (e) { console.error('UV Gen Check', e) }
-  }
-
-  // Calculate scaling
-  mesh.computeWorldMatrix(true)
-  const boundingBox = mesh.getBoundingInfo().boundingBox
-  const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
-  const maxDim = Math.max(size.x, size.y, size.z)
-  
-  // Heuristic scaling
-  let finalScale = 2.0
-  if (maxDim > 4) {
-    finalScale = maxDim / 500
-  } else {
-    finalScale = maxDim / 0.5
-  }
-  finalScale = Math.max(finalScale, 2.0)
-
-  const meshTexture = fabricTexture.clone()
-  meshTexture.uScale = finalScale
-  meshTexture.vScale = finalScale // standard
-  
-  // Enable seamless tiling
-  meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
-  meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
-
-  // Create new StandardMaterial
-  const material = new StandardMaterial(matName, scene)
-  material.diffuseTexture = meshTexture
-  material.diffuseColor = new Color3(1, 1, 1) // White base
-  material.specularColor = new Color3(0.05, 0.05, 0.05) // Low specularity for matte fabric
-  material.specularPower = 4
-  material.backFaceCulling = true
-  // material.twoSidedLighting = true // Type error in some versions, but okay in standard material generally
-
-  mesh.material = material
-}
-
 export default function Page() {
   const pathname = usePathname()
   const router = useRouter()
@@ -432,6 +311,7 @@ export default function Page() {
     dimensions: string
     file: string
     line: 'product1' | 'product2'
+    thumbnail?: string | null
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -641,83 +521,53 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.91, 0.91, 0.91, 1) // #E8E8E8 background
-    scene.fogMode = Scene.FOGMODE_EXP2
-    scene.fogColor = new Color3(0.91, 0.91, 0.91)
-    scene.fogDensity = 0.015 // Slightly reduced fog for clarity
+    scene.clearColor = new Color4(0.95, 0.95, 0.95, 1) // Light gray background
 
-    // Camera
+    // Camera - positioned for good view of models
     const camera = new ArcRotateCamera(
       'camera',
-      Math.PI / 4,
-      Math.PI / 3,
-      25,
+      -Math.PI / 4,  // Alpha: rotate around Y axis
+      Math.PI / 3,   // Beta: angle from top
+      10,            // Radius: distance from target
       Vector3.Zero(),
       scene
     )
-    // RESTORED: Enhanced camera controls with middle mouse button support
-    // Using false (or no arg) for noPreventDefault allows Babylon to capture events (preventing browser scroll)
-    camera.attachControl(canvas, false)
-
-    // Enable all standard inputs including middle mouse panning
-    if (!camera.inputs.attached.mousewheel) {
-      camera.inputs.addMouseWheel()
-    }
-
-    // Middle mouse button panning is already included in default inputs
-    // The camera now supports:
-    // - Left click + drag: Rotate
-    // - Middle click + drag: Pan
-    // - Right click + drag: Zoom (alternative to wheel)
-    // - Scroll wheel: Zoom
-
-    camera.wheelPrecision = 300 // More zoom steps for finer control
-    camera.wheelDeltaPercentage = 0.01
-
-    // Debug logging removed
-
+    camera.attachControl(canvas, true)
+    camera.wheelPrecision = 50
+    camera.minZ = 0.1
+    camera.lowerRadiusLimit = 2
+    camera.upperRadiusLimit = 50
     camera.lowerBetaLimit = 0.1
-    camera.upperBetaLimit = Math.PI / 2 - 0.1
-    camera.lowerRadiusLimit = 3
-    camera.upperRadiusLimit = 28
-    camera.checkCollisions = true
-    camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
+    camera.upperBetaLimit = Math.PI / 2 - 0.05
     cameraRef.current = camera
 
-    // Lights
+    // Simple lighting setup for clear model visibility
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.8 // Increased back up to fix dark appearance (was 0.4)
+    hemiLight.intensity = 1.0
+    hemiLight.groundColor = new Color3(0.4, 0.4, 0.4)
 
-    // Directional light positioned to cast natural-looking shadows to the side and back
-    const dirLight = new DirectionalLight('dirLight', new Vector3(0.5, -2, 0.5), scene)
-    dirLight.position = new Vector3(-5, 35, -5)
-    dirLight.intensity = 1.2
+    // Directional light for shadows and depth
+    const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
+    dirLight.position = new Vector3(10, 20, 10)
+    dirLight.intensity = 0.8
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
-    // Shadow generator with enhanced visibility
+    // Shadow generator
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    const shadowGenerator = new ShadowGenerator(1024, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 48 // Softer but distinct
-    shadowGenerator.darkness = 0.5 // Slightly lighter shadows to avoid pitch black
-    shadowGenerator.setDarkness(0.5)
+    shadowGenerator.blurKernel = 32
+    shadowGenerator.darkness = 0.4
     shadowGeneratorRef.current = shadowGenerator
 
-    // Environment intensity
-    scene.environmentIntensity = settings.environmentIntensity
-
-    // Ground plane (for picking and shadows)
-    const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
-    ground.isVisible = true
-    ground.isPickable = true
+    // Ground plane
+    const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
     ground.receiveShadows = true
-
-    // Create light grey ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.91, 0.91, 0.91) // #E8E8E8 ground
-    groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
+    groundMat.diffuseColor = new Color3(0.9, 0.9, 0.9)
+    groundMat.specularColor = new Color3(0, 0, 0)
     ground.material = groundMat
 
 
@@ -2005,28 +1855,20 @@ export default function Page() {
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
-    const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
+    
+    // Get all meshes including the root - the root contains proper orientation from GLB
+    const allMeshes = result.meshes as AbstractMesh[]
+    
+    // Find the root node (usually named __root__)
+    const rootMesh = allMeshes.find(m => m.name === '__root__')
+    const meshes = allMeshes.filter(m => m.name !== '__root__')
 
     if (meshes.length === 0) {
       throw new Error(`No meshes found in model: ${modelPath}`)
     }
 
-    // Apply default material mapping if applicable
-      // Apply default material mapping if applicable
-      meshes.forEach(async mesh => {
-        // Check for fuzzy match on material name OR specific mesh names
-        const isTargetMesh = 
-          (mesh.material && (mesh.material.name === 'Kvadrat___Moss_0012.001' || mesh.material.name.includes('Kvadrat___Moss'))) ||
-          ['Solid054', 'Solid053', 'Solid052'].includes(mesh.name)
-
-        if (isTargetMesh) {
-          console.log(`[TextureDebug] Applying default to mesh: ${mesh.name}`)
-          // Use shared helper
-          await applyTextureToMesh(mesh, 'Kvadrat-Moss-0012-Diffuse-01.jpg', scene)
-        }
-      })
-
-    // Force compute world matrices before getting bounds
+    // Don't modify materials - keep exactly as exported from Blender
+    // Just compute world matrices
     meshes.forEach(m => m.computeWorldMatrix(true))
 
     // Calculate bounds
@@ -2347,9 +2189,8 @@ export default function Page() {
     previews.forEach(p => p.dispose())
   }
 
-  // Add model to canvas with proper edge-to-edge snapping
+  // Add model to canvas - SIMPLE version
   const addModel = async (modelId: number) => {
-    // Auto-collapse mobile panel
     setPanelExpanded(false)
 
     const scene = sceneRef.current
@@ -2357,213 +2198,86 @@ export default function Page() {
 
     setIsLoading(true)
     try {
-      const template = await loadModelTemplate(modelId)
-      const { meshes: templateMeshes } = template
+      // Get model path
+      const product = catalogProducts.find(p => p.id === modelId)
+      if (!product) {
+        console.error('Product not found:', modelId)
+        return
+      }
 
-      // Create instance
+      const modelPath = product.file.startsWith('/') ? product.file : `/${product.file}`
+      const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
+        .replace(/\[/g, '%5B')
+        .replace(/\]/g, '%5D')
+
+      // Load model fresh each time - preserves original orientation
+      const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
+      
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
+      
+      // Get all loaded meshes
+      const loadedMeshes = result.meshes as AbstractMesh[]
+      
+      // Create a parent node to hold everything
       const instanceRoot = new TransformNode(instanceId, scene)
       ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
-
-      // Clone meshes - keep their original relative positions
-      const clonedMeshes: AbstractMesh[] = []
-
-      templateMeshes.forEach((templateMesh, idx) => {
-        try {
-          const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
-          if (clone) {
-            // Keep original position relative to parent
-            clone.position = templateMesh.position.clone()
-            clone.rotation = templateMesh.rotation.clone()
-            clone.scaling = templateMesh.scaling.clone()
-            clone.isVisible = true
-            clone.isPickable = true // Always pickable now
-            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
-            clonedMeshes.push(clone)
-          } else {
-            console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
-          }
-        } catch (err) {
-          console.error(`Error cloning mesh ${idx}:`, err)
+      
+      // Re-parent all meshes to our instance root
+      loadedMeshes.forEach(mesh => {
+        if (!mesh.parent || mesh.parent === scene) {
+          mesh.parent = instanceRoot
         }
+        mesh.isPickable = true
+        ;(mesh as any).metadata = { isPlaced: true, modelId, instanceId }
       })
 
-      // Check if we have any cloned meshes
-      if (clonedMeshes.length === 0) {
-        console.error('No meshes were cloned for model', modelId)
+      // Compute world matrices
+      instanceRoot.computeWorldMatrix(true)
+      loadedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+      // Calculate bounds
+      const visibleMeshes = loadedMeshes.filter(m => m.name !== '__root__' && m.getTotalVertices() > 0)
+      if (visibleMeshes.length === 0) {
+        console.error('No visible meshes found')
         return
       }
 
-      // Force compute world matrix
-      instanceRoot.computeWorldMatrix(true)
-      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
-
-      // Get the actual bounding box of this new instance at current position
-      let instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < clonedMeshes.length; i++) {
-        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+      let instMin = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let instMax = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < visibleMeshes.length; i++) {
+        const bb = visibleMeshes[i].getBoundingInfo().boundingBox
         instMin = Vector3.Minimize(instMin, bb.minimumWorld)
         instMax = Vector3.Maximize(instMax, bb.maximumWorld)
       }
 
-      // First, center this model at origin (so its bounding box center is at 0,0,0)
-      const instCenter = Vector3.Center(instMin, instMax)
-      instanceRoot.position.x = -instCenter.x
-      instanceRoot.position.z = -instCenter.z
-      // Position Y so the bottom of the model is at ground level (y=0)
+      // Center the model at origin, bottom on ground
+      const center = Vector3.Center(instMin, instMax)
+      instanceRoot.position.x = -center.x
+      instanceRoot.position.z = -center.z
       instanceRoot.position.y = -instMin.y
 
-      // Recompute bounds after centering
+      // Recompute bounds
       instanceRoot.computeWorldMatrix(true)
-      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+      visibleMeshes.forEach(m => {
+        m.computeWorldMatrix(true)
+        m.refreshBoundingInfo({})
+      })
 
-      instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < clonedMeshes.length; i++) {
-        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-        instMin = Vector3.Minimize(instMin, bb.minimumWorld)
-        instMax = Vector3.Maximize(instMax, bb.maximumWorld)
-      }
-
-      // Calculate where to position this model
-      const sceneBounds = calculateSceneBounds()
-      const gap = 0.1 // Small gap between models to prevent overlap
-
-      if (sceneBounds && placedModelsRef.current.length > 0) {
-        // We have existing models - snap edge to edge with small gap
-        if (placementMode === 'left') {
-          // Snap new model's RIGHT edge to scene's LEFT edge with gap
-          const offsetX = sceneBounds.min.x - instMax.x - gap
-          instanceRoot.position.x += offsetX
-        } else if (placementMode === 'alternate') {
-          const totalPlaced = placedModelsRef.current.length
-          if (totalPlaced % 2 === 0) {
-            // Snap to RIGHT with gap
-            const offsetX = sceneBounds.max.x - instMin.x + gap
-            instanceRoot.position.x += offsetX
-          } else {
-            // Snap to LEFT with gap
-            const offsetX = sceneBounds.min.x - instMax.x - gap
-            instanceRoot.position.x += offsetX
-          }
-        } else {
-          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge with gap
-          const offsetX = sceneBounds.max.x - instMin.x + gap
-          instanceRoot.position.x += offsetX
-        }
-
-        // Align Z center of new model with Z center of scene
-        const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
-        const instZCenter = (instMin.z + instMax.z) / 2
-        instanceRoot.position.z += sceneZCenter - instZCenter
-      } else {
-        // First model - place at origin
-        instanceRoot.position.x = 0
-        instanceRoot.position.z = 0
-      }
-
-      // Recompute bounds after positioning
-      instanceRoot.computeWorldMatrix(true)
-      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
-
-      if (clonedMeshes.length === 0) {
-        console.error('No meshes available after positioning')
-        return
-      }
-
-      let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < clonedMeshes.length; i++) {
-        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+      // Get final bounds
+      let newMin = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let newMax = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < visibleMeshes.length; i++) {
+        const bb = visibleMeshes[i].getBoundingInfo().boundingBox
         newMin = Vector3.Minimize(newMin, bb.minimumWorld)
         newMax = Vector3.Maximize(newMax, bb.maximumWorld)
       }
 
-      // CRITICAL: Ensure model sits exactly on ground (y=0)
-      // This is the final adjustment after all positioning
-
-      // Always adjust to ensure bottom is at y=0, regardless of floating point errors
-      const yAdjustment = -newMin.y
-      if (Math.abs(yAdjustment) > 0.0001) {
-        instanceRoot.position.y += yAdjustment
-
-        // Force update
-        instanceRoot.computeWorldMatrix(true)
-        clonedMeshes.forEach(m => {
-          m.computeWorldMatrix(true)
-          m.refreshBoundingInfo({})
-        })
-
-        // Recalculate bounds after ground adjustment
-        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-        for (let i = 1; i < clonedMeshes.length; i++) {
-          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
-        }
-      }
-
-      // Prevent overlaps on initial placement
-      const initialCollision = checkAdvancedCollision(instanceRoot, instanceRoot.position, scene)
-      if (initialCollision.hasCollision && initialCollision.pushOutVector) {
-        resolveCollisionWithPushOut(instanceRoot, initialCollision.pushOutVector, false)
-
-        instanceRoot.computeWorldMatrix(true)
-        clonedMeshes.forEach(m => {
-          m.computeWorldMatrix(true)
-          m.refreshBoundingInfo({})
-        })
-
-        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-        for (let i = 1; i < clonedMeshes.length; i++) {
-          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
-        }
-      }
-
-      // Create bounding box
-      const bboxLines: Vector3[][] = [
-        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMax.z)],
-        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMax.z)],
-        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMin.z)],
-        [new Vector3(newMin.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMax.z)],
-        [new Vector3(newMax.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
-        [new Vector3(newMin.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMin.z)],
-        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
-        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
-        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
-      ]
-
-      const bboxMesh = MeshBuilder.CreateLineSystem(
-        `${instanceId}_bbox`,
-        { lines: bboxLines },
-        scene
-      )
-      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
-      bboxMesh.isPickable = false
-      bboxMesh.isVisible = false // Hide bounding box
-
-      // Select the new model
-      setSelectedInstanceId(instanceId)
-      updateBoundingBoxColors(scene, instanceId)
-
-      // Auto snap newly added model to nearest neighbor
-      applyFinalSnap(instanceRoot, scene, { auto: true })
-
-      // Add meshes to shadow generator
+      // Add to shadow generator
       const shadowGen = shadowGeneratorRef.current
       if (shadowGen) {
-        clonedMeshes.forEach(mesh => {
+        visibleMeshes.forEach(mesh => {
           shadowGen.addShadowCaster(mesh)
-          // Only set receiveShadows on regular Meshes, not InstancedMeshes
           if (mesh.getClassName() !== 'InstancedMesh') {
             mesh.receiveShadows = true
           }
@@ -2575,29 +2289,25 @@ export default function Page() {
         id: instanceId,
         modelId,
         rootNode: instanceRoot,
-        meshes: clonedMeshes,
+        meshes: visibleMeshes,
         boundingBox: { min: newMin, max: newMax },
       }
 
       placedModelsRef.current = [...placedModelsRef.current, placedModel]
       setPlacedCounts(prev => ({ ...prev, [modelId]: count }))
+      setSelectedInstanceId(instanceId)
 
-      // Clear preview
       clearPreview()
 
       if (settings.cameraAutoFraming) {
         frameCameraToFit()
       }
-
-      // Update total dimensions
-
     } catch (err) {
       console.error('Error adding model:', err)
     } finally {
       setIsLoading(false)
     }
   }
-
   // Remove model by instance ID
   const removeModelByInstanceId = (instanceId: string) => {
     const scene = sceneRef.current
@@ -2689,31 +2399,10 @@ export default function Page() {
     await addModel(model.modelId)
   }
 
-  // Apply material to selected model
-  const applyMaterial = async (texturePath: string) => {
-    const scene = sceneRef.current
-    if (!scene || !selectedInstanceId) return
-
-    const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
-    if (!model) return
-
-    // Apply to each mesh in the model
-    await Promise.all(model.meshes.map(mesh => applyTextureToMesh(mesh, texturePath, scene)))
-
-    // Update state for UI
-    const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
-    setModelMaterials(prev => ({
-      ...prev,
-      [selectedInstanceId]: fabricName,
-    }))
-
+  // Apply material to selected model (disabled - using original materials)
+  const applyMaterial = async (_texturePath: string) => {
+    // Material application disabled - models use original textures from GLB
     setShowMaterialPicker(false)
-    setToast({
-      open: true,
-      title: 'Fabric Applied',
-      description: `Applied ${fabricName} texture`,
-      type: 'success',
-    })
   }
 
   // Clear all
