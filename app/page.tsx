@@ -2225,7 +2225,7 @@ export default function Page() {
       
       // Re-parent all meshes to our instance root
       loadedMeshes.forEach(mesh => {
-        if (!mesh.parent || mesh.parent === scene) {
+        if (!mesh.parent || scene.rootNodes.includes(mesh.parent)) {
           mesh.parent = instanceRoot
         }
         mesh.isPickable = true
