@@ -322,6 +322,7 @@ export default function Page() {
     name: string
     dimensions: string
     file: string
+    code?: string
     line: 'product1' | 'product2'
   }
 
