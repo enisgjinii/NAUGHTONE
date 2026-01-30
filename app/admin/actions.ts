@@ -3,6 +3,7 @@
 import fs from 'fs'
 import path from 'path'
 import { revalidatePath } from 'next/cache'
+import summaryData from '@/data/models-summary.json'
 
 const PRODUCTS_JSON_PATH = path.join(process.cwd(), 'data', 'products.json')
 const SETTINGS_JSON_PATH = path.join(process.cwd(), 'data', 'settings.json')
@@ -24,7 +25,7 @@ function getSummary(): SummaryEntry[] {
   } catch (e) {
     console.warn('Could not read summary.json:', e)
   }
-  return []
+  return (Array.isArray(summaryData) ? summaryData : []) as SummaryEntry[]
 }
 
 // Simple admin password (ideally in .env)

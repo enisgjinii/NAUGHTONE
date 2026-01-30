@@ -1,0 +1,754 @@
+[
+  {
+    "model": "P4/QVR-CONSOLE.glb",
+    "originalKB": 2981.68,
+    "compressedKB": 179.48,
+    "savedPercent": 93.98,
+    "output": "P4/QVR-CONSOLE.glb",
+    "report": "P4/QVR-CONSOLE.md"
+  },
+  {
+    "model": "P4/QVR-BENCH-MIDDLE.glb",
+    "originalKB": 458.89,
+    "compressedKB": 42.61,
+    "savedPercent": 90.72,
+    "output": "P4/QVR-BENCH-MIDDLE.glb",
+    "report": "P4/QVR-BENCH-MIDDLE.md"
+  },
+  {
+    "model": "P4/QVR-BENCH-END.glb",
+    "originalKB": 528.22,
+    "compressedKB": 47.32,
+    "savedPercent": 91.04,
+    "output": "P4/QVR-BENCH-END.glb",
+    "report": "P4/QVR-BENCH-END.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-RIGHT-LOW.glb",
+    "originalKB": 6515.61,
+    "compressedKB": 163.07,
+    "savedPercent": 97.5,
+    "output": "P4/QVR-3SEAT-RIGHT-LOW.glb",
+    "report": "P4/QVR-3SEAT-RIGHT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-RIGHT-HIGH.glb",
+    "originalKB": 9594.14,
+    "compressedKB": 228.34,
+    "savedPercent": 97.62,
+    "output": "P4/QVR-3SEAT-RIGHT-HIGH.glb",
+    "report": "P4/QVR-3SEAT-RIGHT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-LEFT-LOW.glb",
+    "originalKB": 6518.83,
+    "compressedKB": 321.04,
+    "savedPercent": 95.08,
+    "output": "P4/QVR-3SEAT-LEFT-LOW.glb",
+    "report": "P4/QVR-3SEAT-LEFT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-LEFT-HIGH.glb",
+    "originalKB": 9601.44,
+    "compressedKB": 469.3,
+    "savedPercent": 95.11,
+    "output": "P4/QVR-3SEAT-LEFT-HIGH.glb",
+    "report": "P4/QVR-3SEAT-LEFT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-FULL-RIGHT-LOW.glb",
+    "originalKB": 8612.64,
+    "compressedKB": 298.34,
+    "savedPercent": 96.54,
+    "output": "P4/QVR-3SEAT-FULL-RIGHT-LOW.glb",
+    "report": "P4/QVR-3SEAT-FULL-RIGHT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-FULL-RIGHT-HIGH.glb",
+    "originalKB": 13162.74,
+    "compressedKB": 447.54,
+    "savedPercent": 96.6,
+    "output": "P4/QVR-3SEAT-FULL-RIGHT-HIGH.glb",
+    "report": "P4/QVR-3SEAT-FULL-RIGHT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-FULL-LEFT-LOW.glb",
+    "originalKB": 8612.65,
+    "compressedKB": 300.12,
+    "savedPercent": 96.52,
+    "output": "P4/QVR-3SEAT-FULL-LEFT-LOW.glb",
+    "report": "P4/QVR-3SEAT-FULL-LEFT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-3SEAT-FULL-LEFT-HIGH.glb",
+    "originalKB": 13162.73,
+    "compressedKB": 448.55,
+    "savedPercent": 96.59,
+    "output": "P4/QVR-3SEAT-FULL-LEFT-HIGH.glb",
+    "report": "P4/QVR-3SEAT-FULL-LEFT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-RIGHT-LOW.glb",
+    "originalKB": 6678.57,
+    "compressedKB": 175.2,
+    "savedPercent": 97.38,
+    "output": "P4/QVR-2SEAT-RIGHT-LOW.glb",
+    "report": "P4/QVR-2SEAT-RIGHT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-RIGHT-HIGH.glb",
+    "originalKB": 9060.5,
+    "compressedKB": 254.43,
+    "savedPercent": 97.19,
+    "output": "P4/QVR-2SEAT-RIGHT-HIGH.glb",
+    "report": "P4/QVR-2SEAT-RIGHT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-LOW.glb",
+    "originalKB": 5773.63,
+    "compressedKB": 264.85,
+    "savedPercent": 95.41,
+    "output": "P4/QVR-2SEAT-LOW.glb",
+    "report": "P4/QVR-2SEAT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-LEFT-LOW.glb",
+    "originalKB": 6691.18,
+    "compressedKB": 318.52,
+    "savedPercent": 95.24,
+    "output": "P4/QVR-2SEAT-LEFT-LOW.glb",
+    "report": "P4/QVR-2SEAT-LEFT-LOW.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-LEFT-HIGH.glb",
+    "originalKB": 10055.58,
+    "compressedKB": 485.17,
+    "savedPercent": 95.18,
+    "output": "P4/QVR-2SEAT-LEFT-HIGH.glb",
+    "report": "P4/QVR-2SEAT-LEFT-HIGH.md"
+  },
+  {
+    "model": "P4/QVR-2SEAT-HIGH.glb",
+    "originalKB": 9200.31,
+    "compressedKB": 412.25,
+    "savedPercent": 95.52,
+    "output": "P4/QVR-2SEAT-HIGH.glb",
+    "report": "P4/QVR-2SEAT-HIGH.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-FOCUS.glb",
+    "originalKB": 9787.73,
+    "compressedKB": 412.3,
+    "savedPercent": 95.79,
+    "output": "P3/QUL-TABLE-FOCUS.glb",
+    "report": "P3/QUL-TABLE-FOCUS.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-BOOTH.glb",
+    "originalKB": 5962.37,
+    "compressedKB": 233.46,
+    "savedPercent": 96.08,
+    "output": "P3/QUL-TABLE-BOOTH.glb",
+    "report": "P3/QUL-TABLE-BOOTH.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE.glb",
+    "originalKB": 3290.66,
+    "compressedKB": 127.08,
+    "savedPercent": 96.14,
+    "output": "P3/QUL-SEAT-MIDDLE.glb",
+    "report": "P3/QUL-SEAT-MIDDLE.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT.glb",
+    "originalKB": 7805.79,
+    "compressedKB": 240.23,
+    "savedPercent": 96.92,
+    "output": "P3/QUL-SEAT-END-RIGHT.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT.glb",
+    "originalKB": 7805.24,
+    "compressedKB": 282.05,
+    "savedPercent": 96.39,
+    "output": "P3/QUL-SEAT-END-LEFT.glb",
+    "report": "P3/QUL-SEAT-END-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH.glb",
+    "originalKB": 10812.35,
+    "compressedKB": 383.05,
+    "savedPercent": 96.46,
+    "output": "P3/QUL-SEAT-BOOTH.glb",
+    "report": "P3/QUL-SEAT-BOOTH.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-90DEG.glb",
+    "originalKB": 7857.11,
+    "compressedKB": 302.7,
+    "savedPercent": 96.15,
+    "output": "P3/QUL-SEAT-90DEG.glb",
+    "report": "P3/QUL-SEAT-90DEG.md"
+  },
+  {
+    "model": "P3/QUL-SCREEN.glb",
+    "originalKB": 2408.02,
+    "compressedKB": 76.63,
+    "savedPercent": 96.82,
+    "output": "P3/QUL-SCREEN.glb",
+    "report": "P3/QUL-SCREEN.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH-LONG.glb",
+    "originalKB": 10810.91,
+    "compressedKB": 382.98,
+    "savedPercent": 96.46,
+    "output": "P3/QUL-SEAT-BOOTH-LONG.glb",
+    "report": "P3/QUL-SEAT-BOOTH-LONG.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-2SEAT.glb",
+    "originalKB": 9713.55,
+    "compressedKB": 313.08,
+    "savedPercent": 96.78,
+    "output": "P3/QUL-SEAT-END-RIGHT-2SEAT.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-2SEAT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-2SEAT.glb",
+    "originalKB": 9713.73,
+    "compressedKB": 312.31,
+    "savedPercent": 96.78,
+    "output": "P3/QUL-SEAT-END-LEFT-2SEAT.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-2SEAT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-3SEAT.glb",
+    "originalKB": 11616.04,
+    "compressedKB": 381.17,
+    "savedPercent": 96.72,
+    "output": "P3/QUL-SEAT-END-RIGHT-3SEAT.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-3SEAT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-3SEAT.glb",
+    "originalKB": 11618.89,
+    "compressedKB": 380.69,
+    "savedPercent": 96.72,
+    "output": "P3/QUL-SEAT-END-LEFT-3SEAT.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-3SEAT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-45DEG.glb",
+    "originalKB": 1453.8,
+    "compressedKB": 55.3,
+    "savedPercent": 96.2,
+    "output": "P3/QUL-CONSOLE-45DEG.glb",
+    "report": "P3/QUL-CONSOLE-45DEG.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT.glb",
+    "originalKB": 1452.67,
+    "compressedKB": 55.36,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT.glb",
+    "report": "P3/QUL-CONSOLE-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE.glb",
+    "originalKB": 1452.97,
+    "compressedKB": 55.31,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT.glb",
+    "originalKB": 1452.47,
+    "compressedKB": 55.32,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION.glb",
+    "originalKB": 900.18,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION.glb",
+    "report": "P3/QUL-PARTITION.md"
+  },
+  {
+    "model": "P3/QUL-POWER.glb",
+    "originalKB": 792.1,
+    "compressedKB": 34.31,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER.glb",
+    "report": "P3/QUL-POWER.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-90DEG-LEFT.glb",
+    "originalKB": 7854.05,
+    "compressedKB": 302.62,
+    "savedPercent": 96.15,
+    "output": "P3/QUL-SEAT-90DEG-LEFT.glb",
+    "report": "P3/QUL-SEAT-90DEG-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-90DEG-RIGHT.glb",
+    "originalKB": 7857.3,
+    "compressedKB": 302.7,
+    "savedPercent": 96.15,
+    "output": "P3/QUL-SEAT-90DEG-RIGHT.glb",
+    "report": "P3/QUL-SEAT-90DEG-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH-LEFT.glb",
+    "originalKB": 10807.44,
+    "compressedKB": 381.74,
+    "savedPercent": 96.47,
+    "output": "P3/QUL-SEAT-BOOTH-LEFT.glb",
+    "report": "P3/QUL-SEAT-BOOTH-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH-RIGHT.glb",
+    "originalKB": 10807.2,
+    "compressedKB": 381.69,
+    "savedPercent": 96.47,
+    "output": "P3/QUL-SEAT-BOOTH-RIGHT.glb",
+    "report": "P3/QUL-SEAT-BOOTH-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT.glb",
+    "originalKB": 9712.36,
+    "compressedKB": 312.03,
+    "savedPercent": 96.79,
+    "output": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT.glb",
+    "originalKB": 9713.12,
+    "compressedKB": 312.61,
+    "savedPercent": 96.78,
+    "output": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT.glb",
+    "originalKB": 11618.56,
+    "compressedKB": 379.83,
+    "savedPercent": 96.73,
+    "output": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT.glb",
+    "originalKB": 11617.22,
+    "compressedKB": 381.31,
+    "savedPercent": 96.72,
+    "output": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-2SEAT.glb",
+    "originalKB": 4406.4,
+    "compressedKB": 169.41,
+    "savedPercent": 96.15,
+    "output": "P3/QUL-SEAT-MIDDLE-2SEAT.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-2SEAT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-3SEAT.glb",
+    "originalKB": 5776.31,
+    "compressedKB": 224.89,
+    "savedPercent": 96.11,
+    "output": "P3/QUL-SEAT-MIDDLE-3SEAT.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-3SEAT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT-BACK.glb",
+    "originalKB": 9732.26,
+    "compressedKB": 313.5,
+    "savedPercent": 96.78,
+    "output": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-2SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT-BACK.glb",
+    "originalKB": 9732.82,
+    "compressedKB": 313.46,
+    "savedPercent": 96.78,
+    "output": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-2SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT.glb",
+    "originalKB": 4407.67,
+    "compressedKB": 169.47,
+    "savedPercent": 96.15,
+    "output": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT.glb",
+    "originalKB": 5777.13,
+    "compressedKB": 225.01,
+    "savedPercent": 96.11,
+    "output": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH-LONG-LEFT.glb",
+    "originalKB": 10808.35,
+    "compressedKB": 381.76,
+    "savedPercent": 96.47,
+    "output": "P3/QUL-SEAT-BOOTH-LONG-LEFT.glb",
+    "report": "P3/QUL-SEAT-BOOTH-LONG-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-BOOTH-LONG-RIGHT.glb",
+    "originalKB": 10810.55,
+    "compressedKB": 382.15,
+    "savedPercent": 96.47,
+    "output": "P3/QUL-SEAT-BOOTH-LONG-RIGHT.glb",
+    "report": "P3/QUL-SEAT-BOOTH-LONG-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT-BACK.glb",
+    "originalKB": 11617.43,
+    "compressedKB": 380.16,
+    "savedPercent": 96.72,
+    "output": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-END-LEFT-3SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT-BACK.glb",
+    "originalKB": 11617.63,
+    "compressedKB": 380.74,
+    "savedPercent": 96.72,
+    "output": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-END-RIGHT-3SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT-BACK.glb",
+    "originalKB": 4410.91,
+    "compressedKB": 169.52,
+    "savedPercent": 96.16,
+    "output": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-2SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT-BACK.glb",
+    "originalKB": 5778.67,
+    "compressedKB": 225.17,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT-BACK.glb",
+    "report": "P3/QUL-SEAT-MIDDLE-3SEAT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-BOOTH-LEFT.glb",
+    "originalKB": 5962.04,
+    "compressedKB": 233.44,
+    "savedPercent": 96.08,
+    "output": "P3/QUL-TABLE-BOOTH-LEFT.glb",
+    "report": "P3/QUL-TABLE-BOOTH-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-BOOTH-RIGHT.glb",
+    "originalKB": 5962.57,
+    "compressedKB": 233.46,
+    "savedPercent": 96.08,
+    "output": "P3/QUL-TABLE-BOOTH-RIGHT.glb",
+    "report": "P3/QUL-TABLE-BOOTH-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-BOOTH-RIGHT-ALTERNATE.glb",
+    "originalKB": 5961.42,
+    "compressedKB": 233.39,
+    "savedPercent": 96.09,
+    "output": "P3/QUL-TABLE-BOOTH-RIGHT-ALTERNATE.glb",
+    "report": "P3/QUL-TABLE-BOOTH-RIGHT-ALTERNATE.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-FOCUS-LEFT.glb",
+    "originalKB": 9787.72,
+    "compressedKB": 412.18,
+    "savedPercent": 95.79,
+    "output": "P3/QUL-TABLE-FOCUS-LEFT.glb",
+    "report": "P3/QUL-TABLE-FOCUS-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-FOCUS-RIGHT.glb",
+    "originalKB": 9787.73,
+    "compressedKB": 412.16,
+    "savedPercent": 95.79,
+    "output": "P3/QUL-TABLE-FOCUS-RIGHT.glb",
+    "report": "P3/QUL-TABLE-FOCUS-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-FOCUS-LEFT-ALTERNATE.glb",
+    "originalKB": 9787.12,
+    "compressedKB": 412.12,
+    "savedPercent": 95.79,
+    "output": "P3/QUL-TABLE-FOCUS-LEFT-ALTERNATE.glb",
+    "report": "P3/QUL-TABLE-FOCUS-LEFT-ALTERNATE.md"
+  },
+  {
+    "model": "P3/QUL-TABLE-FOCUS-RIGHT-ALTERNATE.glb",
+    "originalKB": 9787.38,
+    "compressedKB": 412.13,
+    "savedPercent": 95.79,
+    "output": "P3/QUL-TABLE-FOCUS-RIGHT-ALTERNATE.glb",
+    "report": "P3/QUL-TABLE-FOCUS-RIGHT-ALTERNATE.md"
+  },
+  {
+    "model": "P3/QUL-POWER-LEFT.glb",
+    "originalKB": 792.2,
+    "compressedKB": 34.32,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-LEFT.glb",
+    "report": "P3/QUL-POWER-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-POWER-RIGHT.glb",
+    "originalKB": 792.19,
+    "compressedKB": 34.31,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-RIGHT.glb",
+    "report": "P3/QUL-POWER-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-POWER-MIDDLE.glb",
+    "originalKB": 792.21,
+    "compressedKB": 34.32,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-MIDDLE.glb",
+    "report": "P3/QUL-POWER-MIDDLE.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-LEFT.glb",
+    "originalKB": 900.15,
+    "compressedKB": 35.09,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-LEFT.glb",
+    "report": "P3/QUL-PARTITION-LEFT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-RIGHT.glb",
+    "originalKB": 900.17,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-RIGHT.glb",
+    "report": "P3/QUL-PARTITION-RIGHT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-MIDDLE.glb",
+    "originalKB": 900.2,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-MIDDLE.glb",
+    "report": "P3/QUL-PARTITION-MIDDLE.md"
+  },
+  {
+    "model": "P3/QUL-POWER-LEFT-ALT.glb",
+    "originalKB": 792.31,
+    "compressedKB": 34.33,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-LEFT-ALT.glb",
+    "report": "P3/QUL-POWER-LEFT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-POWER-RIGHT-ALT.glb",
+    "originalKB": 792.29,
+    "compressedKB": 34.32,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-RIGHT-ALT.glb",
+    "report": "P3/QUL-POWER-RIGHT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-POWER-MIDDLE-ALT.glb",
+    "originalKB": 792.3,
+    "compressedKB": 34.33,
+    "savedPercent": 95.67,
+    "output": "P3/QUL-POWER-MIDDLE-ALT.glb",
+    "report": "P3/QUL-POWER-MIDDLE-ALT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-LEFT-ALT.glb",
+    "originalKB": 900.18,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-LEFT-ALT.glb",
+    "report": "P3/QUL-PARTITION-LEFT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-RIGHT-ALT.glb",
+    "originalKB": 900.18,
+    "compressedKB": 35.11,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-RIGHT-ALT.glb",
+    "report": "P3/QUL-PARTITION-RIGHT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-MIDDLE-ALT.glb",
+    "originalKB": 900.21,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-MIDDLE-ALT.glb",
+    "report": "P3/QUL-PARTITION-MIDDLE-ALT.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-LEFT-ALT-BACK.glb",
+    "originalKB": 900.19,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-LEFT-ALT-BACK.glb",
+    "report": "P3/QUL-PARTITION-LEFT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-RIGHT-ALT-BACK.glb",
+    "originalKB": 900.19,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-RIGHT-ALT-BACK.glb",
+    "report": "P3/QUL-PARTITION-RIGHT-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-PARTITION-MIDDLE-ALT-BACK.glb",
+    "originalKB": 900.22,
+    "compressedKB": 35.1,
+    "savedPercent": 96.1,
+    "output": "P3/QUL-PARTITION-MIDDLE-ALT-BACK.glb",
+    "report": "P3/QUL-PARTITION-MIDDLE-ALT-BACK.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-45DEG-ALT.glb",
+    "originalKB": 1453.47,
+    "compressedKB": 55.32,
+    "savedPercent": 96.2,
+    "output": "P3/QUL-CONSOLE-45DEG-ALT.glb",
+    "report": "P3/QUL-CONSOLE-45DEG-ALT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT-ALT.glb",
+    "originalKB": 1452.59,
+    "compressedKB": 55.35,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT-ALT.glb",
+    "report": "P3/QUL-CONSOLE-LEFT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE-ALT.glb",
+    "originalKB": 1452.89,
+    "compressedKB": 55.31,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE-ALT.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE-ALT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT-ALT.glb",
+    "originalKB": 1452.42,
+    "compressedKB": 55.33,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT-ALT.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT-ALT.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT-ALT-2.glb",
+    "originalKB": 1452.77,
+    "compressedKB": 55.36,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT-ALT-2.glb",
+    "report": "P3/QUL-CONSOLE-LEFT-ALT-2.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE-ALT-2.glb",
+    "originalKB": 1452.96,
+    "compressedKB": 55.31,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE-ALT-2.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE-ALT-2.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT-ALT-2.glb",
+    "originalKB": 1452.62,
+    "compressedKB": 55.33,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT-ALT-2.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT-ALT-2.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT-ALT-3.glb",
+    "originalKB": 1452.82,
+    "compressedKB": 55.37,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT-ALT-3.glb",
+    "report": "P3/QUL-CONSOLE-LEFT-ALT-3.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE-ALT-3.glb",
+    "originalKB": 1453.0,
+    "compressedKB": 55.32,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE-ALT-3.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE-ALT-3.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT-ALT-3.glb",
+    "originalKB": 1452.57,
+    "compressedKB": 55.34,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT-ALT-3.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT-ALT-3.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT-ALT-4.glb",
+    "originalKB": 1452.63,
+    "compressedKB": 55.36,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT-ALT-4.glb",
+    "report": "P3/QUL-CONSOLE-LEFT-ALT-4.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE-ALT-4.glb",
+    "originalKB": 1452.99,
+    "compressedKB": 55.31,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE-ALT-4.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE-ALT-4.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT-ALT-4.glb",
+    "originalKB": 1452.47,
+    "compressedKB": 55.32,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT-ALT-4.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT-ALT-4.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-LEFT-ALT-5.glb",
+    "originalKB": 1452.83,
+    "compressedKB": 55.36,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-LEFT-ALT-5.glb",
+    "report": "P3/QUL-CONSOLE-LEFT-ALT-5.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-MIDDLE-ALT-5.glb",
+    "originalKB": 1452.9,
+    "compressedKB": 55.32,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-MIDDLE-ALT-5.glb",
+    "report": "P3/QUL-CONSOLE-MIDDLE-ALT-5.md"
+  },
+  {
+    "model": "P3/QUL-CONSOLE-RIGHT-ALT-5.glb",
+    "originalKB": 1452.63,
+    "compressedKB": 55.33,
+    "savedPercent": 96.19,
+    "output": "P3/QUL-CONSOLE-RIGHT-ALT-5.glb",
+    "report": "P3/QUL-CONSOLE-RIGHT-ALT-5.md"
+  }
+]
