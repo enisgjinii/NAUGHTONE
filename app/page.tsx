@@ -302,6 +302,7 @@ export default function Page() {
   const [showCameraMenu, setShowCameraMenu] = useState(false)
   const [showControls, setShowControls] = useState(false)
   const [freeRotateMode, setFreeRotateMode] = useState(false)
+  const freeRotateModeRef = useRef(false)
   // const [showControls, setShowControls] = useState(false) // Removed controls modal state
   const [toast, setToast] = useState<{
     open: boolean
@@ -535,6 +536,11 @@ export default function Page() {
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
+
+  // Keep freeRotateModeRef in sync with freeRotateMode state
+  useEffect(() => {
+    freeRotateModeRef.current = freeRotateMode
+  }, [freeRotateMode])
 
   // ============================================================
   // MOBILE HAPTIC FEEDBACK AND TOUCH UTILITIES
@@ -828,12 +834,22 @@ export default function Page() {
         case 'x':
           setSettings(prev => ({ ...prev, lockForEdit: !prev.lockForEdit }))
           break
+        case 'r':
+          // Toggle free rotate mode when a model is selected
+          if (selectedInstanceId) {
+            setFreeRotateMode(prev => !prev)
+          }
+          break
+        case 'escape':
+          // Exit free rotate mode
+          setFreeRotateMode(false)
+          break
       }
     }
 
     window.addEventListener('keydown', handleKeyPress)
     return () => window.removeEventListener('keydown', handleKeyPress)
-  }, [])
+  }, [selectedInstanceId])
 
   // Handle pointer down - allow dragging even when snap is ON
   const handlePointerDown = (
@@ -907,7 +923,7 @@ export default function Page() {
     // Update bounding box colors based on selection
     updateBoundingBoxColors(scene, foundRoot.name)
 
-    if (freeRotateMode) {
+    if (freeRotateModeRef.current) {
       const pointerEvent = pointerInfo.event as PointerEvent | undefined
       rotateDragRef.current = {
         root: foundRoot,
@@ -1282,7 +1298,7 @@ export default function Page() {
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
     // Update cursor for hoverable models when not dragging
-    if (!draggingRef.current) {
+    if (!draggingRef.current && !rotateDragRef.current) {
       const pick = scene.pick(scene.pointerX, scene.pointerY)
       if (pick?.pickedMesh) {
         let node: any = pick.pickedMesh
@@ -1296,9 +1312,12 @@ export default function Page() {
         }
         const canvas = scene.getEngine().getRenderingCanvas()
         if (canvas) {
-          // Don't show grab cursor if lock is enabled
-          canvas.style.cursor =
-            isPlacedModel && !settingsRef.current.lockForEdit ? 'grab' : 'default'
+          // Show ew-resize cursor in free rotate mode, grab cursor otherwise
+          if (isPlacedModel && !settingsRef.current.lockForEdit) {
+            canvas.style.cursor = freeRotateModeRef.current ? 'ew-resize' : 'grab'
+          } else {
+            canvas.style.cursor = 'default'
+          }
         }
       }
     }
@@ -1405,19 +1424,18 @@ export default function Page() {
   // Handle pointer up
   const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
     if (rotateDragRef.current) {
-      const { root, instanceId } = rotateDragRef.current
-      const currentDeg = (root.rotation.y * 180) / Math.PI
-      const snapped = snapRotationDegrees(currentDeg, 90)
-      const delta = snapped - currentDeg
-      if (Math.abs(delta) > 0.01) {
-        rotateModel(instanceId, delta)
-      }
+      const { root } = rotateDragRef.current
 
+      // Keep rotation exactly where user left it (no snapping)
       applyFinalSnap(root, scene)
 
       rotateDragRef.current = null
       canvas.style.cursor = 'default'
       camera.attachControl(canvas, true)
+
+      // Auto-exit free rotate mode after one rotation
+      setFreeRotateMode(false)
+
       return
     }
 
@@ -4182,7 +4200,17 @@ export default function Page() {
                   <RotateCw size={16} />
                 </IconButton>
                 <IconButton
-                  onClick={() => setFreeRotateMode(prev => !prev)}
+                  onClick={() => {
+                    setFreeRotateMode(prev => !prev)
+                    if (!freeRotateMode) {
+                      setToast({
+                        open: true,
+                        title: 'Free Rotate Mode',
+                        description: 'Drag left/right on the model to rotate freely',
+                        type: 'info',
+                      })
+                    }
+                  }}
                   style={{
                     backgroundColor: freeRotateMode ? '#2d6cdf' : 'black',
                     color: 'white',
@@ -4193,8 +4221,9 @@ export default function Page() {
                     cursor: 'pointer',
                     transition: 'all 0.2s ease',
                     flexShrink: 0,
+                    boxShadow: freeRotateMode ? '0 0 12px rgba(45, 108, 223, 0.5)' : 'none',
                   }}
-                  title="Free Rotate"
+                  title={freeRotateMode ? 'Exit Free Rotate (click or ESC)' : 'Free Rotate'}
                 >
                   <Rotate3d size={16} />
                 </IconButton>
