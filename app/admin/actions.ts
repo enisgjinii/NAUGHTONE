@@ -3,12 +3,18 @@
 import fs from 'fs'
 import path from 'path'
 import { revalidatePath } from 'next/cache'
+import summary from '../../reports/models/summary.json'
 
 const PRODUCTS_JSON_PATH = path.join(process.cwd(), 'data', 'products.json')
 const SETTINGS_JSON_PATH = path.join(process.cwd(), 'data', 'settings.json')
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
-const MODELS_DIR = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
 const THUMBNAILS_DIR = path.join(process.cwd(), 'public', 'thumbnails')
+
+type SummaryEntry = {
+  output?: string
+  model?: string
+  compressedKB?: number
+}
 
 // Simple admin password (ideally in .env)
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'naughtone'
@@ -34,80 +40,70 @@ export async function getProducts() {
       lastModified: string
     }[] = []
 
-    // Read Product 1 models from P4 directory (compressed set by MODELS_BASE_DIR)
-    const p4Dir = path.join(MODELS_DIR, 'P4')
-    if (fs.existsSync(p4Dir)) {
-      const files = fs.readdirSync(p4Dir)
-      const glbFiles = files.filter(file => file.endsWith('.glb')).sort()
+    const entries = (summary as SummaryEntry[])
+      .map(entry => entry.output || entry.model)
+      .filter((value): value is string => Boolean(value))
 
-      for (let index = 0; index < glbFiles.length; index++) {
-        const file = glbFiles[index]
-        const id = index + 1
-        const meta = productMetadata[id] || {
-          name: file.replace('.glb', ''),
-          dimensions: '',
-          line: 'product1',
-        }
+    const p4Files = entries
+      .filter(file => file.startsWith('P4/') && file.endsWith('.glb'))
+      .sort((a, b) => a.localeCompare(b))
 
-        let size = 0
-        let date = new Date().toISOString()
+    const p3Files = entries
+      .filter(file => file.startsWith('P3/') && file.endsWith('.glb'))
+      .sort((a, b) => a.localeCompare(b))
 
-        try {
-          const stats = fs.statSync(path.join(p4Dir, file))
-          size = stats.size
-          date = stats.mtime.toISOString()
-        } catch (e) {
-          console.error('Error reading file stats', e)
-        }
-
-        allProducts.push({
-          id,
-          name: meta.name,
-          dimensions: meta.dimensions,
-          line: meta.line || 'product1',
-          file: `${MODELS_BASE_DIR}/P4/${file}`,
-          size: (size / (1024 * 1024)).toFixed(2) + ' MB',
-          lastModified: date,
-        })
+    const sizeLookup = new Map<string, number>()
+    ;(summary as SummaryEntry[]).forEach(entry => {
+      const file = entry.output || entry.model
+      if (file && typeof entry.compressedKB === 'number') {
+        sizeLookup.set(file, entry.compressedKB)
       }
+    })
+
+    for (let index = 0; index < p4Files.length; index++) {
+      const file = p4Files[index]
+      const filename = file.replace('P4/', '')
+      const id = index + 1
+      const meta = productMetadata[id] || {
+        name: filename.replace('.glb', ''),
+        dimensions: '',
+        line: 'product1',
+      }
+
+      const sizeKb = sizeLookup.get(file) ?? 0
+
+      allProducts.push({
+        id,
+        name: meta.name,
+        dimensions: meta.dimensions,
+        line: meta.line || 'product1',
+        file: `${MODELS_BASE_DIR}/${file}`,
+        size: sizeKb ? `${(sizeKb / 1024).toFixed(2)} MB` : 'N/A',
+        lastModified: '',
+      })
     }
 
-    // Read Product 2 models from P3 directory
-    const p3Dir = path.join(MODELS_DIR, 'P3')
-    if (fs.existsSync(p3Dir)) {
-      const files = fs.readdirSync(p3Dir)
-      const glbFiles = files.filter(file => file.endsWith('.glb')).sort()
-
-      for (let index = 0; index < glbFiles.length; index++) {
-        const file = glbFiles[index]
-        const id = 101 + index
-        const meta = productMetadata[id] || {
-          name: file.replace('.glb', ''),
-          dimensions: '',
-          line: 'product2',
-        }
-
-        let size = 0
-        let date = new Date().toISOString()
-
-        try {
-          const stats = fs.statSync(path.join(p3Dir, file))
-          size = stats.size
-          date = stats.mtime.toISOString()
-        } catch (e) {
-          console.error('Error reading file stats', e)
-        }
-
-        allProducts.push({
-          id,
-          name: meta.name,
-          dimensions: meta.dimensions,
-          line: 'product2',
-          file: `${MODELS_BASE_DIR}/P3/${file}`,
-          size: (size / (1024 * 1024)).toFixed(2) + ' MB',
-          lastModified: date,
-        })
+    for (let index = 0; index < p3Files.length; index++) {
+      const file = p3Files[index]
+      const filename = file.replace('P3/', '')
+      const id = 101 + index
+      const meta = productMetadata[id] || {
+        name: filename.replace('.glb', ''),
+        dimensions: '',
+        line: 'product2',
       }
+
+      const sizeKb = sizeLookup.get(file) ?? 0
+
+      allProducts.push({
+        id,
+        name: meta.name,
+        dimensions: meta.dimensions,
+        line: 'product2',
+        file: `${MODELS_BASE_DIR}/${file}`,
+        size: sizeKb ? `${(sizeKb / 1024).toFixed(2)} MB` : 'N/A',
+        lastModified: '',
+      })
     }
 
     // Sort by ID
@@ -183,9 +179,10 @@ export async function uploadModel(id: number, file: File) {
   try {
     const arrayBuffer = await file.arrayBuffer()
     const buffer = Buffer.from(arrayBuffer)
-    const filePath = path.join(MODELS_DIR, `Model_${id}.glb`)
+    const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+    const filePath = path.join(modelsDir, `Model_${id}.glb`)
 
-    if (!fs.existsSync(MODELS_DIR)) fs.mkdirSync(MODELS_DIR, { recursive: true })
+    if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true })
 
     fs.writeFileSync(filePath, buffer)
 
