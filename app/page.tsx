@@ -2050,13 +2050,19 @@ export default function Page() {
     const applyNamedMaterials = async (targetMeshes: AbstractMesh[]) => {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
+      console.log('🎨 === APPLYING NAMED MATERIALS ===')
+      console.log(`Processing ${targetMeshes.length} meshes`)
+
       for (const mesh of targetMeshes) {
         const originalMaterialName = mesh.material?.name || ''
         const matName = originalMaterialName.toLowerCase()
         let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
 
+        console.log(`  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`)
+
         // Plastic - Black material
         if (matName.includes('plastic') && matName.includes('black')) {
+          console.log(`    ✅ Matched: Plastic - Black`)
           const blackMat = new StandardMaterial(`plasticBlack_${mesh.name}`, scene)
           blackMat.diffuseColor = new Color3(0.02, 0.02, 0.02)
           blackMat.specularColor = new Color3(0.3, 0.3, 0.3)
@@ -2066,6 +2072,7 @@ export default function Page() {
           materialKind = 'plastic'
         } else if (matName.includes('kvadrat') && matName.includes('moss')) {
           // Kvadrat - Moss 0012 material
+          console.log(`    ✅ Matched: Kvadrat - Moss`)
           const fabricMat = new StandardMaterial(`kvadratMoss_${mesh.name}`, scene)
           const texture = new Texture(
             '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
@@ -2168,8 +2175,9 @@ export default function Page() {
           fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
           materialKind = 'fabric'
-        } else if (mesh.name === 'Solid1' || mesh.name?.endsWith('/Solid1')) {
-          // Solid1 mesh (exact match, not Solid1_2) - Oak Wood texture
+        } else if (matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')) {
+          // P4- Oak material - Oak Wood texture
+          console.log(`    ✅ Matched: P4- Oak (wood)`)
           const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
           const woodTexture = new Texture(
             '/textures/wood-024_oak-european-1_d_03.png',
@@ -2271,110 +2279,8 @@ export default function Page() {
           woodMat.backFaceCulling = false
           mesh.material = woodMat
           materialKind = 'wood'
-        } else if (mesh.name === 'Solid1_2' || mesh.name?.endsWith('/Solid1_2')) {
-          // Solid1_2 mesh - Kvadrat Moss texture
-          const fabricMat = new StandardMaterial(`kvadratSolid1_2_${mesh.name}`, scene)
-          const texture = new Texture(
-            '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
-            scene,
-            false,
-            true,
-            Texture.TRILINEAR_SAMPLINGMODE
-          )
-
-          // Generate UVs if missing
-          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-          if (!hasUVs && mesh.geometry) {
-            try {
-              const positions = mesh.getVerticesData('position')
-              if (positions) {
-                let minX = Infinity, maxX = -Infinity
-                let minZ = Infinity, maxZ = -Infinity
-                let minY = Infinity, maxY = -Infinity
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-                  if (x < minX) minX = x
-                  if (x > maxX) maxX = x
-                  if (y < minY) minY = y
-                  if (y > maxY) maxY = y
-                  if (z < minZ) minZ = z
-                  if (z > maxZ) maxZ = z
-                }
-
-                const width = maxX - minX || 1
-                const height = maxY - minY || 1
-                const depth = maxZ - minZ || 1
-
-                const normals = mesh.getVerticesData('normal')
-                const uvs: number[] = []
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-
-                  let u = 0
-                  let v = 0
-
-                  if (normals) {
-                    const nx = Math.abs(normals[i])
-                    const ny = Math.abs(normals[i + 1])
-                    const nz = Math.abs(normals[i + 2])
-
-                    if (ny > nx && ny > nz) {
-                      u = (x - minX) / width
-                      v = (z - minZ) / depth
-                    } else if (nx > ny && nx > nz) {
-                      u = (z - minZ) / depth
-                      v = (y - minY) / height
-                    } else {
-                      u = (x - minX) / width
-                      v = (y - minY) / height
-                    }
-                  } else {
-                    u = (x - minX) / width
-                    v = (z - minZ) / depth
-                  }
-
-                  uvs.push(u, v)
-                }
-                mesh.setVerticesData('uv', uvs)
-              }
-            } catch {
-              // Silent fail
-            }
-          }
-
-          // Calculate mesh dimensions for scaling
-          mesh.computeWorldMatrix(true)
-          const boundingBox = mesh.getBoundingInfo().boundingBox
-          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
-          const maxDim = Math.max(size.x, size.y, size.z)
-
-          let finalScale = 2.0
-          if (maxDim > 4) {
-            finalScale = maxDim / 500
-          } else {
-            finalScale = maxDim / 0.5
-          }
-          finalScale = Math.max(finalScale, 2.0)
-
-          texture.uScale = finalScale
-          texture.vScale = finalScale
-          texture.wrapU = Texture.WRAP_ADDRESSMODE
-          texture.wrapV = Texture.WRAP_ADDRESSMODE
-
-          fabricMat.diffuseTexture = texture
-          fabricMat.diffuseColor = new Color3(1, 1, 1)
-          fabricMat.specularColor = new Color3(0.05, 0.05, 0.05)
-          fabricMat.specularPower = 4
-          fabricMat.backFaceCulling = false
-          fabricMat.twoSidedLighting = true
-          mesh.material = fabricMat
-          materialKind = 'fabric'
+        } else {
+          console.log(`    ❌ No match for material: "${originalMaterialName}"`)
         }
 
         // Preserve original material information for later fabric swapping
@@ -2384,6 +2290,8 @@ export default function Page() {
           materialKind,
         }
       }
+      
+      console.log('🎨 === MATERIAL APPLICATION COMPLETE ===')
     }
 
     await applyNamedMaterials(meshes)

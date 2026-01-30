@@ -86,6 +86,8 @@ export default function BabylonViewer({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [debugEnabled, setDebugEnabled] = useState(false)
+  const [debugLines, setDebugLines] = useState<string[]>([])
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
   // track placed instance counts per group
@@ -100,6 +102,24 @@ export default function BabylonViewer({
       stencil: true,
     })
     engineRef.current = engine
+
+    const isDebug = typeof window !== 'undefined' && window.location.search.includes('debug=1')
+    setDebugEnabled(isDebug)
+    const debugLog = (message: string) => {
+      console.log(message)
+      if (isDebug) {
+        setDebugLines(prev => {
+          const next = [...prev, message]
+          return next.length > 200 ? next.slice(-200) : next
+        })
+      }
+      if (typeof window !== 'undefined') {
+        ;(window as any).__babylonDebugLogs = (window as any).__babylonDebugLogs || []
+        ;(window as any).__babylonDebugLogs.push(message)
+      }
+    }
+
+    debugLog('BabylonViewer: engine initialized')
 
     // Helper functions for manual control
     const zoomIn = () => {
@@ -137,6 +157,8 @@ export default function BabylonViewer({
     const createScene = async () => {
       const scene = new Scene(engine)
       sceneRef.current = scene
+
+      debugLog('BabylonViewer: createScene start')
 
       // Disable Babylon's default loading screen if available
       try {
@@ -273,45 +295,351 @@ export default function BabylonViewer({
         // small delay
         await new Promise(res => setTimeout(res, 100))
 
+        debugLog(`BabylonViewer: loading model ${modelPathUrl}`)
         await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
+        debugLog('BabylonViewer: model loaded')
         setIsLoading(false)
 
-        // === ENHANCE MATERIALS FOR PBR ===
+        // === MATERIAL-TO-TEXTURE MAPPING ===
+        // Maps material names from 3D models to their corresponding texture files
+        const materialTextureMap: Record<string, { 
+          texture: string; 
+          roughness: number; 
+          metallic: number;
+          normalScale?: number;
+          type: 'wood' | 'fabric' | 'plastic' | 'metal';
+        }> = {
+          // Oak wood materials
+          'P4- Oak': {
+            texture: '/textures/wood-024_oak-european-1_d_03.png',
+            roughness: 0.6,
+            metallic: 0.0,
+            normalScale: 0.3,
+            type: 'wood'
+          },
+          'P4-Oak': {
+            texture: '/textures/wood-024_oak-european-1_d_03.png',
+            roughness: 0.6,
+            metallic: 0.0,
+            normalScale: 0.3,
+            type: 'wood'
+          },
+          // Kvadrat fabric materials
+          'Kvadrat - Moss 0012': {
+            texture: '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
+            roughness: 0.85,
+            metallic: 0.0,
+            normalScale: 0.5,
+            type: 'fabric'
+          },
+          'Kvadrat-Moss-0012': {
+            texture: '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
+            roughness: 0.85,
+            metallic: 0.0,
+            normalScale: 0.5,
+            type: 'fabric'
+          },
+          // Plastic materials (no texture, just PBR properties)
+          'Plastic - Black': {
+            texture: '',
+            roughness: 0.3,
+            metallic: 0.0,
+            type: 'plastic'
+          },
+          'Plastic-Black': {
+            texture: '',
+            roughness: 0.3,
+            metallic: 0.0,
+            type: 'plastic'
+          },
+        }
+
+        // Helper function to find matching material config by name (fuzzy match)
+        const findMaterialConfig = (materialName: string) => {
+          // Try exact match first
+          if (materialTextureMap[materialName]) {
+            return { key: materialName, config: materialTextureMap[materialName] }
+          }
+          
+          // Try matching without _pbr suffix
+          const nameWithoutPbr = materialName.replace(/_pbr$/, '')
+          if (materialTextureMap[nameWithoutPbr]) {
+            return { key: nameWithoutPbr, config: materialTextureMap[nameWithoutPbr] }
+          }
+          
+          // Try partial/fuzzy matching (case-insensitive, handle spaces/dashes)
+          const normalizedName = materialName.toLowerCase().replace(/[\s\-_]/g, '')
+          for (const [key, config] of Object.entries(materialTextureMap)) {
+            const normalizedKey = key.toLowerCase().replace(/[\s\-_]/g, '')
+            if (normalizedName.includes(normalizedKey) || normalizedKey.includes(normalizedName)) {
+              return { key, config }
+            }
+          }
+          
+          // Try matching key terms
+          if (normalizedName.includes('oak') || normalizedName.includes('p4oak')) {
+            return { key: 'P4- Oak', config: materialTextureMap['P4- Oak'] }
+          }
+          if (normalizedName.includes('kvadrat') || normalizedName.includes('moss')) {
+            return { key: 'Kvadrat - Moss 0012', config: materialTextureMap['Kvadrat - Moss 0012'] }
+          }
+          if (normalizedName.includes('plastic') && normalizedName.includes('black')) {
+            return { key: 'Plastic - Black', config: materialTextureMap['Plastic - Black'] }
+          }
+          
+          return null
+        }
+
+        // Helper function to apply material-specific textures
+        const applyMaterialTexture = (mesh: any, pbrMat: PBRMaterial, materialName: string) => {
+          const match = findMaterialConfig(materialName)
+          if (!match) {
+            console.log(`📦 No texture mapping for material: ${materialName}`)
+            return
+          }
+
+          const matConfig = match.config
+          console.log(`🎨 Applying texture config for material: ${materialName} (matched: ${match.key})`, matConfig)
+
+          // Set PBR properties
+          pbrMat.metallic = matConfig.metallic
+          pbrMat.roughness = matConfig.roughness
+
+          if (matConfig.texture && matConfig.texture !== '') {
+            try {
+              // Calculate mesh dimensions for texture scaling
+              mesh.computeWorldMatrix(true)
+              const boundingBox = mesh.getBoundingInfo().boundingBox
+              const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+              const maxDim = Math.max(size.x, size.y, size.z)
+
+              // Calculate dynamic texture scale based on mesh size and material type
+              let textureScale = 1.0
+              if (matConfig.type === 'wood') {
+                // Wood grain should be larger/less tiled
+                if (maxDim > 4) {
+                  textureScale = maxDim / 800 // For mm/cm units
+                } else {
+                  textureScale = maxDim / 0.8 // For meter units
+                }
+                textureScale = Math.max(textureScale, 0.5)
+              } else if (matConfig.type === 'fabric') {
+                // Fabric should have visible weave pattern
+                if (maxDim > 4) {
+                  textureScale = maxDim / 400 // For mm/cm units
+                } else {
+                  textureScale = maxDim / 0.4 // For meter units
+                }
+                textureScale = Math.max(textureScale, 1.0)
+              }
+
+              console.log(`📐 Mesh ${mesh.name}: maxDim=${maxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`)
+
+              // Create and configure texture
+              const albedoTexture = new Texture(matConfig.texture, scene)
+              albedoTexture.uScale = textureScale
+              albedoTexture.vScale = textureScale
+              albedoTexture.wrapU = Texture.WRAP_ADDRESSMODE
+              albedoTexture.wrapV = Texture.WRAP_ADDRESSMODE
+
+              pbrMat.albedoTexture = albedoTexture
+
+              // Use texture as subtle bump map for surface detail
+              if (matConfig.normalScale) {
+                const bumpTexture = new Texture(matConfig.texture, scene)
+                bumpTexture.uScale = textureScale
+                bumpTexture.vScale = textureScale
+                bumpTexture.wrapU = Texture.WRAP_ADDRESSMODE
+                bumpTexture.wrapV = Texture.WRAP_ADDRESSMODE
+                pbrMat.bumpTexture = bumpTexture
+                pbrMat.bumpTexture.level = matConfig.normalScale
+              }
+
+              // Apply material-specific sheen for fabric
+              if (matConfig.type === 'fabric') {
+                pbrMat.sheen.isEnabled = true
+                pbrMat.sheen.intensity = 0.4
+                pbrMat.sheen.color = new Color3(1, 1, 1)
+              }
+
+              console.log(`✅ Applied texture to mesh ${mesh.name} with material ${materialName}`)
+            } catch (e) {
+              console.warn(`Failed to apply texture for material ${materialName}:`, e)
+            }
+          } else if (matConfig.type === 'plastic') {
+            // For plastic, set a nice black color
+            pbrMat.albedoColor = new Color3(0.05, 0.05, 0.05)
+            pbrMat.clearCoat.isEnabled = true
+            pbrMat.clearCoat.intensity = 0.3
+            console.log(`✅ Applied plastic properties to mesh ${mesh.name}`)
+          }
+        }
+
+        // === STEP 1: Find all unique materials in the scene ===
+        debugLog('BabylonViewer: material scan start')
+        console.log('========================================')
+        console.log('🔍 === SCANNING ALL MATERIALS IN SCENE ===')
+        console.log('========================================')
+        const allMaterials = scene.materials
+        console.log(`Found ${allMaterials.length} materials in scene`)
+        
+        allMaterials.forEach((mat, index) => {
+          console.log(`  [${index}] Material: "${mat.name}" (type: ${mat.getClassName()})`)
+        })
+
+        // === ALSO LOG ALL MESHES AND THEIR MATERIALS ===
+        console.log('========================================')
+        console.log('🧊 === ALL MESHES IN SCENE ===')
+        console.log('========================================')
+        scene.meshes.forEach((mesh, index) => {
+          const matName = mesh.material?.name || 'NO MATERIAL'
+          const matType = mesh.material?.getClassName() || 'N/A'
+          console.log(`  [${index}] Mesh: "${mesh.name}" -> Material: "${matName}" (${matType})`)
+        })
+
+        // === STEP 2: Find meshes for each material ===
+        const materialMeshMap = new Map<string, any[]>()
         scene.meshes.forEach(mesh => {
-          // Add mesh to shadow generator
+          if (mesh.material) {
+            const matName = mesh.material.name
+            if (!materialMeshMap.has(matName)) {
+              materialMeshMap.set(matName, [])
+            }
+            materialMeshMap.get(matName)!.push(mesh)
+          }
+        })
+
+        console.log('========================================')
+        console.log('📋 === MATERIAL TO MESH MAPPING ===')
+        console.log('========================================')
+        materialMeshMap.forEach((meshes, matName) => {
+          console.log(`  Material "${matName}" is used by ${meshes.length} meshes:`)
+          meshes.forEach(m => console.log(`    - ${m.name}`))
+        })
+
+        // === STEP 3: Apply textures to materials (affects all meshes using that material) ===
+        console.log('========================================')
+        console.log('🎨 === APPLYING TEXTURES TO MATERIALS ===')
+        console.log('========================================')
+        
+        allMaterials.forEach(material => {
+          const materialName = material.name
+          console.log(`\n🔎 Checking material: "${materialName}"`)
+          
+          const match = findMaterialConfig(materialName)
+          
+          if (!match) {
+            console.log(`  ❌ No texture config found for: "${materialName}"`)
+            return
+          }
+
+          const matConfig = match.config
+          console.log(`  ✅ MATCH FOUND: "${materialName}" -> "${match.key}"`)
+          console.log(`  📝 Config: texture="${matConfig.texture}", type="${matConfig.type}"`)
+
+          // Get meshes using this material for size calculation
+          const meshesUsingMaterial = materialMeshMap.get(materialName) || []
+          console.log(`  🧊 Meshes using this material: ${meshesUsingMaterial.length}`)
+          
+          // Calculate average mesh size for texture scaling
+          let avgMaxDim = 1.0
+          if (meshesUsingMaterial.length > 0) {
+            let totalMaxDim = 0
+            meshesUsingMaterial.forEach(mesh => {
+              mesh.computeWorldMatrix(true)
+              const boundingBox = mesh.getBoundingInfo().boundingBox
+              const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+              totalMaxDim += Math.max(size.x, size.y, size.z)
+            })
+            avgMaxDim = totalMaxDim / meshesUsingMaterial.length
+          }
+
+          // Convert material to PBR if needed
+          let pbrMat: PBRMaterial
+          if (material.getClassName() === 'StandardMaterial') {
+            const stdMat = material as any
+            pbrMat = new PBRMaterial(`${materialName}`, scene)
+            if (stdMat.diffuseColor) pbrMat.albedoColor = stdMat.diffuseColor
+            
+            // Update all meshes using this material to use the new PBR material
+            meshesUsingMaterial.forEach(mesh => {
+              mesh.material = pbrMat
+            })
+          } else if (material.getClassName() === 'PBRMaterial') {
+            pbrMat = material as PBRMaterial
+          } else {
+            console.log(`⚠️ Unsupported material type: ${material.getClassName()}`)
+            return
+          }
+
+          // Set PBR properties
+          pbrMat.metallic = matConfig.metallic
+          pbrMat.roughness = matConfig.roughness
+          pbrMat.environmentIntensity = 1.0
+          pbrMat.useRadianceOcclusion = true
+          pbrMat.useHorizonOcclusion = true
+
+          if (matConfig.texture && matConfig.texture !== '') {
+            // Calculate texture scale based on mesh size and material type
+            let textureScale = 1.0
+            if (matConfig.type === 'wood') {
+              if (avgMaxDim > 4) {
+                textureScale = avgMaxDim / 800
+              } else {
+                textureScale = avgMaxDim / 0.8
+              }
+              textureScale = Math.max(textureScale, 0.5)
+            } else if (matConfig.type === 'fabric') {
+              if (avgMaxDim > 4) {
+                textureScale = avgMaxDim / 400
+              } else {
+                textureScale = avgMaxDim / 0.4
+              }
+              textureScale = Math.max(textureScale, 1.0)
+            }
+
+            console.log(`📐 Material "${materialName}": avgMaxDim=${avgMaxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`)
+
+            // Create and configure albedo texture
+            const albedoTexture = new Texture(matConfig.texture, scene)
+            albedoTexture.uScale = textureScale
+            albedoTexture.vScale = textureScale
+            albedoTexture.wrapU = Texture.WRAP_ADDRESSMODE
+            albedoTexture.wrapV = Texture.WRAP_ADDRESSMODE
+            pbrMat.albedoTexture = albedoTexture
+
+            // Use texture as subtle bump map for surface detail
+            if (matConfig.normalScale) {
+              const bumpTexture = new Texture(matConfig.texture, scene)
+              bumpTexture.uScale = textureScale
+              bumpTexture.vScale = textureScale
+              bumpTexture.wrapU = Texture.WRAP_ADDRESSMODE
+              bumpTexture.wrapV = Texture.WRAP_ADDRESSMODE
+              pbrMat.bumpTexture = bumpTexture
+              pbrMat.bumpTexture.level = matConfig.normalScale
+            }
+
+            // Apply fabric-specific sheen
+            if (matConfig.type === 'fabric') {
+              pbrMat.sheen.isEnabled = true
+              pbrMat.sheen.intensity = 0.4
+              pbrMat.sheen.color = new Color3(1, 1, 1)
+            }
+
+            console.log(`✅ Applied texture "${matConfig.texture}" to material "${materialName}" (${meshesUsingMaterial.length} meshes)`)
+          } else if (matConfig.type === 'plastic') {
+            pbrMat.albedoColor = new Color3(0.05, 0.05, 0.05)
+            pbrMat.clearCoat.isEnabled = true
+            pbrMat.clearCoat.intensity = 0.3
+            console.log(`✅ Applied plastic properties to material "${materialName}" (${meshesUsingMaterial.length} meshes)`)
+          }
+        })
+
+        // === STEP 4: Set up shadows for all meshes ===
+        scene.meshes.forEach(mesh => {
           if (mesh.getClassName() !== 'LinesMesh') {
             shadowGenerator.addShadowCaster(mesh)
             mesh.receiveShadows = true
-          }
-
-          // Upgrade standard materials to PBR if needed
-          if (mesh.material && mesh.material.getClassName() === 'StandardMaterial') {
-            const stdMat = mesh.material as any
-            const pbrMat = new PBRMaterial(`${mesh.material.name}_pbr`, scene)
-
-            // Transfer properties
-            if (stdMat.diffuseColor) pbrMat.albedoColor = stdMat.diffuseColor
-            if (stdMat.diffuseTexture) pbrMat.albedoTexture = stdMat.diffuseTexture
-            if (stdMat.bumpTexture) pbrMat.bumpTexture = stdMat.bumpTexture
-
-            // PBR defaults for furniture (slightly rough, non-metallic)
-            pbrMat.metallic = 0.0
-            pbrMat.roughness = 0.5
-            pbrMat.environmentIntensity = 1.0
-
-            // Enable micro-surface for better light interaction
-            pbrMat.useRadianceOcclusion = true
-            pbrMat.useHorizonOcclusion = true
-
-            mesh.material = pbrMat
-          }
-
-          // If already PBR, ensure environment is used
-          if (mesh.material && mesh.material.getClassName() === 'PBRMaterial') {
-            const pbrMat = mesh.material as PBRMaterial
-            pbrMat.environmentIntensity = 1.0
-            pbrMat.useRadianceOcclusion = true
-            pbrMat.useHorizonOcclusion = true
           }
         })
 
@@ -1510,6 +1838,28 @@ export default function BabylonViewer({
           <Box as="span" style={{ fontSize: '12px', color: 'var(--gray-11)', maxWidth: '80%' }}>
             {error}
           </Box>
+        </Box>
+      )}
+      {debugEnabled && (
+        <Box
+          position="absolute"
+          bottom="8px"
+          left="8px"
+          right="8px"
+          style={{
+            maxHeight: '35%',
+            overflow: 'auto',
+            backgroundColor: 'rgba(0,0,0,0.75)',
+            color: '#fff',
+            padding: '10px',
+            borderRadius: '8px',
+            fontSize: '11px',
+            zIndex: 1200,
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          <Box style={{ fontWeight: 600, marginBottom: '6px' }}>Debug Log (append ?debug=1)</Box>
+          {debugLines.length === 0 ? 'No logs yet...' : debugLines.join('\n')}
         </Box>
       )}
       {ControlsOverride}
