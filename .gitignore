@@ -1,5 +1,7 @@
 # Ignore large 3D model files placed in public
 public/EnisGjini/*.glb
+public/Models [ UK ]
+public/MG Design UK Materials Jan 28 2026
 
 # Common ignores
 node_modules/
