@@ -55,6 +55,8 @@ import {
   Maximize,
   Info,
   Download,
+  Upload,
+  FolderOpen,
 } from 'lucide-react'
 // ViewerContextMenu removed - using default camera controls
 
@@ -1036,9 +1038,13 @@ export default function Page() {
         const verticalOverlap =
           virtualOBB.min.y < otherOBB.max.y - 0.01 && virtualOBB.max.y > otherOBB.min.y + 0.01
 
-        // Allow stacking when we're above another model
-        const isStacking = virtualOBB.min.y >= otherOBB.max.y - 0.02
-        if (isStacking) {
+        // Allow stacking when we're above or near the top of another model
+        // Increased tolerance to 0.15m (150mm) to allow easier stacking
+        const isStacking = virtualOBB.min.y >= otherOBB.max.y - 0.15
+        // Also allow stacking if the model center is above the target's top
+        const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - 0.1
+        
+        if (isStacking || centerAboveTop) {
           if (otherOBB.max.y > highestStackY) {
             highestStackY = otherOBB.max.y
             foundStack = true
@@ -1152,11 +1158,24 @@ export default function Page() {
     let bestVec: Vector3 | null = null
     let bestDist = maxDist
 
+    // Get OBB data for rotation-aware snapping
+    const rootOBB = getOBBData(root, scene)
+    const rootRotation = rootOBB?.rotationY ?? 0
+
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
 
       const otherBounds = getBoundsWorld(model.rootNode, scene)
       if (!otherBounds) continue
+
+      // Get rotation of target model
+      const otherOBB = getOBBData(model.rootNode, scene)
+      const otherRotation = otherOBB?.rotationY ?? 0
+
+      // Check if models have similar rotation (within 15 degrees or 90/180/270 degree multiples)
+      const rotationDiff = Math.abs(rootRotation - otherRotation)
+      const normalizedDiff = rotationDiff % (Math.PI / 2)
+      const isAlignedRotation = normalizedDiff < 0.26 || normalizedDiff > (Math.PI / 2 - 0.26) // ~15 degrees tolerance
 
       const overlapX =
         virtualBounds.min.x <= otherBounds.max.x + maxDist &&
@@ -1165,41 +1184,71 @@ export default function Page() {
         virtualBounds.min.z <= otherBounds.max.z + maxDist &&
         virtualBounds.max.z >= otherBounds.min.z - maxDist
 
-      // Snap along X if Z overlaps
-      if (overlapZ) {
-        const dx1 = otherBounds.min.x - virtualBounds.max.x
-        const dx2 = otherBounds.max.x - virtualBounds.min.x
+      // For aligned rotations, use standard AABB snapping
+      if (isAlignedRotation) {
+        // Snap along X if Z overlaps
+        if (overlapZ) {
+          const dx1 = otherBounds.min.x - virtualBounds.max.x
+          const dx2 = otherBounds.max.x - virtualBounds.min.x
 
-        const absDx1 = Math.abs(dx1)
-        const absDx2 = Math.abs(dx2)
+          const absDx1 = Math.abs(dx1)
+          const absDx2 = Math.abs(dx2)
 
-        if (absDx1 <= maxDist && absDx1 < bestDist) {
-          bestDist = absDx1
-          bestVec = new Vector3(dx1, 0, 0)
+          if (absDx1 <= maxDist && absDx1 < bestDist) {
+            bestDist = absDx1
+            bestVec = new Vector3(dx1, 0, 0)
+          }
+
+          if (absDx2 <= maxDist && absDx2 < bestDist) {
+            bestDist = absDx2
+            bestVec = new Vector3(dx2, 0, 0)
+          }
         }
 
-        if (absDx2 <= maxDist && absDx2 < bestDist) {
-          bestDist = absDx2
-          bestVec = new Vector3(dx2, 0, 0)
+        // Snap along Z if X overlaps
+        if (overlapX) {
+          const dz1 = otherBounds.min.z - virtualBounds.max.z
+          const dz2 = otherBounds.max.z - virtualBounds.min.z
+
+          const absDz1 = Math.abs(dz1)
+          const absDz2 = Math.abs(dz2)
+
+          if (absDz1 <= maxDist && absDz1 < bestDist) {
+            bestDist = absDz1
+            bestVec = new Vector3(0, 0, dz1)
+          }
+
+          if (absDz2 <= maxDist && absDz2 < bestDist) {
+            bestDist = absDz2
+            bestVec = new Vector3(0, 0, dz2)
+          }
         }
       }
 
-      // Snap along Z if X overlaps
-      if (overlapX) {
-        const dz1 = otherBounds.min.z - virtualBounds.max.z
-        const dz2 = otherBounds.max.z - virtualBounds.min.z
-
-        const absDz1 = Math.abs(dz1)
-        const absDz2 = Math.abs(dz2)
-
-        if (absDz1 <= maxDist && absDz1 < bestDist) {
-          bestDist = absDz1
-          bestVec = new Vector3(0, 0, dz1)
-        }
-
-        if (absDz2 <= maxDist && absDz2 < bestDist) {
-          bestDist = absDz2
-          bestVec = new Vector3(0, 0, dz2)
+      // For angled models, use OBB corner-to-corner snapping
+      if (rootOBB && otherOBB) {
+        // Get corners of both OBBs and find nearest corner pairs
+        const virtualCorners = rootOBB.corners.map(c => c.add(delta))
+        
+        for (const virtualCorner of virtualCorners) {
+          for (const otherCorner of otherOBB.corners) {
+            // Only consider corners at similar heights (floor level)
+            if (Math.abs(virtualCorner.y - otherCorner.y) > 0.1) continue
+            
+            const cornerDist = Vector3.Distance(
+              new Vector3(virtualCorner.x, 0, virtualCorner.z),
+              new Vector3(otherCorner.x, 0, otherCorner.z)
+            )
+            
+            if (cornerDist <= maxDist * 1.5 && cornerDist < bestDist) {
+              bestDist = cornerDist
+              bestVec = new Vector3(
+                otherCorner.x - virtualCorner.x,
+                0,
+                otherCorner.z - virtualCorner.z
+              )
+            }
+          }
         }
       }
     }
@@ -1296,6 +1345,17 @@ export default function Page() {
 
       // Trigger haptic feedback for collision
       triggerHapticFeedback('collision')
+    } else if (collisionResult.canStack && collisionResult.stackTargetY !== null) {
+      // Stacking allowed - apply green tint and adjust Y position
+      const feedbackColor = new Color3(0, 0.5, 0.3) // Green tint for stacking
+      meshes.forEach(mesh => {
+        if (mesh.material) {
+          ;(mesh.material as any).emissiveColor = feedbackColor
+        }
+      })
+      // Set Y position to stack on top of the target
+      newPos.y = collisionResult.stackTargetY
+      triggerHapticFeedback('snap')
     } else {
       // No collision - restore original colors and allow movement
       originalColor.forEach((color, mesh) => {
@@ -1303,10 +1363,9 @@ export default function Page() {
           ;(mesh.material as any).emissiveColor = color || new Color3(0, 0, 0)
         }
       })
+      // Keep model on ground plane when not stacking
+      newPos.y = planeY
     }
-
-    // Keep model on ground plane (no stacking)
-    newPos.y = planeY
 
     // Update visual position with lighter interpolation for freer movement
     dragTargetRef.current = newPos.clone()
@@ -3625,8 +3684,30 @@ export default function Page() {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.details || 'Failed to send email')
+        // Try to parse as JSON, but handle non-JSON responses gracefully
+        let errorMessage = 'Failed to send email'
+        try {
+          const contentType = response.headers.get('content-type')
+          if (contentType && contentType.includes('application/json')) {
+            const errorData = await response.json()
+            errorMessage = errorData.details || errorData.error || errorMessage
+          } else {
+            // Non-JSON response (might be HTML error page)
+            const textResponse = await response.text()
+            console.error('Non-JSON error response:', textResponse)
+            if (response.status === 500) {
+              errorMessage = 'Email service not configured. Please contact administrator.'
+            } else if (response.status === 401 || response.status === 403) {
+              errorMessage = 'Email service authentication failed.'
+            } else {
+              errorMessage = `Server error (${response.status}): Please try again later.`
+            }
+          }
+        } catch (parseError) {
+          console.error('Error parsing response:', parseError)
+          errorMessage = 'Email service unavailable. Please try again later.'
+        }
+        throw new Error(errorMessage)
       }
 
       setToast({
@@ -3656,10 +3737,29 @@ export default function Page() {
     })
   }
 
-  // Generate shareable design link
+  // Generate shareable design link - encodes design data in URL for cross-device sharing
   const handleGenerateShare = async (): Promise<string> => {
     try {
-      // Collect current design state
+      // Collect current design state (compact format for URL)
+      const compactModels = placedModelsRef.current.map(model => ({
+        m: model.modelId,
+        p: [
+          parseFloat(model.rootNode.position.x.toFixed(3)),
+          parseFloat(model.rootNode.position.y.toFixed(3)),
+          parseFloat(model.rootNode.position.z.toFixed(3)),
+        ],
+        r: [
+          parseFloat(model.rootNode.rotation.x.toFixed(3)),
+          parseFloat(model.rootNode.rotation.y.toFixed(3)),
+          parseFloat(model.rootNode.rotation.z.toFixed(3)),
+        ],
+      }))
+
+      // Encode design state as base64 for URL (more compact than localStorage reference)
+      const designData = JSON.stringify({ v: 1, d: compactModels })
+      const encodedData = btoa(encodeURIComponent(designData))
+
+      // Also save to localStorage as backup
       const models: StoredPlacedModel[] = placedModelsRef.current.map(model => ({
         id: model.id,
         modelId: model.modelId,
@@ -3680,18 +3780,17 @@ export default function Page() {
         },
       }))
 
-      // Get fabric state (if you have it - for now using defaults)
       const designState = {
         models,
-        fabricId: null, // Add fabric state when available
+        fabricId: null,
         fabricScale: 1,
         fabricRotation: 0,
       }
 
-      // Save design and get ID
-      const designId = saveDesign(designState)
+      saveDesign(designState)
 
-      return designId
+      // Return the encoded design data for URL
+      return encodedData
     } catch (error) {
       console.error('Error generating share link:', error)
       throw new Error('Failed to generate share link')
@@ -3702,14 +3801,53 @@ export default function Page() {
   useEffect(() => {
     const loadSharedDesign = async () => {
       const params = new URLSearchParams(window.location.search)
-      const designId = params.get('design')
+      const designParam = params.get('design')
 
-      if (!designId) return
+      if (!designParam) return
+
+      // Wait for scene to be ready
+      const scene = sceneRef.current
+      if (!scene) {
+        setTimeout(loadSharedDesign, 500)
+        return
+      }
 
       try {
-        const designState = loadDesign(designId)
+        let modelsToLoad: Array<{
+          modelId: number
+          position: { x: number; y: number; z: number }
+          rotation: { x: number; y: number; z: number }
+          scale?: { x: number; y: number; z: number }
+        }> = []
 
-        if (!designState) {
+        // Try to decode as base64 URL-encoded design data (new format)
+        try {
+          const decodedData = decodeURIComponent(atob(designParam))
+          const parsed = JSON.parse(decodedData)
+          
+          if (parsed.v === 1 && Array.isArray(parsed.d)) {
+            // New compact format
+            modelsToLoad = parsed.d.map((m: any) => ({
+              modelId: m.m,
+              position: { x: m.p[0], y: m.p[1], z: m.p[2] },
+              rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
+              scale: { x: 1, y: 1, z: 1 },
+            }))
+          }
+        } catch {
+          // Not base64 encoded, try as localStorage design ID (legacy format)
+          const designState = loadDesign(designParam)
+          if (designState) {
+            modelsToLoad = designState.models.map(m => ({
+              modelId: m.modelId,
+              position: m.position,
+              rotation: m.rotation,
+              scale: m.scale,
+            }))
+          }
+        }
+
+        if (modelsToLoad.length === 0) {
           setToast({
             open: true,
             title: 'Design Not Found',
@@ -3719,25 +3857,19 @@ export default function Page() {
           return
         }
 
-        // Wait for scene to be ready
-        const scene = sceneRef.current
-        if (!scene) {
-          setTimeout(loadSharedDesign, 500)
-          return
-        }
-
         // Clear existing models
         clearAll()
 
         // Load each model from the saved state
-        for (const savedModel of designState.models) {
+        for (let i = 0; i < modelsToLoad.length; i++) {
+          const savedModel = modelsToLoad[i]
           await addModel(savedModel.modelId)
 
           // Wait a bit for the model to be added (reduced delay)
           await new Promise(resolve => setTimeout(resolve, 10))
 
-          // Find the newly added model and update its transform
-          const placedModel = placedModelsRef.current.find(m => m.id === savedModel.id)
+          // Find the last added model and update its transform
+          const placedModel = placedModelsRef.current[placedModelsRef.current.length - 1]
           if (placedModel) {
             placedModel.rootNode.position.set(
               savedModel.position.x,
@@ -3749,11 +3881,13 @@ export default function Page() {
               savedModel.rotation.y,
               savedModel.rotation.z
             )
-            placedModel.rootNode.scaling.set(
-              savedModel.scale.x,
-              savedModel.scale.y,
-              savedModel.scale.z
-            )
+            if (savedModel.scale) {
+              placedModel.rootNode.scaling.set(
+                savedModel.scale.x,
+                savedModel.scale.y,
+                savedModel.scale.z
+              )
+            }
           }
         }
 
@@ -4517,13 +4651,18 @@ export default function Page() {
                         {placedModelsRef.current.map(model => {
                           // Get material for this specific instance
                           const materialName = modelMaterials[model.id] || 'Default Material'
-                          const modelName = `Model ${model.modelId}`
+                          // Look up product info from catalog
+                          const product = catalogProducts.find(p => p.id === model.modelId)
+                          const modelName = product?.name || `Model ${model.modelId}`
+                          const productCode = product?.name?.replace(/\s+/g, '-').toUpperCase() || `MODEL-${model.modelId}`
+                          const productDimensions = product?.dimensions || ''
 
-                          // Calculate dimensions from meshes
+                          // Calculate dimensions from meshes (fallback if product dimensions not available)
                           const dims = calculateModelDimensions(model.rootNode, model.meshes)
                           const width = dims ? dims.width * 1000 : 0
                           const depth = dims ? dims.depth * 1000 : 0
                           const height = dims ? dims.height * 1000 : 0
+                          const dimensionStr = productDimensions || `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
 
                           return (
                             <Box
@@ -4545,14 +4684,14 @@ export default function Page() {
                                 size="2"
                                 style={{ color: '#666', display: 'block', marginBottom: '8px' }}
                               >
-                                RYMS / NORHE200
+                                {productCode}
                               </Text>
 
                               <Text
                                 size="2"
                                 style={{ color: '#666', display: 'block', marginBottom: '12px' }}
                               >
-                                w{width.toFixed(0)} d{depth.toFixed(0)} h{height.toFixed(0)} (mm)
+                                {dimensionStr}
                               </Text>
 
                               <Flex direction="column" gap="1">
@@ -4603,6 +4742,15 @@ export default function Page() {
                       </Button>
                       <Button
                         variant="outline"
+                        onClick={() => {
+                          // Prompt for a design ID to load
+                          const designId = window.prompt('Enter design ID to load:')
+                          if (designId) {
+                            const url = new URL(window.location.href)
+                            url.searchParams.set('design', designId)
+                            window.location.href = url.toString()
+                          }
+                        }}
                         style={{
                           width: '100%',
                           height: '48px',
@@ -4615,8 +4763,8 @@ export default function Page() {
                           fontWeight: '500',
                         }}
                       >
-                        <Download size={16} style={{ marginRight: 8 }} />
-                        Open configuration ...
+                        <FolderOpen size={16} style={{ marginRight: 8 }} />
+                        Load Configuration
                       </Button>
                     </Flex>
                   </Box>
