@@ -3,17 +3,28 @@
 import fs from 'fs'
 import path from 'path'
 import { revalidatePath } from 'next/cache'
-import summary from '../../reports/models/summary.json'
 
 const PRODUCTS_JSON_PATH = path.join(process.cwd(), 'data', 'products.json')
 const SETTINGS_JSON_PATH = path.join(process.cwd(), 'data', 'settings.json')
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
 const THUMBNAILS_DIR = path.join(process.cwd(), 'public', 'thumbnails')
+const SUMMARY_JSON_PATH = path.join(process.cwd(), 'reports', 'models', 'summary.json')
 
 type SummaryEntry = {
   output?: string
   model?: string
   compressedKB?: number
+}
+
+function getSummary(): SummaryEntry[] {
+  try {
+    if (fs.existsSync(SUMMARY_JSON_PATH)) {
+      return JSON.parse(fs.readFileSync(SUMMARY_JSON_PATH, 'utf8'))
+    }
+  } catch (e) {
+    console.warn('Could not read summary.json:', e)
+  }
+  return []
 }
 
 // Simple admin password (ideally in .env)
@@ -40,7 +51,8 @@ export async function getProducts() {
       lastModified: string
     }[] = []
 
-    const entries = (summary as SummaryEntry[])
+    const summary = getSummary()
+    const entries = summary
       .map(entry => entry.output || entry.model)
       .filter((value): value is string => Boolean(value))
 
@@ -53,7 +65,7 @@ export async function getProducts() {
       .sort((a, b) => a.localeCompare(b))
 
     const sizeLookup = new Map<string, number>()
-    ;(summary as SummaryEntry[]).forEach(entry => {
+    summary.forEach(entry => {
       const file = entry.output || entry.model
       if (file && typeof entry.compressedKB === 'number') {
         sizeLookup.set(file, entry.compressedKB)

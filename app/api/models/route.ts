@@ -1,16 +1,31 @@
 import { NextResponse } from 'next/server'
-import summary from '../../../reports/models/summary.json'
+import fs from 'fs'
+import path from 'path'
 
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
+const SUMMARY_JSON_PATH = path.join(process.cwd(), 'reports', 'models', 'summary.json')
 
 type SummaryEntry = {
   output?: string
   model?: string
+  compressedKB?: number
+}
+
+function getSummary(): SummaryEntry[] {
+  try {
+    if (fs.existsSync(SUMMARY_JSON_PATH)) {
+      return JSON.parse(fs.readFileSync(SUMMARY_JSON_PATH, 'utf8'))
+    }
+  } catch (e) {
+    console.warn('Could not read summary.json:', e)
+  }
+  return []
 }
 
 export async function GET() {
   try {
-    const entries = (summary as SummaryEntry[])
+    const summary = getSummary()
+    const entries = summary
       .map(entry => entry.output || entry.model)
       .filter((value): value is string => Boolean(value))
 
