@@ -1658,11 +1658,24 @@ export default function Page() {
     const { DynamicTexture } = require('@babylonjs/core')
     const { StandardMaterial } = require('@babylonjs/core')
 
-    const offset = 1.2 // Distance from the model to avoid overlap
-    const labelOffset = 0.3
-    const tickSize = 0.08 // Size of the end ticks
+    const center = Vector3.Center(min, max)
+    const camera = cameraRef.current
+    const isFront = camera ? camera.position.z >= center.z : true
+    const isRight = camera ? camera.position.x >= center.x : true
+    const baseOffset = Math.max(0.25, Math.min(0.8, Math.max(width, depth) * 0.12))
+    const offset = baseOffset // Distance from the model to avoid overlap
+    const labelOffset = baseOffset + 0.1
+    const tickSize = 0.05 // Size of the end ticks
     const lineColor = new Color3(0, 0, 0) // Black
     const totalRoot = new TransformNode('__totalDimensions', scene)
+
+    // Helper to create persistent line
+    const createLine = (name: string, points: Vector3[]) => {
+      const mesh = MeshBuilder.CreateLines(name, { points, updatable: true }, scene)
+      mesh.color = lineColor
+      mesh.parent = totalRoot
+      return mesh
+    }
 
     // Helper to create text label
     const createLabel = (
@@ -1736,157 +1749,115 @@ export default function Page() {
     // --- WIDTH (Along X axis, static position at front) ---
     // Line along X axis, always at the front (max Z) regardless of camera rotation
     const widthY = min.y
-    const widthZ = max.z + offset // Always at front (maximum Z)
+    const widthZ = isFront ? max.z + offset : min.z - offset
 
-    const widthLine = MeshBuilder.CreateLines(
-      'totalDim_width',
-      {
-        points: [new Vector3(min.x, widthY, widthZ), new Vector3(max.x, widthY, widthZ)],
-      },
-      scene
-    )
-    widthLine.color = lineColor
-    widthLine.parent = totalRoot
+    createLine('totalDim_width', [
+      new Vector3(min.x, widthY, widthZ),
+      new Vector3(max.x, widthY, widthZ),
+    ])
 
     // Ticks for Width (Vertical)
-    const widthTick1 = MeshBuilder.CreateLines(
-      'totalDim_width_tick1',
-      {
-        points: [
-          new Vector3(min.x, widthY - tickSize, widthZ),
-          new Vector3(min.x, widthY + tickSize, widthZ),
-        ],
-      },
-      scene
-    )
-    widthTick1.color = lineColor
-    widthTick1.parent = totalRoot
+    createLine('totalDim_width_tick1', [
+      new Vector3(min.x, widthY - tickSize, widthZ),
+      new Vector3(min.x, widthY + tickSize, widthZ),
+    ])
 
-    const widthTick2 = MeshBuilder.CreateLines(
-      'totalDim_width_tick2',
-      {
-        points: [
-          new Vector3(max.x, widthY - tickSize, widthZ),
-          new Vector3(max.x, widthY + tickSize, widthZ),
-        ],
-      },
-      scene
-    )
-    widthTick2.color = lineColor
-    widthTick2.parent = totalRoot
+    createLine('totalDim_width_tick2', [
+      new Vector3(max.x, widthY - tickSize, widthZ),
+      new Vector3(max.x, widthY + tickSize, widthZ),
+    ])
 
     // Width Label - Aligned with X axis, positioned further away
     // Text should run left-to-right along the line.
     createLabel(
       formatMeasurement(width),
-      new Vector3((min.x + max.x) / 2, min.y, widthZ + labelOffset),
+      new Vector3((min.x + max.x) / 2, min.y, widthZ + (isFront ? labelOffset : -labelOffset)),
       {
-      flat: true,
-      rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
+        flat: true,
+        rotationY: isFront ? Math.PI : 0,
       }
     )
 
     // --- HEIGHT (Along Y axis, static position at left-front corner) ---
     // Line along Y axis, always at the left-front corner regardless of camera rotation
-    const heightX = min.x - offset // Always at left side (minimum X)
-    const heightZ = min.z - offset // Always at front (minimum Z)
+    const heightX = isRight ? min.x - offset : max.x + offset
+    const heightZ = isFront ? max.z + offset : min.z - offset
 
-    const heightLine = MeshBuilder.CreateLines(
-      'totalDim_height',
-      {
-        points: [new Vector3(heightX, min.y, heightZ), new Vector3(heightX, max.y, heightZ)],
-      },
-      scene
-    )
-    heightLine.color = lineColor
-    heightLine.parent = totalRoot
+    createLine('totalDim_height', [
+      new Vector3(heightX, min.y, heightZ),
+      new Vector3(heightX, max.y, heightZ),
+    ])
 
     // Ticks for Height (Horizontal along X)
-    const heightTick1 = MeshBuilder.CreateLines(
-      'totalDim_height_tick1',
-      {
-        points: [
-          new Vector3(heightX - tickSize, min.y, heightZ),
-          new Vector3(heightX + tickSize, min.y, heightZ),
-        ],
-      },
-      scene
-    )
-    heightTick1.color = lineColor
-    heightTick1.parent = totalRoot
+    createLine('totalDim_height_tick1', [
+      new Vector3(heightX - tickSize, min.y, heightZ),
+      new Vector3(heightX + tickSize, min.y, heightZ),
+    ])
 
-    const heightTick2 = MeshBuilder.CreateLines(
-      'totalDim_height_tick2',
-      {
-        points: [
-          new Vector3(heightX - tickSize, max.y, heightZ),
-          new Vector3(heightX + tickSize, max.y, heightZ),
-        ],
-      },
-      scene
-    )
-    heightTick2.color = lineColor
-    heightTick2.parent = totalRoot
+    createLine('totalDim_height_tick2', [
+      new Vector3(heightX - tickSize, max.y, heightZ),
+      new Vector3(heightX + tickSize, max.y, heightZ),
+    ])
 
     // Height Label - Upright, next to line, positioned further away
     createLabel(
       formatMeasurement(height),
-      new Vector3(heightX - (labelOffset + 0.2), (min.y + max.y) / 2, heightZ)
+      new Vector3(heightX + (isRight ? -labelOffset : labelOffset), (min.y + max.y) / 2, heightZ)
     )
 
     // --- DEPTH (Along Z axis, static position at right side) ---
     // Line along Z axis, always at the right (max X) regardless of camera rotation
-    const depthX = max.x + offset // Always at right side (maximum X)
+    const depthX = isRight ? max.x + offset : min.x - offset
     const depthY = min.y
 
-    const depthLine = MeshBuilder.CreateLines(
-      'totalDim_depth',
-      {
-        points: [new Vector3(depthX, depthY, min.z), new Vector3(depthX, depthY, max.z)],
-      },
-      scene
-    )
-    depthLine.color = lineColor
-    depthLine.parent = totalRoot
+    createLine('totalDim_depth', [
+      new Vector3(depthX, depthY, min.z),
+      new Vector3(depthX, depthY, max.z),
+    ])
 
     // Ticks for Depth (Horizontal along X)
-    const depthTick1 = MeshBuilder.CreateLines(
-      'totalDim_depth_tick1',
-      {
-        points: [
-          new Vector3(depthX - tickSize, depthY, min.z),
-          new Vector3(depthX + tickSize, depthY, min.z),
-        ],
-      },
-      scene
-    )
-    depthTick1.color = lineColor
-    depthTick1.parent = totalRoot
+    createLine('totalDim_depth_tick1', [
+      new Vector3(depthX - tickSize, depthY, min.z),
+      new Vector3(depthX + tickSize, depthY, min.z),
+    ])
 
-    const depthTick2 = MeshBuilder.CreateLines(
-      'totalDim_depth_tick2',
-      {
-        points: [
-          new Vector3(depthX - tickSize, depthY, max.z),
-          new Vector3(depthX + tickSize, depthY, max.z),
-        ],
-      },
-      scene
-    )
-    depthTick2.color = lineColor
-    depthTick2.parent = totalRoot
+    createLine('totalDim_depth_tick2', [
+      new Vector3(depthX - tickSize, depthY, max.z),
+      new Vector3(depthX + tickSize, depthY, max.z),
+    ])
 
     // Depth Label - Aligned with Z axis, positioned further away
     // Text should run along Z axis.
     createLabel(
       formatMeasurement(depth),
-      new Vector3(depthX + (labelOffset + 0.2), depthY, (min.z + max.z) / 2),
+      new Vector3(depthX + (isRight ? labelOffset : -labelOffset), depthY, (min.z + max.z) / 2),
       {
-      flat: true,
-      rotationY: Math.PI / 2, // Rotated to face outwards
+        flat: true,
+        rotationY: isRight ? Math.PI / 2 : -Math.PI / 2,
       }
     )
   }
+
+  // Keep measurements aligned to camera view
+  useEffect(() => {
+    const camera = cameraRef.current
+    if (!camera) return
+
+    let rafId = 0
+    const handle = camera.onViewMatrixChangedObservable.add(() => {
+      if (!settingsRef.current.showMeasurements) return
+      if (rafId) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        updateTotalDimensions()
+      })
+    })
+
+    return () => {
+      camera.onViewMatrixChangedObservable.remove(handle)
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [sceneReady])
 
   // Shadow control effect
   useEffect(() => {
