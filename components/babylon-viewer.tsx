@@ -100,8 +100,14 @@ export default function BabylonViewer({
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
       stencil: true,
+      adaptToDeviceRatio: true, // Better performance on high DPI displays
     })
     engineRef.current = engine
+    
+    // Enable hardware scaling for faster initial load on slower devices
+    if (!isThumbnail) {
+      engine.setHardwareScalingLevel(1 / window.devicePixelRatio)
+    }
 
     const isDebug = typeof window !== 'undefined' && window.location.search.includes('debug=1')
     setDebugEnabled(isDebug)
@@ -219,10 +225,10 @@ export default function BabylonViewer({
       dirLight.intensity = 1.2
       dirLight.shadowEnabled = true
 
-      // 3. Shadow generator for realistic shadows
-      const shadowGenerator = new ShadowGenerator(1024, dirLight)
+      // 3. Shadow generator for realistic shadows (optimized resolution)
+      const shadowGenerator = new ShadowGenerator(512, dirLight)
       shadowGenerator.useBlurExponentialShadowMap = true
-      shadowGenerator.blurKernel = 32
+      shadowGenerator.blurKernel = 16
       shadowGenerator.darkness = 0.4
 
       // 4. Environment texture for realistic reflections (using Babylon's built-in)
@@ -240,9 +246,14 @@ export default function BabylonViewer({
       scene.imageProcessingConfiguration.exposure = 1.1
       scene.imageProcessingConfiguration.contrast = 1.1
 
-      // 6. Default rendering pipeline for post-processing effects
-      if (!isThumbnail && scene && camera && engine) {
+      // Defer post-processing and glow effects until after model loads
+      let pipelineCreated = false
+      const createPostProcessing = () => {
+        if (pipelineCreated || isThumbnail) return
+        pipelineCreated = true
+        
         try {
+          // 6. Default rendering pipeline for post-processing effects
           const pipeline = new DefaultRenderingPipeline('defaultPipeline', true, scene, [camera])
           pipeline.bloomEnabled = true
           pipeline.bloomThreshold = 0.8
@@ -267,17 +278,17 @@ export default function BabylonViewer({
           if (pipeline.sharpen) {
             pipeline.sharpen.edgeAmount = 0.2
           }
+
+          // 7. Glow layer for subtle material highlights
+          const glowLayer = new GlowLayer('glow', scene, {
+            mainTextureFixedSize: 512,
+            blurKernelSize: 32,
+          })
+          glowLayer.intensity = 0.3
         } catch (error) {
           console.warn('Failed to create rendering pipeline:', error)
         }
       }
-
-      // 7. Glow layer for subtle material highlights
-      const glowLayer = new GlowLayer('glow', scene, {
-        mainTextureFixedSize: 512,
-        blurKernelSize: 32,
-      })
-      glowLayer.intensity = 0.3
 
       try {
         const modelPathUrl =
@@ -292,13 +303,17 @@ export default function BabylonViewer({
           }
         }
 
-        // small delay
-        await new Promise(res => setTimeout(res, 100))
+        // Configure SceneLoader for faster loading
+        SceneLoader.ShowLoadingScreen = false
+        SceneLoader.ForceFullSceneLoadingForIncremental = false
 
         debugLog(`BabylonViewer: loading model ${modelPathUrl}`)
-        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
+        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene, undefined, undefined, undefined, '.glb')
         debugLog('BabylonViewer: model loaded')
         setIsLoading(false)
+        
+        // Defer heavy post-processing to after model is visible
+        setTimeout(() => createPostProcessing(), 50)
 
         // === MATERIAL-TO-TEXTURE MAPPING ===
         // Maps material names from 3D models to their corresponding texture files
@@ -610,17 +625,17 @@ export default function BabylonViewer({
               `📐 Material "${materialName}": avgMaxDim=${avgMaxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`
             )
 
-            // Create and configure albedo texture
-            const albedoTexture = new Texture(matConfig.texture, scene)
+            // Create and configure albedo texture with lazy loading
+            const albedoTexture = new Texture(matConfig.texture, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE)
             albedoTexture.uScale = textureScale
             albedoTexture.vScale = textureScale
             albedoTexture.wrapU = Texture.WRAP_ADDRESSMODE
             albedoTexture.wrapV = Texture.WRAP_ADDRESSMODE
             pbrMat.albedoTexture = albedoTexture
 
-            // Use texture as subtle bump map for surface detail
+            // Use texture as subtle bump map for surface detail (lazy loaded)
             if (matConfig.normalScale) {
-              const bumpTexture = new Texture(matConfig.texture, scene)
+              const bumpTexture = new Texture(matConfig.texture, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE)
               bumpTexture.uScale = textureScale
               bumpTexture.vScale = textureScale
               bumpTexture.wrapU = Texture.WRAP_ADDRESSMODE

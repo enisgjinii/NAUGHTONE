@@ -367,6 +367,9 @@ export default function MultiModelViewer({
       throw new Error(`Model file not found: ${modelPath}`)
     }
 
+    // Configure SceneLoader for faster loading
+    SceneLoader.ShowLoadingScreen = false
+    
     // Load the model
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
     const meshes = result.meshes.filter(m => m.name !== '__root__')

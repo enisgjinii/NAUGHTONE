@@ -1964,6 +1964,9 @@ export default function Page() {
     const response = await fetch(fullPath, { method: 'HEAD' })
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
+    // Configure SceneLoader for faster loading
+    SceneLoader.ShowLoadingScreen = false
+    
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
 
     // Bake all transforms so meshes can be cloned without hierarchy issues
@@ -3451,8 +3454,8 @@ export default function Page() {
         for (const savedModel of designState.models) {
           await addModel(savedModel.modelId)
 
-          // Wait a bit for the model to be added
-          await new Promise(resolve => setTimeout(resolve, 100))
+          // Wait a bit for the model to be added (reduced delay)
+          await new Promise(resolve => setTimeout(resolve, 10))
 
           // Find the newly added model and update its transform
           const placedModel = placedModelsRef.current.find(m => m.id === savedModel.id)
