@@ -309,7 +309,7 @@ export default function BabylonViewer({
         SceneLoader.ForceFullSceneLoadingForIncremental = false
 
         debugLog(`BabylonViewer: loading model ${modelPathUrl}`)
-        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene, undefined, undefined, undefined, '.glb')
+        await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
         debugLog('BabylonViewer: model loaded')
         setIsLoading(false)
         
