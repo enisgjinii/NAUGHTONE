@@ -2390,8 +2390,9 @@ export default function Page() {
           mesh.material = fabricMat
           materialKind = 'fabric'
         } else if (matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')) {
-          // P4- Oak material - Oak Wood texture
+          // P4- Oak material - Oak Wood texture (same approach as applyMaterial)
           console.log(`    ✅ Matched: P4- Oak (wood)`)
+          
           const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
           const woodTexture = new Texture(
             '/textures/wood-024_oak-european-1_d_03.png',
@@ -2401,18 +2402,18 @@ export default function Page() {
             Texture.TRILINEAR_SAMPLINGMODE
           )
 
-          // Generate UVs if missing
+          // Check if mesh has UV coordinates
           const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+          console.log(`    UV check for "${mesh.name}": hasUVs = ${hasUVs}`)
+
+          // If no UVs, generate box projection UVs
           if (!hasUVs && mesh.geometry) {
             try {
               const positions = mesh.getVerticesData('position')
               if (positions) {
-                let minX = Infinity,
-                  maxX = -Infinity
-                let minZ = Infinity,
-                  maxZ = -Infinity
-                let minY = Infinity,
-                  maxY = -Infinity
+                let minX = Infinity, maxX = -Infinity
+                let minZ = Infinity, maxZ = -Infinity
+                let minY = Infinity, maxY = -Infinity
 
                 for (let i = 0; i < positions.length; i += 3) {
                   const x = positions[i]
@@ -2464,13 +2465,14 @@ export default function Page() {
                   uvs.push(u, v)
                 }
                 mesh.setVerticesData('uv', uvs)
+                console.log(`    Generated UVs for "${mesh.name}"`)
               }
             } catch {
               // Silent fail
             }
           }
 
-          // Calculate mesh dimensions for scaling
+          // Calculate mesh dimensions for scaling (same as applyMaterial)
           mesh.computeWorldMatrix(true)
           const boundingBox = mesh.getBoundingInfo().boundingBox
           const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
@@ -2484,16 +2486,20 @@ export default function Page() {
           }
           finalScale = Math.max(finalScale, 2.0)
 
+          console.log(`    Texture scale for "${mesh.name}": ${finalScale} (maxDim: ${maxDim})`)
+
           woodTexture.uScale = finalScale
           woodTexture.vScale = finalScale
           woodTexture.wrapU = Texture.WRAP_ADDRESSMODE
           woodTexture.wrapV = Texture.WRAP_ADDRESSMODE
 
+          // Apply texture as diffuse (same properties as applyMaterial)
           woodMat.diffuseTexture = woodTexture
           woodMat.diffuseColor = new Color3(1, 1, 1)
-          woodMat.specularColor = new Color3(0.15, 0.15, 0.15)
-          woodMat.specularPower = 32
-          woodMat.backFaceCulling = false
+          woodMat.specularColor = new Color3(0.05, 0.05, 0.05)
+          woodMat.specularPower = 4
+          woodMat.emissiveColor = new Color3(0, 0, 0)
+          woodMat.backFaceCulling = true
           woodMat.twoSidedLighting = true
           mesh.material = woodMat
           materialKind = 'wood'
