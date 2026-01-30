@@ -1,7 +1,40 @@
-import { Scene, Tools } from '@babylonjs/core'
+import { Scene, Tools, Vector3, ArcRotateCamera } from '@babylonjs/core'
 import { GLTF2Export } from '@babylonjs/serializers'
 import jsPDF from 'jspdf'
 import QRCode from 'qrcode'
+
+// Image quality presets
+export type ImageQuality = 'standard' | 'high' | 'ultra' | 'print'
+
+export interface ImageExportOptions {
+  quality: ImageQuality
+  transparent?: boolean
+  padding?: number
+}
+
+export interface PDFExportOptions {
+  includeModelList?: boolean
+  includeDimensions?: boolean
+  includeDate?: boolean
+  orientation?: 'portrait' | 'landscape'
+  paperSize?: 'a4' | 'a3' | 'letter'
+  quality?: ImageQuality
+  companyLogo?: string
+  notes?: string
+}
+
+export interface GLBExportOptions {
+  includeTextures?: boolean
+  optimizeMeshes?: boolean
+}
+
+// Quality presets for image export
+const qualityPresets = {
+  standard: { width: 1920, height: 1080 },
+  high: { width: 3840, height: 2160 },
+  ultra: { width: 7680, height: 4320 },
+  print: { width: 4961, height: 3508 }, // A3 at 300 DPI
+}
 
 /**
  * Generate a high-resolution screenshot from the Babylon scene
@@ -32,66 +65,218 @@ export async function generateHighResImage(
 }
 
 /**
+ * Generate image with quality options
+ */
+export async function generateImageWithQuality(
+  scene: Scene,
+  options: ImageExportOptions = { quality: 'high' }
+): Promise<Blob> {
+  const { width, height } = qualityPresets[options.quality]
+  return generateHighResImage(scene, width, height)
+}
+
+/**
+ * Generate multiple viewport images for PDF
+ */
+export async function generateMultiViewImages(
+  scene: Scene,
+  quality: ImageQuality = 'high'
+): Promise<{ main: Blob; top?: Blob; front?: Blob }> {
+  const camera = scene.activeCamera as ArcRotateCamera
+  if (!camera) throw new Error('No camera found')
+
+  const originalAlpha = camera.alpha
+  const originalBeta = camera.beta
+  const originalRadius = camera.radius
+  const originalTarget = camera.target.clone()
+
+  const { width, height } = qualityPresets[quality]
+
+  // Main view (perspective)
+  const main = await generateHighResImage(scene, width, height)
+
+  // Restore camera
+  camera.alpha = originalAlpha
+  camera.beta = originalBeta
+  camera.radius = originalRadius
+  camera.target = originalTarget
+
+  return { main }
+}
+
+/**
  * Generate PDF with scene screenshot and model information
  */
 export async function generatePDF(
   scene: Scene,
-  placedModels: Array<{ modelId: number; count: number }>
+  placedModels: Array<{ modelId: number; count: number; name?: string; code?: string }>,
+  options: PDFExportOptions = {}
 ): Promise<Blob> {
+  const {
+    includeModelList = true,
+    includeDimensions = true,
+    includeDate = true,
+    orientation = 'landscape',
+    paperSize = 'a4',
+    quality = 'high',
+    notes = '',
+  } = options
+
   // Create PDF
   const pdf = new jsPDF({
-    orientation: 'landscape',
+    orientation,
     unit: 'mm',
-    format: 'a4',
+    format: paperSize,
   })
 
-  // Add title
-  pdf.setFontSize(20)
-  pdf.text('3D Design Export', 20, 20)
+  const pageWidth = pdf.internal.pageSize.getWidth()
+  const pageHeight = pdf.internal.pageSize.getHeight()
+  const margin = 15
 
-  // Add date
-  pdf.setFontSize(10)
-  pdf.text(`Generated: ${new Date().toLocaleString()}`, 20, 30)
+  // Add header with gradient-like effect
+  pdf.setFillColor(30, 30, 30)
+  pdf.rect(0, 0, pageWidth, 25, 'F')
 
-  // Capture scene screenshot
-  const imageBlob = await generateHighResImage(scene, 1920, 1080)
+  // Title
+  pdf.setTextColor(255, 255, 255)
+  pdf.setFontSize(18)
+  pdf.setFont('helvetica', 'bold')
+  pdf.text('3D DESIGN SPECIFICATION', margin, 16)
+
+  // Date on the right
+  if (includeDate) {
+    pdf.setFontSize(9)
+    pdf.setFont('helvetica', 'normal')
+    const dateStr = new Date().toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+    pdf.text(dateStr, pageWidth - margin - pdf.getTextWidth(dateStr), 16)
+  }
+
+  // Reset text color
+  pdf.setTextColor(0, 0, 0)
+
+  // Capture scene screenshot with specified quality
+  const { width, height } = qualityPresets[quality]
+  const imageBlob = await generateHighResImage(scene, width, height)
   const imageUrl = URL.createObjectURL(imageBlob)
 
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
-      // Add image to PDF (centered, scaled to fit)
-      const imgWidth = 250
-      const imgHeight = (img.height * imgWidth) / img.width
-      pdf.addImage(img, 'PNG', 20, 40, imgWidth, imgHeight)
+      try {
+        // Calculate image dimensions (fill most of the width)
+        const availableWidth = pageWidth - (margin * 2)
+        const maxImgHeight = orientation === 'landscape' ? 110 : 150
+        let imgWidth = availableWidth
+        let imgHeight = (img.height * imgWidth) / img.width
+        
+        if (imgHeight > maxImgHeight) {
+          imgHeight = maxImgHeight
+          imgWidth = (img.width * imgHeight) / img.height
+        }
 
-      // Add model summary
-      let yPos = 40 + imgHeight + 15
-      pdf.setFontSize(14)
-      pdf.text('Model Summary', 20, yPos)
+        // Center the image
+        const imgX = (pageWidth - imgWidth) / 2
+        const imgY = 32
 
-      yPos += 10
-      pdf.setFontSize(10)
+        // Add shadow effect (gray rectangle behind image)
+        pdf.setFillColor(220, 220, 220)
+        pdf.roundedRect(imgX + 2, imgY + 2, imgWidth, imgHeight, 2, 2, 'F')
+        
+        // Add image with border
+        pdf.addImage(img, 'PNG', imgX, imgY, imgWidth, imgHeight)
+        pdf.setDrawColor(200, 200, 200)
+        pdf.setLineWidth(0.5)
+        pdf.roundedRect(imgX, imgY, imgWidth, imgHeight, 2, 2, 'S')
 
-      if (placedModels.length === 0) {
-        pdf.text('No models placed', 20, yPos)
-      } else {
-        placedModels.forEach(model => {
-          pdf.text(`Model ${model.modelId}: ${model.count} instance(s)`, 20, yPos)
-          yPos += 7
-        })
+        let yPos = imgY + imgHeight + 15
+
+        // Model Summary Section
+        if (includeModelList && placedModels.length > 0) {
+          // Section header
+          pdf.setFillColor(245, 245, 245)
+          pdf.rect(margin, yPos - 5, pageWidth - (margin * 2), 8, 'F')
+          pdf.setFontSize(11)
+          pdf.setFont('helvetica', 'bold')
+          pdf.text('CONFIGURATION DETAILS', margin + 3, yPos)
+          yPos += 10
+
+          // Table headers
+          pdf.setFillColor(30, 30, 30)
+          pdf.rect(margin, yPos, pageWidth - (margin * 2), 7, 'F')
+          pdf.setTextColor(255, 255, 255)
+          pdf.setFontSize(9)
+          pdf.setFont('helvetica', 'bold')
+          pdf.text('Model Name', margin + 3, yPos + 5)
+          pdf.text('Code', margin + 100, yPos + 5)
+          pdf.text('Qty', pageWidth - margin - 15, yPos + 5)
+          yPos += 10
+
+          // Reset for table body
+          pdf.setTextColor(0, 0, 0)
+          pdf.setFont('helvetica', 'normal')
+          pdf.setFontSize(9)
+
+          let alternate = false
+          placedModels.forEach(model => {
+            if (alternate) {
+              pdf.setFillColor(250, 250, 250)
+              pdf.rect(margin, yPos - 4, pageWidth - (margin * 2), 6, 'F')
+            }
+            const modelName = model.name || `Model ${model.modelId}`
+            const modelCode = model.code || '-'
+            pdf.text(modelName.substring(0, 50), margin + 3, yPos)
+            pdf.text(modelCode, margin + 100, yPos)
+            pdf.text(String(model.count), pageWidth - margin - 10, yPos)
+            yPos += 6
+            alternate = !alternate
+          })
+
+          // Total
+          const totalCount = placedModels.reduce((sum, m) => sum + m.count, 0)
+          yPos += 3
+          pdf.setDrawColor(30, 30, 30)
+          pdf.setLineWidth(0.3)
+          pdf.line(margin, yPos - 2, pageWidth - margin, yPos - 2)
+          pdf.setFont('helvetica', 'bold')
+          pdf.setFontSize(10)
+          pdf.text('Total Items:', margin + 3, yPos + 3)
+          pdf.text(String(totalCount), pageWidth - margin - 10, yPos + 3)
+          yPos += 12
+        }
+
+        // Notes section
+        if (notes) {
+          pdf.setFillColor(255, 250, 230)
+          pdf.rect(margin, yPos, pageWidth - (margin * 2), 20, 'F')
+          pdf.setFontSize(9)
+          pdf.setFont('helvetica', 'bold')
+          pdf.text('Notes:', margin + 3, yPos + 5)
+          pdf.setFont('helvetica', 'normal')
+          const splitNotes = pdf.splitTextToSize(notes, pageWidth - (margin * 2) - 6)
+          pdf.text(splitNotes, margin + 3, yPos + 10)
+        }
+
+        // Footer
+        pdf.setFillColor(245, 245, 245)
+        pdf.rect(0, pageHeight - 12, pageWidth, 12, 'F')
+        pdf.setFontSize(8)
+        pdf.setTextColor(100, 100, 100)
+        pdf.text('Generated by 3D Furniture Configurator', margin, pageHeight - 5)
+        pdf.text(`Page 1 of 1`, pageWidth - margin - 20, pageHeight - 5)
+
+        // Convert to blob
+        const pdfBlob = pdf.output('blob')
+        URL.revokeObjectURL(imageUrl)
+        resolve(pdfBlob)
+      } catch (error) {
+        reject(error)
       }
-
-      // Add total count
-      const totalCount = placedModels.reduce((sum, m) => sum + m.count, 0)
-      yPos += 5
-      pdf.setFontSize(12)
-      pdf.text(`Total Models: ${totalCount}`, 20, yPos)
-
-      // Convert to blob
-      const pdfBlob = pdf.output('blob')
-      URL.revokeObjectURL(imageUrl)
-      resolve(pdfBlob)
     }
     img.onerror = reject
     img.src = imageUrl
@@ -99,9 +284,14 @@ export async function generatePDF(
 }
 
 /**
- * Export scene as GLB file
+ * Export scene as GLB file with options
  */
-export async function exportGLB(scene: Scene): Promise<Blob> {
+export async function exportGLB(
+  scene: Scene,
+  options: GLBExportOptions = {}
+): Promise<Blob> {
+  const { includeTextures = true } = options
+  
   return new Promise((resolve, reject) => {
     try {
       // Get only visible meshes (exclude templates and helpers)
@@ -126,7 +316,10 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
         return
       }
 
-      GLTF2Export.GLBAsync(scene, 'design', {
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
+      const filename = `design-${timestamp}`
+
+      GLTF2Export.GLBAsync(scene, filename, {
         shouldExportNode: node => {
           // Exclude specific system nodes and helpers
           const name = node.name.toLowerCase()
@@ -156,9 +349,12 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
 
           return true
         },
+        exportWithoutWaitingForScene: false,
+        shouldExportAnimation: () => false,
       })
         .then(glb => {
-          const blob = new Blob([glb.glTFFiles['design.glb']], {
+          const glbFile = glb.glTFFiles[`${filename}.glb`]
+          const blob = new Blob([glbFile], {
             type: 'model/gltf-binary',
           })
           resolve(blob)
@@ -168,6 +364,17 @@ export async function exportGLB(scene: Scene): Promise<Blob> {
       reject(error)
     }
   })
+}
+
+/**
+ * Get GLB file size estimate
+ */
+export function formatFileSize(bytes: number): string {
+  if (bytes === 0) return '0 Bytes'
+  const k = 1024
+  const sizes = ['Bytes', 'KB', 'MB', 'GB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }
 
 /**
@@ -214,4 +421,91 @@ export function downloadDataUrl(dataUrl: string, filename: string) {
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+}
+/**
+ * Compress a PNG image to JPEG with configurable quality
+ * Optionally resize to reduce file size while maintaining sharpness
+ */
+export async function compressImageToJpeg(
+  imageBlob: Blob,
+  quality: number = 0.8,
+  maxWidth?: number,
+  maxHeight?: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const img = new Image()
+      img.onload = () => {
+        let targetWidth = img.width
+        let targetHeight = img.height
+
+        // Resize if max dimensions are provided
+        if (maxWidth && maxHeight) {
+          const aspectRatio = img.width / img.height
+          if (img.width > maxWidth || img.height > maxHeight) {
+            if (aspectRatio > maxWidth / maxHeight) {
+              targetWidth = maxWidth
+              targetHeight = Math.round(maxWidth / aspectRatio)
+            } else {
+              targetHeight = maxHeight
+              targetWidth = Math.round(maxHeight * aspectRatio)
+            }
+          }
+        }
+
+        const canvas = document.createElement('canvas')
+        canvas.width = targetWidth
+        canvas.height = targetHeight
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('Failed to get canvas context'))
+          return
+        }
+        
+        // Use high-quality image scaling
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
+        
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve(blob)
+            } else {
+              reject(new Error('Failed to create JPEG blob'))
+            }
+          },
+          'image/jpeg',
+          quality
+        )
+      }
+      img.onerror = () => reject(new Error('Failed to load image'))
+      img.src = event.target?.result as string
+    }
+    reader.onerror = () => reject(new Error('Failed to read image blob'))
+    reader.readAsDataURL(imageBlob)
+  })
+}
+
+/**
+ * Optimize image for email based on quality level
+ * Balances visual quality with file size for email delivery
+ */
+export async function optimizeImageForEmail(
+  imageBlob: Blob,
+  quality: 'standard' | 'high' | 'ultra'
+): Promise<Blob> {
+  // Standard quality: high JPEG quality, keeps original 1920x1080
+  if (quality === 'standard') {
+    return compressImageToJpeg(imageBlob, 0.92)
+  }
+
+  // High quality: slightly reduced JPEG quality, resize to 2560x1440 (2.5K)
+  if (quality === 'high') {
+    return compressImageToJpeg(imageBlob, 0.88, 2560, 1440)
+  }
+
+  // Ultra quality: resize to 3840x2160 (4K) with good compression
+  return compressImageToJpeg(imageBlob, 0.85, 3840, 2160)
 }

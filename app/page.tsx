@@ -190,6 +190,7 @@ export default function Page() {
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
   const cameraRef = useRef<ArcRotateCamera | null>(null)
+  const sharedDesignLoadedRef = useRef<boolean>(false)
 
   // Helper to get current transform Y value
   const getPanelTransformY = () => {
@@ -361,6 +362,7 @@ export default function Page() {
     return [...product1Files, ...product2Files]
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
+  const catalogProductsRef = useRef<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
   const [productLine, setProductLine] = useState<'product1' | 'product2'>(
@@ -443,6 +445,7 @@ export default function Page() {
         }
 
         setCatalogProducts(products)
+        catalogProductsRef.current = products
         setCatalogLoading(false)
       } catch (error) {
         console.error('Error in catalog init:', error)
@@ -2023,19 +2026,22 @@ export default function Page() {
       return modelTemplates.get(modelId)!
     }
 
-    // Determine the correct path based on the catalog entry (preferred)
-    const product = catalogProducts.find(p => p.id === modelId)
+    // Use ref to get latest catalog products (avoids stale closure issues)
+    const products = catalogProductsRef.current
+    const product = products.find(p => p.id === modelId)
     const productFile = product?.file || ''
 
     let modelPath: string
     if (productFile) {
       modelPath = productFile.startsWith('/') ? productFile : `/${productFile}`
+      console.log(`Loading model ${modelId} from catalog: ${modelPath}`)
     } else {
       // Fallback if catalog entry is missing
       const modelNum = modelId > 100 ? modelId - 100 : modelId
       const paddedNum = modelNum.toString().padStart(2, '0')
       const fallbackFolder = modelId > 100 ? 'P3' : 'P4'
       modelPath = `/models-compressed/${fallbackFolder}/Model_${paddedNum}.glb`
+      console.warn(`Model ${modelId} not in catalog, using fallback: ${modelPath}`)
     }
 
     const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
@@ -3558,14 +3564,27 @@ export default function Page() {
     try {
       const modelsSummary = Object.entries(placedCounts)
         .filter(([, count]) => count > 0)
-        .map(([id, count]) => ({ modelId: parseInt(id), count }))
+        .map(([id, count]) => {
+          const product = catalogProducts.find((p) => p.id === parseInt(id))
+          return { 
+            modelId: parseInt(id), 
+            count,
+            name: product?.name || `Model ${id}`,
+            code: product?.code || undefined
+          }
+        })
 
-      const pdfBlob = await generatePDF(scene, modelsSummary)
-      downloadBlob(pdfBlob, `design-${Date.now()}.pdf`)
+      const pdfBlob = await generatePDF(scene, modelsSummary, {
+        quality: 'high',
+        includeModelList: true,
+        includeDate: true,
+      })
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
+      downloadBlob(pdfBlob, `design-${timestamp}.pdf`)
       setToast({
         open: true,
         title: 'PDF Generated!',
-        description: 'Your design has been downloaded.',
+        description: 'Your design specification has been downloaded.',
         type: 'success',
       })
     } catch (error) {
@@ -3581,18 +3600,27 @@ export default function Page() {
     }
   }
 
-  const handleExportImage = async () => {
+  const handleExportImage = async (quality: 'standard' | 'high' | 'ultra' = 'high') => {
     const scene = sceneRef.current
     if (!scene) return
 
     setIsExporting(true)
     try {
-      const imageBlob = await generateHighResImage(scene, 3840, 2160)
-      downloadBlob(imageBlob, `design-${Date.now()}.png`)
+      // Use quality-based dimensions
+      const qualityDimensions = {
+        standard: { width: 1920, height: 1080 },
+        high: { width: 3840, height: 2160 },
+        ultra: { width: 7680, height: 4320 },
+      }
+      const { width, height } = qualityDimensions[quality]
+      
+      const imageBlob = await generateHighResImage(scene, width, height)
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
+      downloadBlob(imageBlob, `design-${quality}-${timestamp}.png`)
       setToast({
         open: true,
         title: 'Image Exported!',
-        description: 'High-resolution image downloaded.',
+        description: `${quality.charAt(0).toUpperCase() + quality.slice(1)} resolution image (${width}x${height}) downloaded.`,
         type: 'success',
       })
     } catch (error) {
@@ -3624,12 +3652,18 @@ export default function Page() {
 
     setIsExporting(true)
     try {
-      const glbBlob = await exportGLB(scene)
-      downloadBlob(glbBlob, `design-${Date.now()}.glb`)
+      const glbBlob = await exportGLB(scene, { includeTextures: true })
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
+      downloadBlob(glbBlob, `design-${timestamp}.glb`)
+      
+      // Calculate file size for user feedback
+      const fileSizeKB = Math.round(glbBlob.size / 1024)
+      const fileSizeStr = fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
+      
       setToast({
         open: true,
         title: '3D Model Exported!',
-        description: 'GLB file downloaded successfully.',
+        description: `GLB file (${fileSizeStr}) downloaded successfully. Open in any 3D viewer.`,
         type: 'success',
       })
     } catch (error) {
@@ -3645,22 +3679,71 @@ export default function Page() {
     }
   }
 
-  const handleSendEmail = async (email: string, message: string) => {
+  const handleSendEmail = async (
+    email: string, 
+    message: string, 
+    options?: { includePdf: boolean; includeImage: boolean; imageQuality: 'standard' | 'high' | 'ultra' }
+  ) => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
 
+    const { 
+      includePdf = true, 
+      includeImage = true, 
+      imageQuality = 'high' 
+    } = options || {}
+
     try {
-      // Generate PDF and image
-      const modelsSummary = Object.entries(placedCounts)
-        .filter(([, count]) => count > 0)
-        .map(([id, count]) => ({ modelId: parseInt(id), count }))
+      const attachments: Array<{ filename: string; content: string }> = []
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
 
-      const pdfBlob = await generatePDF(scene, modelsSummary)
-      const imageBlob = await generateHighResImage(scene, 1920, 1080)
+      // Generate PDF if requested (always use standard resolution to keep size down)
+      if (includePdf) {
+        const modelsSummary = Object.entries(placedCounts)
+          .filter(([, count]) => count > 0)
+          .map(([id, count]) => {
+            const product = catalogProducts.find((p) => p.id === parseInt(id))
+            return { 
+              modelId: parseInt(id), 
+              count,
+              name: product?.name || `Model ${id}`,
+              code: product?.code || undefined
+            }
+          })
 
-      // Convert blobs to base64
-      const pdfBase64 = await blobToBase64(pdfBlob)
-      const imageBase64 = await blobToBase64(imageBlob)
+        const pdfBlob = await generatePDF(scene, modelsSummary, {
+          quality: 'standard',
+          includeModelList: true,
+          includeDate: true,
+        })
+        const pdfBase64 = await blobToBase64(pdfBlob)
+        attachments.push({
+          filename: `design-specification-${timestamp}.pdf`,
+          content: pdfBase64.split(',')[1],
+        })
+      }
+
+      // Generate image if requested
+      if (includeImage) {
+        const qualityDimensions = {
+          standard: { width: 1920, height: 1080 },
+          high: { width: 3840, height: 2160 },
+          ultra: { width: 7680, height: 4320 },
+        }
+        const { width, height } = qualityDimensions[imageQuality]
+        let imageBlob = await generateHighResImage(scene, width, height)
+        
+        // Optimize for email by compressing high/ultra quality to JPEG
+        const { optimizeImageForEmail } = await import('@/lib/exportUtils')
+        imageBlob = await optimizeImageForEmail(imageBlob, imageQuality)
+        
+        const imageBase64 = await blobToBase64(imageBlob)
+        const extension = imageQuality === 'standard' ? 'png' : 'jpg'
+        attachments.push({
+          filename: `design-${imageQuality}-${timestamp}.${extension}`,
+          content: imageBase64.split(',')[1],
+        })
+      }
 
       // Send email
       const response = await fetch('/api/send-email', {
@@ -3668,18 +3751,9 @@ export default function Page() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: email,
-          subject: '3D Design - Shared with you',
-          message: message || 'Please find your 3D design attached.',
-          attachments: [
-            {
-              filename: `design-${Date.now()}.pdf`,
-              content: pdfBase64.split(',')[1],
-            },
-            {
-              filename: `design-${Date.now()}.png`,
-              content: imageBase64.split(',')[1],
-            },
-          ],
+          subject: '3D Design Specification - Shared with you',
+          message: message || 'Please find your 3D design specification attached.',
+          attachments,
         }),
       })
 
@@ -3725,6 +3799,39 @@ export default function Page() {
         type: 'error',
       })
       throw error
+    }
+  }
+
+  // Generate email preview with scene thumbnail
+  const handleGenerateEmailPreview = async (): Promise<{ image: string; modelCount: number; dimensions: string }> => {
+    const scene = sceneRef.current
+    if (!scene) throw new Error('Scene not ready')
+
+    // Generate a preview image
+    const imageBlob = await generateHighResImage(scene, 800, 450)
+    const imageBase64 = await blobToBase64(imageBlob)
+
+    // Count models
+    const totalModels = Object.values(placedCounts).reduce((sum, count) => sum + count, 0)
+
+    // Calculate approximate dimensions of the design
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    placedModelsRef.current.forEach(model => {
+      const pos = model.rootNode.position
+      minX = Math.min(minX, pos.x)
+      maxX = Math.max(maxX, pos.x)
+      minZ = Math.min(minZ, pos.z)
+      maxZ = Math.max(maxZ, pos.z)
+    })
+    
+    const widthM = totalModels > 0 ? ((maxX - minX) / 1000).toFixed(1) : '0'
+    const depthM = totalModels > 0 ? ((maxZ - minZ) / 1000).toFixed(1) : '0'
+    const dimensions = totalModels > 0 ? `${widthM}m × ${depthM}m` : 'No models placed'
+
+    return {
+      image: imageBase64,
+      modelCount: totalModels,
+      dimensions,
     }
   }
 
@@ -3805,12 +3912,24 @@ export default function Page() {
 
       if (!designParam) return
 
+      // Prevent re-loading if already loaded
+      if (sharedDesignLoadedRef.current) return
+
       // Wait for scene to be ready
       const scene = sceneRef.current
       if (!scene) {
         setTimeout(loadSharedDesign, 500)
         return
       }
+
+      // Wait for catalog to be loaded (critical for model file paths)
+      if (catalogProducts.length === 0) {
+        console.log('Waiting for catalog products to load before restoring design...')
+        return // Will re-run when catalogProducts changes
+      }
+
+      // Mark as loading to prevent duplicates
+      sharedDesignLoadedRef.current = true
 
       try {
         let modelsToLoad: Array<{
@@ -3854,8 +3973,11 @@ export default function Page() {
             description: 'The shared design could not be loaded.',
             type: 'error',
           })
+          sharedDesignLoadedRef.current = false
           return
         }
+
+        console.log(`Loading shared design with ${modelsToLoad.length} models...`)
 
         // Clear existing models
         clearAll()
@@ -3863,6 +3985,7 @@ export default function Page() {
         // Load each model from the saved state
         for (let i = 0; i < modelsToLoad.length; i++) {
           const savedModel = modelsToLoad[i]
+          console.log(`  Loading model ${savedModel.modelId} (${i + 1}/${modelsToLoad.length})`)
           await addModel(savedModel.modelId)
 
           // Wait a bit for the model to be added (reduced delay)
@@ -3899,6 +4022,7 @@ export default function Page() {
         })
       } catch (error) {
         console.error('Error loading shared design:', error)
+        sharedDesignLoadedRef.current = false
         setToast({
           open: true,
           title: 'Load Failed',
@@ -3909,7 +4033,7 @@ export default function Page() {
     }
 
     loadSharedDesign()
-  }, []) // Run once on mount
+  }, [catalogProducts]) // Re-run when catalogProducts is loaded
 
   // Expose for testing
   useEffect(() => {
@@ -4817,7 +4941,7 @@ export default function Page() {
                         justifyContent: 'flex-start',
                         paddingLeft: '16px',
                       }}
-                      onClick={handleExportImage}
+                      onClick={() => handleExportImage()}
                       disabled={isExporting || placedModelsRef.current.length === 0}
                     >
                       <Image size={16} style={{ marginRight: 8 }} />
@@ -4853,7 +4977,10 @@ export default function Page() {
                     Share your design with others
                   </Text>
                   <Flex direction="column" gap="2">
-                    <EmailDialog onSend={handleSendEmail} />
+                    <EmailDialog 
+                      onSend={handleSendEmail} 
+                      onGeneratePreview={handleGenerateEmailPreview}
+                    />
                     <QRDialog onGenerateShare={handleGenerateShare} />
                   </Flex>
                 </Box>
