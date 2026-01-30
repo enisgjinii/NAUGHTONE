@@ -2252,8 +2252,7 @@ export default function Page() {
       })
     }
 
-    applySolid6DefaultMaterial(meshes)
-    applySolid4WoodMaterial(meshes)
+    // Don't apply Solid4/Solid6 functions - let applyNamedMaterials handle based on material names
     applyDefaultModelMaterials(meshes)
 
     // Apply specific materials based on material names from GLB
@@ -2264,13 +2263,6 @@ export default function Page() {
       console.log(`Processing ${targetMeshes.length} meshes`)
 
       for (const mesh of targetMeshes) {
-        // Skip meshes that already have our custom materials applied
-        const currentMatName = mesh.material?.name || ''
-        if (currentMatName.includes('solid6Fabric') || currentMatName.includes('solid4Wood')) {
-          console.log(`  ⏭️ Skipping "${mesh.name}" - already has custom material: "${currentMatName}"`)
-          continue
-        }
-
         const originalMaterialName = mesh.material?.name || ''
         const matName = originalMaterialName.toLowerCase()
         let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
