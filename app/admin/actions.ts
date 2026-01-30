@@ -234,7 +234,8 @@ export async function updateSettings(settings: Record<string, unknown>) {
 
 export async function deleteModel(id: number) {
   try {
-    const filePath = path.join(MODELS_DIR, `Model_${id}.glb`)
+    const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+    const filePath = path.join(modelsDir, `Model_${id}.glb`)
     const thumbPath = path.join(THUMBNAILS_DIR, `MODEL_${id}.png`)
 
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
