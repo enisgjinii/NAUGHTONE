@@ -15,6 +15,7 @@ interface ModelThumbnailProps {
   size?: number
   selected?: boolean
   fallbackIcon?: React.ReactNode
+  onThumbnailReady?: (dataUrl: string) => void
 }
 
 export default function ModelThumbnail({
@@ -22,6 +23,7 @@ export default function ModelThumbnail({
   size = 120,
   selected = false,
   fallbackIcon,
+  onThumbnailReady,
 }: ModelThumbnailProps) {
   const [thumbnail, setThumbnail] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -39,6 +41,9 @@ export default function ModelThumbnail({
     if (thumbnailCache.has(cacheKey)) {
       setThumbnail(thumbnailCache.get(cacheKey)!)
       setLoading(false)
+      if (onThumbnailReady) {
+        onThumbnailReady(thumbnailCache.get(cacheKey)!)
+      }
       return
     }
 
@@ -215,6 +220,9 @@ export default function ModelThumbnail({
           thumbnailCache.set(cacheKey, dataUrl)
           setThumbnail(dataUrl)
           setLoading(false)
+          if (onThumbnailReady) {
+            onThumbnailReady(dataUrl)
+          }
         }
 
         cleanup()
