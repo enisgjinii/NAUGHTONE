@@ -2003,11 +2003,24 @@ export default function Page() {
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
-      const { StandardMaterial } = require('@babylonjs/core')
+      const { StandardMaterial, Texture } = require('@babylonjs/core')
       if (!solid6MaterialRef.current) {
         const mat = new StandardMaterial('solid6DefaultMat', scene)
-        mat.diffuseColor = new Color3(0, 0, 0)
+        
+        // Apply fabric texture to Solid6 meshes
+        const texture = new Texture(
+          '/textures/IF000_TILE.jpg',
+          scene,
+          false,
+          true,
+          Texture.TRILINEAR_SAMPLINGMODE
+        )
+        texture.uScale = 2
+        texture.vScale = 2
+        
+        mat.diffuseTexture = texture
         mat.specularColor = new Color3(0.05, 0.05, 0.05)
+        mat.backFaceCulling = false
         solid6MaterialRef.current = mat
       }
 
