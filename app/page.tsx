@@ -2007,9 +2007,9 @@ export default function Page() {
       if (!solid6MaterialRef.current) {
         const mat = new StandardMaterial('solid6DefaultMat', scene)
         
-        // Apply fabric texture to Solid6 meshes
+        // Apply Kvadrat Moss fabric texture to Solid6 meshes
         const texture = new Texture(
-          '/textures/IF000_TILE.jpg',
+          '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
           scene,
           false,
           true,
