@@ -302,27 +302,30 @@ export default function BabylonViewer({
 
         // === MATERIAL-TO-TEXTURE MAPPING ===
         // Maps material names from 3D models to their corresponding texture files
-        const materialTextureMap: Record<string, { 
-          texture: string; 
-          roughness: number; 
-          metallic: number;
-          normalScale?: number;
-          type: 'wood' | 'fabric' | 'plastic' | 'metal';
-        }> = {
+        const materialTextureMap: Record<
+          string,
+          {
+            texture: string
+            roughness: number
+            metallic: number
+            normalScale?: number
+            type: 'wood' | 'fabric' | 'plastic' | 'metal'
+          }
+        > = {
           // Oak wood materials
           'P4- Oak': {
             texture: '/textures/wood-024_oak-european-1_d_03.png',
             roughness: 0.6,
             metallic: 0.0,
             normalScale: 0.3,
-            type: 'wood'
+            type: 'wood',
           },
           'P4-Oak': {
             texture: '/textures/wood-024_oak-european-1_d_03.png',
             roughness: 0.6,
             metallic: 0.0,
             normalScale: 0.3,
-            type: 'wood'
+            type: 'wood',
           },
           // Kvadrat fabric materials
           'Kvadrat - Moss 0012': {
@@ -330,27 +333,27 @@ export default function BabylonViewer({
             roughness: 0.85,
             metallic: 0.0,
             normalScale: 0.5,
-            type: 'fabric'
+            type: 'fabric',
           },
           'Kvadrat-Moss-0012': {
             texture: '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
             roughness: 0.85,
             metallic: 0.0,
             normalScale: 0.5,
-            type: 'fabric'
+            type: 'fabric',
           },
           // Plastic materials (no texture, just PBR properties)
           'Plastic - Black': {
             texture: '',
             roughness: 0.3,
             metallic: 0.0,
-            type: 'plastic'
+            type: 'plastic',
           },
           'Plastic-Black': {
             texture: '',
             roughness: 0.3,
             metallic: 0.0,
-            type: 'plastic'
+            type: 'plastic',
           },
         }
 
@@ -360,13 +363,13 @@ export default function BabylonViewer({
           if (materialTextureMap[materialName]) {
             return { key: materialName, config: materialTextureMap[materialName] }
           }
-          
+
           // Try matching without _pbr suffix
           const nameWithoutPbr = materialName.replace(/_pbr$/, '')
           if (materialTextureMap[nameWithoutPbr]) {
             return { key: nameWithoutPbr, config: materialTextureMap[nameWithoutPbr] }
           }
-          
+
           // Try partial/fuzzy matching (case-insensitive, handle spaces/dashes)
           const normalizedName = materialName.toLowerCase().replace(/[\s\-_]/g, '')
           for (const [key, config] of Object.entries(materialTextureMap)) {
@@ -375,7 +378,7 @@ export default function BabylonViewer({
               return { key, config }
             }
           }
-          
+
           // Try matching key terms
           if (normalizedName.includes('oak') || normalizedName.includes('p4oak')) {
             return { key: 'P4- Oak', config: materialTextureMap['P4- Oak'] }
@@ -386,7 +389,7 @@ export default function BabylonViewer({
           if (normalizedName.includes('plastic') && normalizedName.includes('black')) {
             return { key: 'Plastic - Black', config: materialTextureMap['Plastic - Black'] }
           }
-          
+
           return null
         }
 
@@ -399,7 +402,10 @@ export default function BabylonViewer({
           }
 
           const matConfig = match.config
-          console.log(`🎨 Applying texture config for material: ${materialName} (matched: ${match.key})`, matConfig)
+          console.log(
+            `🎨 Applying texture config for material: ${materialName} (matched: ${match.key})`,
+            matConfig
+          )
 
           // Set PBR properties
           pbrMat.metallic = matConfig.metallic
@@ -433,7 +439,9 @@ export default function BabylonViewer({
                 textureScale = Math.max(textureScale, 1.0)
               }
 
-              console.log(`📐 Mesh ${mesh.name}: maxDim=${maxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`)
+              console.log(
+                `📐 Mesh ${mesh.name}: maxDim=${maxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`
+              )
 
               // Create and configure texture
               const albedoTexture = new Texture(matConfig.texture, scene)
@@ -482,7 +490,7 @@ export default function BabylonViewer({
         console.log('========================================')
         const allMaterials = scene.materials
         console.log(`Found ${allMaterials.length} materials in scene`)
-        
+
         allMaterials.forEach((mat, index) => {
           console.log(`  [${index}] Material: "${mat.name}" (type: ${mat.getClassName()})`)
         })
@@ -521,13 +529,13 @@ export default function BabylonViewer({
         console.log('========================================')
         console.log('🎨 === APPLYING TEXTURES TO MATERIALS ===')
         console.log('========================================')
-        
+
         allMaterials.forEach(material => {
           const materialName = material.name
           console.log(`\n🔎 Checking material: "${materialName}"`)
-          
+
           const match = findMaterialConfig(materialName)
-          
+
           if (!match) {
             console.log(`  ❌ No texture config found for: "${materialName}"`)
             return
@@ -540,7 +548,7 @@ export default function BabylonViewer({
           // Get meshes using this material for size calculation
           const meshesUsingMaterial = materialMeshMap.get(materialName) || []
           console.log(`  🧊 Meshes using this material: ${meshesUsingMaterial.length}`)
-          
+
           // Calculate average mesh size for texture scaling
           let avgMaxDim = 1.0
           if (meshesUsingMaterial.length > 0) {
@@ -560,7 +568,7 @@ export default function BabylonViewer({
             const stdMat = material as any
             pbrMat = new PBRMaterial(`${materialName}`, scene)
             if (stdMat.diffuseColor) pbrMat.albedoColor = stdMat.diffuseColor
-            
+
             // Update all meshes using this material to use the new PBR material
             meshesUsingMaterial.forEach(mesh => {
               mesh.material = pbrMat
@@ -598,7 +606,9 @@ export default function BabylonViewer({
               textureScale = Math.max(textureScale, 1.0)
             }
 
-            console.log(`📐 Material "${materialName}": avgMaxDim=${avgMaxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`)
+            console.log(
+              `📐 Material "${materialName}": avgMaxDim=${avgMaxDim.toFixed(2)}, textureScale=${textureScale.toFixed(2)}`
+            )
 
             // Create and configure albedo texture
             const albedoTexture = new Texture(matConfig.texture, scene)
@@ -626,12 +636,16 @@ export default function BabylonViewer({
               pbrMat.sheen.color = new Color3(1, 1, 1)
             }
 
-            console.log(`✅ Applied texture "${matConfig.texture}" to material "${materialName}" (${meshesUsingMaterial.length} meshes)`)
+            console.log(
+              `✅ Applied texture "${matConfig.texture}" to material "${materialName}" (${meshesUsingMaterial.length} meshes)`
+            )
           } else if (matConfig.type === 'plastic') {
             pbrMat.albedoColor = new Color3(0.05, 0.05, 0.05)
             pbrMat.clearCoat.isEnabled = true
             pbrMat.clearCoat.intensity = 0.3
-            console.log(`✅ Applied plastic properties to material "${materialName}" (${meshesUsingMaterial.length} meshes)`)
+            console.log(
+              `✅ Applied plastic properties to material "${materialName}" (${meshesUsingMaterial.length} meshes)`
+            )
           }
         })
 

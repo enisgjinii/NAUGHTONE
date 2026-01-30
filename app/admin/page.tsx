@@ -341,7 +341,11 @@ export default function AdminPage() {
         try {
           const modelsBase = process.env.NEXT_PUBLIC_MODELS_BASE || 'models-compressed'
           const productFile = product.file || ''
-          const modelPath = productFile.startsWith('/') ? productFile : productFile ? `/${productFile}` : ''
+          const modelPath = productFile.startsWith('/')
+            ? productFile
+            : productFile
+              ? `/${productFile}`
+              : ''
           const resolvedPath = modelPath || `/${modelsBase}/Model_${product.id}.glb`
 
           // Encode URL to handle spaces and brackets

@@ -34,9 +34,17 @@ export default function FabricSelector({ onSelectFabric, selectedFabric }: Fabri
         const fabricList: FabricOption[] = [
           { id: 'none', name: 'No Fabric', path: '' },
           // Kvadrat fabrics
-          { id: 'kvadrat-moss-0012', name: 'Kvadrat Moss 0012', path: '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg' },
+          {
+            id: 'kvadrat-moss-0012',
+            name: 'Kvadrat Moss 0012',
+            path: '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
+          },
           // Wood textures
-          { id: 'oak-european', name: 'Oak European Wood', path: '/textures/wood-024_oak-european-1_d_03.png' },
+          {
+            id: 'oak-european',
+            name: 'Oak European Wood',
+            path: '/textures/wood-024_oak-european-1_d_03.png',
+          },
           // IF fabric series
           { id: 'if000', name: 'IF000 Tile', path: '/textures/IF000_TILE.jpg' },
           { id: 'if011', name: 'IF011 Tile', path: '/textures/IF011_TILE.jpg' },

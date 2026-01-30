@@ -609,7 +609,6 @@ export default function Page() {
     groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
     ground.material = groundMat
 
-
     // Pointer events
     scene.onPointerObservable.add(pointerInfo => {
       switch (pointerInfo.type) {
@@ -965,8 +964,7 @@ export default function Page() {
         result.collidingModelId = model.id
 
         const verticalOverlap =
-          virtualOBB.min.y < otherOBB.max.y - 0.01 &&
-          virtualOBB.max.y > otherOBB.min.y + 0.01
+          virtualOBB.min.y < otherOBB.max.y - 0.01 && virtualOBB.max.y > otherOBB.min.y + 0.01
 
         // Allow stacking when we're above another model
         const isStacking = virtualOBB.min.y >= otherOBB.max.y - 0.02
@@ -1059,84 +1057,6 @@ export default function Page() {
       default:
         return new Color3(0, 0, 0) // No tint
     }
-  }
-
-  // Connector Point Snapping Logic
-  interface SnapPoint {
-    position: Vector3
-    type: 'front' | 'back' | 'left' | 'right'
-    normal: Vector3
-  }
-
-  // Get connection points in world space (Oriented Bounding Box)
-  function getSnapPoints(root: TransformNode, scene: Scene): SnapPoint[] | null {
-    // 1. Calculate Local Bounds (relative to root)
-    // We assume the root scale is 1,1,1 for simplicity in this logic,
-    // or we apply scale to the dimensions.
-
-    const meshes = scene.meshes.filter(
-      m =>
-        (m.parent === root || m.parent?.parent === root) &&
-        m.isVisible &&
-        !m.name?.includes('_bbox')
-    )
-    if (meshes.length === 0) return null
-
-    // Initialize with extreme values
-    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
-    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
-
-    // Calculate bounds in LOCAL space of the root
-    // We do this by taking each mesh's local coords (if they are direct children)
-    // or by taking World coords and transforming by the inverse of the Root World Matrix.
-    // The inverse method is robust for any hierarchy.
-
-    const rootWorldMatrix = root.computeWorldMatrix(true)
-    const invertRootWorldParams = rootWorldMatrix.clone().invert()
-
-    let hasBounds = false
-
-    meshes.forEach(m => {
-      const boundingInfo = m.getBoundingInfo()
-      if (!boundingInfo) return
-
-      // Get world corners of the mesh's OBB
-      const corners = boundingInfo.boundingBox.vectorsWorld
-
-      // Transform each corner into the Root's Local Space
-      corners.forEach(corner => {
-        const localPos = Vector3.TransformCoordinates(corner, invertRootWorldParams)
-        min = Vector3.Minimize(min, localPos)
-        max = Vector3.Maximize(max, localPos)
-        hasBounds = true
-      })
-    })
-
-    if (!hasBounds) return null
-
-    // 2. Define Connector Points in LOCAL Space
-    const center = min.add(max).scale(0.5)
-    // Adjust center Y to be the floor if needed, or mid-height.
-    // Usually dragging is on XZ plane, so we care about the XZ center.
-
-    // Points: Right (+X), Left (-X), Front (+Z), Back (-Z)
-    // note: In BabylonJS +Z is usually discrete "Forward" but depends on model import.
-    // We will rely on the computed box.
-
-    const localPoints = [
-      { pos: new Vector3(max.x, center.y, center.z), type: 'right', normal: new Vector3(1, 0, 0) },
-      { pos: new Vector3(min.x, center.y, center.z), type: 'left', normal: new Vector3(-1, 0, 0) },
-      { pos: new Vector3(center.x, center.y, max.z), type: 'front', normal: new Vector3(0, 0, 1) },
-      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) },
-    ]
-
-    // 3. Transform Points to WORLD Space
-    // Rotation is automatically handled by the matrix transform
-    return localPoints.map(p => ({
-      position: Vector3.TransformCoordinates(p.pos, rootWorldMatrix),
-      type: p.type as any,
-      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize(),
-    }))
   }
 
   const getSnapToleranceMeters = () => {
@@ -1498,11 +1418,7 @@ export default function Page() {
   }
 
   // Apply final exact snap
-  const applyFinalSnap = (
-    root: TransformNode,
-    scene: Scene,
-    opts?: { auto?: boolean }
-  ) => {
+  const applyFinalSnap = (root: TransformNode, scene: Scene, opts?: { auto?: boolean }) => {
     if (!settingsRef.current.snapItems) {
       ensureModelOnGround(root, scene)
       return
@@ -1998,13 +1914,13 @@ export default function Page() {
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
-    
+
     // Bake all transforms so meshes can be cloned without hierarchy issues
     result.meshes.forEach(mesh => {
       if (mesh.name === '__root__') return
       mesh.bakeCurrentTransformIntoVertices()
     })
-    
+
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
@@ -2058,7 +1974,9 @@ export default function Page() {
         const matName = originalMaterialName.toLowerCase()
         let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
 
-        console.log(`  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`)
+        console.log(
+          `  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`
+        )
 
         // Plastic - Black material
         if (matName.includes('plastic') && matName.includes('black')) {
@@ -2088,9 +2006,12 @@ export default function Page() {
             try {
               const positions = mesh.getVerticesData('position')
               if (positions) {
-                let minX = Infinity, maxX = -Infinity
-                let minZ = Infinity, maxZ = -Infinity
-                let minY = Infinity, maxY = -Infinity
+                let minX = Infinity,
+                  maxX = -Infinity
+                let minZ = Infinity,
+                  maxZ = -Infinity
+                let minY = Infinity,
+                  maxY = -Infinity
 
                 for (let i = 0; i < positions.length; i += 3) {
                   const x = positions[i]
@@ -2193,9 +2114,12 @@ export default function Page() {
             try {
               const positions = mesh.getVerticesData('position')
               if (positions) {
-                let minX = Infinity, maxX = -Infinity
-                let minZ = Infinity, maxZ = -Infinity
-                let minY = Infinity, maxY = -Infinity
+                let minX = Infinity,
+                  maxX = -Infinity
+                let minZ = Infinity,
+                  maxZ = -Infinity
+                let minY = Infinity,
+                  maxY = -Infinity
 
                 for (let i = 0; i < positions.length; i += 3) {
                   const x = positions[i]
@@ -2290,7 +2214,7 @@ export default function Page() {
           materialKind,
         }
       }
-      
+
       console.log('🎨 === MATERIAL APPLICATION COMPLETE ===')
     }
 
@@ -3829,7 +3753,11 @@ export default function Page() {
                       background: '#F9FAFB',
                     }}
                   >
-                    <Text size="2" weight="medium" style={{ marginBottom: '8px', display: 'block' }}>
+                    <Text
+                      size="2"
+                      weight="medium"
+                      style={{ marginBottom: '8px', display: 'block' }}
+                    >
                       Mouse buttons
                     </Text>
                     <Flex gap="8" align="center" wrap="wrap">
