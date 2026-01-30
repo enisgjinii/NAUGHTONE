@@ -102,7 +102,7 @@
     "file": "models-compressed/P4/QVR-CONSOLE.glb"
   },
   "101": {
-    "name": "QUL CONSOLE 45 DEG",
+    "name": "QUL CONSOLE 45DEG",
     "dimensions": "w500 d500 h400 (mm)",
     "line": "product2",
     "file": "models-compressed/P3/QUL-CONSOLE-45DEG.glb"

@@ -623,26 +623,28 @@ export default function Page() {
     camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
 
-    // Lights
+    // Lights - balanced for shadow visibility
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 1.4
-    hemiLight.groundColor = new Color3(0.5, 0.5, 0.5)
+    hemiLight.intensity = 0.6 // Reduced to allow shadows to show
+    hemiLight.groundColor = new Color3(0.3, 0.3, 0.3)
 
-    // Directional light positioned to cast natural-looking shadows to the side and back
-    const dirLight = new DirectionalLight('dirLight', new Vector3(1, -2, 1), scene)
-    dirLight.position = new Vector3(-10, 35, -10)
-    dirLight.intensity = 1.5
+    // Directional light positioned to cast natural-looking shadows
+    const dirLight = new DirectionalLight('dirLight', new Vector3(0.5, -1, 0.5), scene)
+    dirLight.position = new Vector3(-20, 40, -20)
+    dirLight.intensity = 2.0 // Strong for visible shadows
     dirLight.shadowEnabled = true
+    dirLight.shadowMinZ = 0.1
+    dirLight.shadowMaxZ = 200
     directionalLightRef.current = dirLight
 
-    // Shadow generator with enhanced visibility - soft drop shadow like reference
+    // Shadow generator - optimized for ground shadows only
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(1024, dirLight)
+    const shadowGenerator = new ShadowGenerator(1024, dirLight) // Lower res for performance
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 32 // Softer, more diffused shadows
-    shadowGenerator.darkness = 0.35 // Lighter shadow for subtle effect
-    shadowGenerator.setDarkness(0.35)
-    shadowGenerator.bias = 0.001 // Reduce shadow acne
+    shadowGenerator.blurKernel = 32 // Soft shadows
+    shadowGenerator.darkness = 0.4 // Visible but not too dark
+    shadowGenerator.setDarkness(0.4)
+    shadowGenerator.bias = 0.001
     shadowGenerator.normalBias = 0.02
     shadowGeneratorRef.current = shadowGenerator
 
@@ -651,16 +653,18 @@ export default function Page() {
 
     // Ground plane (for picking and shadows)
     const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
+    ground.position.y = -0.01 // Slightly below models to avoid z-fighting
     ground.isVisible = true
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Create light grey ground material with subtle shadow receiving
+    // Create ground material optimized for shadow visibility
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.95, 0.95, 0.95) // Lighter ground for better shadow contrast
-    groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
-    groundMat.ambientColor = new Color3(0.95, 0.95, 0.95)
+    groundMat.diffuseColor = new Color3(0.92, 0.92, 0.92) // Light grey for shadow contrast
+    groundMat.specularColor = new Color3(0, 0, 0) // No specular
+    groundMat.emissiveColor = new Color3(0, 0, 0)
+    groundMat.ambientColor = new Color3(0.92, 0.92, 0.92)
     ground.material = groundMat
 
     // Pointer events
@@ -2822,12 +2826,12 @@ export default function Page() {
       // Auto snap newly added model to nearest neighbor
       applyFinalSnap(instanceRoot, scene, { auto: true })
 
-      // Add meshes to shadow generator
+      // Add meshes to shadow generator - models CAST shadows but don't receive them
       const shadowGen = shadowGeneratorRef.current
       if (shadowGen) {
         clonedMeshes.forEach(mesh => {
           shadowGen.addShadowCaster(mesh)
-          mesh.receiveShadows = true
+          mesh.receiveShadows = false // Only ground receives shadows
         })
       }
 
