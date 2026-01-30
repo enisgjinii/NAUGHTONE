@@ -1,10 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box } from '@radix-ui/themes'
 
 // Global cache for generated thumbnails
 const thumbnailCache = new Map<string, string>()
+
+// Track active generators to limit parallel loads
+let activeGenerators = 0
+const MAX_PARALLEL = 3
 
 interface ModelThumbnailProps {
   modelPath: string
@@ -21,13 +25,12 @@ export default function ModelThumbnail({
 }: ModelThumbnailProps) {
   const [thumbnail, setThumbnail] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [hasError, setHasError] = useState(false)
 
   useEffect(() => {
     if (!modelPath) {
       setLoading(false)
-      setError(true)
+      setHasError(true)
       return
     }
 
@@ -40,19 +43,40 @@ export default function ModelThumbnail({
     }
 
     let disposed = false
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let engine: any = null
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let scene: any = null
+    let canvas: HTMLCanvasElement | null = null
 
     const generateThumbnail = async () => {
+      // Wait if too many parallel generators
+      while (activeGenerators >= MAX_PARALLEL && !disposed) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      
+      if (disposed) return
+      
+      activeGenerators++
+
       try {
-        const canvas = canvasRef.current
-        if (!canvas || disposed) return
+        // Create an offscreen canvas
+        canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        canvas.style.display = 'none'
+        document.body.appendChild(canvas)
 
         // Dynamic import to avoid SSR issues
         const BABYLON = await import('@babylonjs/core')
         await import('@babylonjs/loaders/glTF')
 
-        // Create a small engine for thumbnail rendering
+        if (disposed) {
+          cleanup()
+          return
+        }
+
+        // Create engine
         engine = new BABYLON.Engine(canvas, true, {
           preserveDrawingBuffer: true,
           stencil: false,
@@ -78,22 +102,32 @@ export default function ModelThumbnail({
           new BABYLON.Vector3(0, 1, 0),
           scene
         )
-        light1.intensity = 0.8
+        light1.intensity = 1.0
 
         const light2 = new BABYLON.DirectionalLight(
           'light2',
           new BABYLON.Vector3(-1, -1, -1),
           scene
         )
-        light2.intensity = 0.5
+        light2.intensity = 0.6
 
-        // Load the model
-        const fullPath = modelPath.startsWith('/') ? modelPath : `/${modelPath}`
+        // Build full path
+        let fullPath = modelPath
+        if (!modelPath.startsWith('/') && !modelPath.startsWith('http')) {
+          fullPath = `/${modelPath}`
+        }
+        
+        // For SceneLoader, split into directory and filename
+        const lastSlash = fullPath.lastIndexOf('/')
+        const rootUrl = fullPath.substring(0, lastSlash + 1)
+        const fileName = fullPath.substring(lastSlash + 1)
+        
+        console.log('[Thumbnail] Loading:', fullPath)
         
         const result = await BABYLON.SceneLoader.ImportMeshAsync(
           '',
-          fullPath,
-          '',
+          rootUrl,
+          fileName,
           scene
         )
 
@@ -104,42 +138,54 @@ export default function ModelThumbnail({
 
         // Calculate bounds and center camera
         const meshes = result.meshes.filter(m => m.name !== '__root__')
+        
         if (meshes.length > 0) {
+          // Compute world matrices first
+          meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+          
           let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
           let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
           meshes.forEach(mesh => {
-            mesh.computeWorldMatrix(true)
             const bb = mesh.getBoundingInfo().boundingBox
             min = BABYLON.Vector3.Minimize(min, bb.minimumWorld)
             max = BABYLON.Vector3.Maximize(max, bb.maximumWorld)
           })
 
           const center = BABYLON.Vector3.Center(min, max)
-          const size = max.subtract(min)
-          const maxDim = Math.max(size.x, size.y, size.z)
+          const modelSize = max.subtract(min)
+          const maxDim = Math.max(modelSize.x, modelSize.y, modelSize.z)
 
           camera.target = center
-          camera.radius = maxDim * 2
+          camera.radius = maxDim * 2.5
           camera.alpha = Math.PI / 4
-          camera.beta = Math.PI / 3
+          camera.beta = Math.PI / 3.5
+          
+          // Apply simple materials for better visibility
+          meshes.forEach(mesh => {
+            const mat = new BABYLON.StandardMaterial(`thumb_mat_${mesh.name}`, scene)
+            mat.diffuseColor = new BABYLON.Color3(0.65, 0.65, 0.68)
+            mat.specularColor = new BABYLON.Color3(0.3, 0.3, 0.3)
+            mat.backFaceCulling = false
+            mesh.material = mat
+          })
         }
 
-        // Apply simple materials for thumbnail
-        meshes.forEach(mesh => {
-          if (mesh.material) {
-            const mat = mesh.material as any
-            if (mat.backFaceCulling !== undefined) {
-              mat.backFaceCulling = false
+        // Wait for scene to be ready and render
+        await new Promise<void>(resolve => {
+          scene.executeWhenReady(() => {
+            // Render a few frames
+            for (let i = 0; i < 3; i++) {
+              scene.render()
             }
-          }
+            resolve()
+          })
         })
 
-        // Render once
-        scene.render()
-
         // Capture as image
-        const dataUrl = canvas.toDataURL('image/png', 0.8)
+        const dataUrl = canvas.toDataURL('image/png')
+        
+        console.log('[Thumbnail] Generated:', modelPath)
         
         if (!disposed) {
           thumbnailCache.set(cacheKey, dataUrl)
@@ -147,12 +193,11 @@ export default function ModelThumbnail({
           setLoading(false)
         }
 
-        // Cleanup
         cleanup()
       } catch (err) {
-        console.warn('Thumbnail generation failed for:', modelPath, err)
+        console.warn('[Thumbnail] Failed:', modelPath, err)
         if (!disposed) {
-          setError(true)
+          setHasError(true)
           setLoading(false)
         }
         cleanup()
@@ -160,6 +205,8 @@ export default function ModelThumbnail({
     }
 
     const cleanup = () => {
+      activeGenerators = Math.max(0, activeGenerators - 1)
+      
       if (scene) {
         scene.dispose()
         scene = null
@@ -168,10 +215,14 @@ export default function ModelThumbnail({
         engine.dispose()
         engine = null
       }
+      if (canvas && canvas.parentNode) {
+        canvas.parentNode.removeChild(canvas)
+        canvas = null
+      }
     }
 
-    // Delay to avoid loading all at once
-    const delay = Math.random() * 500
+    // Start with a small random delay to stagger loading
+    const delay = Math.random() * 300
     const timer = setTimeout(generateThumbnail, delay)
 
     return () => {
@@ -179,9 +230,9 @@ export default function ModelThumbnail({
       clearTimeout(timer)
       cleanup()
     }
-  }, [modelPath])
+  }, [modelPath, size])
 
-  // If we have a cached thumbnail, show it
+  // Show thumbnail if available
   if (thumbnail) {
     return (
       <Box
@@ -208,54 +259,7 @@ export default function ModelThumbnail({
     )
   }
 
-  // Show loading state or error
-  if (loading) {
-    return (
-      <Box
-        style={{
-          width: '100%',
-          aspectRatio: '1',
-          backgroundColor: selected ? '#e8f0fe' : '#f8f8f8',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          position: 'relative',
-        }}
-      >
-        {/* Hidden canvas for rendering */}
-        <canvas
-          ref={canvasRef}
-          width={size}
-          height={size}
-          style={{
-            position: 'absolute',
-            opacity: 0,
-            pointerEvents: 'none',
-          }}
-        />
-        {/* Loading spinner */}
-        <div
-          style={{
-            width: 24,
-            height: 24,
-            border: '2px solid #e0e0e0',
-            borderTopColor: '#3b82f6',
-            borderRadius: '50%',
-            animation: 'spin 1s linear infinite',
-          }}
-        />
-        <style jsx>{`
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
-      </Box>
-    )
-  }
-
-  // Show fallback icon on error
+  // Show loading or error state
   return (
     <Box
       style={{
@@ -267,19 +271,32 @@ export default function ModelThumbnail({
         justifyContent: 'center',
       }}
     >
-      {fallbackIcon || (
-        <svg
-          width="40"
-          height="40"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke={selected ? '#3b82f6' : '#bbb'}
-          strokeWidth="1.5"
-        >
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-          <line x1="12" y1="22.08" x2="12" y2="12" />
-        </svg>
+      {loading && !hasError ? (
+        <div
+          style={{
+            width: 24,
+            height: 24,
+            border: '2px solid #e0e0e0',
+            borderTopColor: selected ? '#3b82f6' : '#999',
+            borderRadius: '50%',
+            animation: 'thumbnail-spin 1s linear infinite',
+          }}
+        />
+      ) : (
+        fallbackIcon || (
+          <svg
+            width="40"
+            height="40"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={selected ? '#3b82f6' : '#bbb'}
+            strokeWidth="1.5"
+          >
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+            <line x1="12" y1="22.08" x2="12" y2="12" />
+          </svg>
+        )
       )}
     </Box>
   )

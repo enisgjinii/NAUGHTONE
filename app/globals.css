@@ -8,6 +8,13 @@
   --shadow-strong: 0 8px 32px rgba(0, 0, 0, 0.18);
 }
 
+/* Thumbnail loading spinner animation */
+@keyframes thumbnail-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 * {
   font-family: var(--font-montserrat), 'Montserrat', sans-serif;
   box-sizing: border-box;
