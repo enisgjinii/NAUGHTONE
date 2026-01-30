@@ -573,12 +573,13 @@ export default function Page() {
 
     // Lights
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.7
+    hemiLight.intensity = 1.4
+    hemiLight.groundColor = new Color3(0.5, 0.5, 0.5)
 
     // Directional light positioned to cast natural-looking shadows to the side and back
     const dirLight = new DirectionalLight('dirLight', new Vector3(1, -2, 1), scene)
     dirLight.position = new Vector3(-10, 35, -10)
-    dirLight.intensity = 1.15
+    dirLight.intensity = 1.5
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
@@ -592,7 +593,7 @@ export default function Page() {
     shadowGeneratorRef.current = shadowGenerator
 
     // Environment intensity
-    scene.environmentIntensity = settings.environmentIntensity
+    scene.environmentIntensity = Math.max(1.0, settings.environmentIntensity)
 
     // Ground plane (for picking and shadows)
     const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
@@ -2071,11 +2072,98 @@ export default function Page() {
             true,
             Texture.TRILINEAR_SAMPLINGMODE
           )
-          texture.uScale = 4
-          texture.vScale = 4
+
+          // Generate UVs if missing (same logic as applyMaterial)
+          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+          if (!hasUVs && mesh.geometry) {
+            try {
+              const positions = mesh.getVerticesData('position')
+              if (positions) {
+                let minX = Infinity, maxX = -Infinity
+                let minZ = Infinity, maxZ = -Infinity
+                let minY = Infinity, maxY = -Infinity
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+                  if (x < minX) minX = x
+                  if (x > maxX) maxX = x
+                  if (y < minY) minY = y
+                  if (y > maxY) maxY = y
+                  if (z < minZ) minZ = z
+                  if (z > maxZ) maxZ = z
+                }
+
+                const width = maxX - minX || 1
+                const height = maxY - minY || 1
+                const depth = maxZ - minZ || 1
+
+                const normals = mesh.getVerticesData('normal')
+                const uvs: number[] = []
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+
+                  let u = 0
+                  let v = 0
+
+                  if (normals) {
+                    const nx = Math.abs(normals[i])
+                    const ny = Math.abs(normals[i + 1])
+                    const nz = Math.abs(normals[i + 2])
+
+                    if (ny > nx && ny > nz) {
+                      u = (x - minX) / width
+                      v = (z - minZ) / depth
+                    } else if (nx > ny && nx > nz) {
+                      u = (z - minZ) / depth
+                      v = (y - minY) / height
+                    } else {
+                      u = (x - minX) / width
+                      v = (y - minY) / height
+                    }
+                  } else {
+                    u = (x - minX) / width
+                    v = (z - minZ) / depth
+                  }
+
+                  uvs.push(u, v)
+                }
+                mesh.setVerticesData('uv', uvs)
+              }
+            } catch {
+              // Silent fail
+            }
+          }
+
+          // Calculate mesh dimensions for scaling
+          mesh.computeWorldMatrix(true)
+          const boundingBox = mesh.getBoundingInfo().boundingBox
+          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+          const maxDim = Math.max(size.x, size.y, size.z)
+
+          let finalScale = 2.0
+          if (maxDim > 4) {
+            finalScale = maxDim / 500
+          } else {
+            finalScale = maxDim / 0.5
+          }
+          finalScale = Math.max(finalScale, 2.0)
+
+          texture.uScale = finalScale
+          texture.vScale = finalScale
+          texture.wrapU = Texture.WRAP_ADDRESSMODE
+          texture.wrapV = Texture.WRAP_ADDRESSMODE
+
           fabricMat.diffuseTexture = texture
-          fabricMat.specularColor = new Color3(0.1, 0.1, 0.1)
+          fabricMat.diffuseColor = new Color3(1, 1, 1)
+          fabricMat.specularColor = new Color3(0.05, 0.05, 0.05)
+          fabricMat.specularPower = 4
           fabricMat.backFaceCulling = false
+          fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
         }
       }
