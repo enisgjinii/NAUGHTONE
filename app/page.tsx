@@ -635,13 +635,15 @@ export default function Page() {
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
-    // Shadow generator with enhanced visibility
+    // Shadow generator with enhanced visibility - soft drop shadow like reference
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    const shadowGenerator = new ShadowGenerator(1024, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 64 // Much softer shadows to match reference
-    shadowGenerator.darkness = 0.6 // Slightly softer darkness
-    shadowGenerator.setDarkness(0.6)
+    shadowGenerator.blurKernel = 32 // Softer, more diffused shadows
+    shadowGenerator.darkness = 0.35 // Lighter shadow for subtle effect
+    shadowGenerator.setDarkness(0.35)
+    shadowGenerator.bias = 0.001 // Reduce shadow acne
+    shadowGenerator.normalBias = 0.02
     shadowGeneratorRef.current = shadowGenerator
 
     // Environment intensity
@@ -653,11 +655,12 @@ export default function Page() {
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Create light grey ground material
+    // Create light grey ground material with subtle shadow receiving
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.91, 0.91, 0.91) // #E8E8E8 ground
+    groundMat.diffuseColor = new Color3(0.95, 0.95, 0.95) // Lighter ground for better shadow contrast
     groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
+    groundMat.ambientColor = new Color3(0.95, 0.95, 0.95)
     ground.material = groundMat
 
     // Pointer events

@@ -24,6 +24,7 @@ import {
   ImageProcessingConfiguration,
   ShadowGenerator,
   Texture,
+  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box, Button, Flex, IconButton } from '@radix-ui/themes'
@@ -671,6 +672,58 @@ export default function BabylonViewer({
             mesh.receiveShadows = true
           }
         })
+
+        // === STEP 5: Create shadow-only ground plane for furniture ===
+        // Calculate model bounding box for proper shadow plane sizing
+        let minX = Infinity, maxX = -Infinity
+        let minY = Infinity
+        let minZ = Infinity, maxZ = -Infinity
+        
+        scene.meshes.forEach(mesh => {
+          if (mesh.name !== '__root__' && mesh.getClassName() !== 'LinesMesh') {
+            mesh.computeWorldMatrix(true)
+            const boundingInfo = mesh.getBoundingInfo()
+            const min = boundingInfo.boundingBox.minimumWorld
+            const max = boundingInfo.boundingBox.maximumWorld
+            
+            minX = Math.min(minX, min.x)
+            maxX = Math.max(maxX, max.x)
+            minY = Math.min(minY, min.y)
+            minZ = Math.min(minZ, min.z)
+            maxZ = Math.max(maxZ, max.z)
+          }
+        })
+        
+        // Create shadow ground plane slightly below the model
+        const modelWidth = maxX - minX
+        const modelDepth = maxZ - minZ
+        const groundSize = Math.max(modelWidth, modelDepth) * 1.5 // 50% larger than model
+        
+        if (isFinite(groundSize) && groundSize > 0) {
+          const shadowGround = MeshBuilder.CreateGround('shadowGround', {
+            width: groundSize,
+            height: groundSize,
+          }, scene)
+          
+          // Position at the bottom of the model
+          shadowGround.position.y = minY - 0.01 // Slightly below model base
+          shadowGround.position.x = (minX + maxX) / 2
+          shadowGround.position.z = (minZ + maxZ) / 2
+          
+          // Create shadow-only material (receives shadows but is mostly transparent)
+          const shadowMaterial = new StandardMaterial('shadowMaterial', scene)
+          shadowMaterial.diffuseColor = new Color3(1, 1, 1)
+          shadowMaterial.specularColor = new Color3(0, 0, 0)
+          shadowMaterial.emissiveColor = new Color3(0, 0, 0)
+          shadowMaterial.alpha = 0.3 // Semi-transparent to show shadow
+          shadowMaterial.backFaceCulling = false
+          
+          shadowGround.material = shadowMaterial
+          shadowGround.receiveShadows = true
+          shadowGround.isPickable = false
+          
+          console.log('🌑 Created shadow ground plane for furniture')
+        }
 
         // === APPLY FABRIC TEXTURE IF PROVIDED ===
         if (fabricTexture) {
