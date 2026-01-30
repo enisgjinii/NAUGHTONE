@@ -8,6 +8,16 @@ export const dynamic = 'force-dynamic'
 
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
 
+const getThumbnailPath = (file: string): string | undefined => {
+  if (!file) return undefined
+  const parts = file.split('/')
+  if (parts.length < 2) return undefined
+  const folder = parts[parts.length - 2]
+  const filename = parts[parts.length - 1]
+  const stem = filename.replace(/\.glb$/i, '').replace(/-/g, '_').toUpperCase()
+  return `/thumbnails/${folder}/${stem}.png`
+}
+
 type SummaryEntry = {
   output?: string
   model?: string
@@ -45,6 +55,7 @@ export async function GET() {
         dimensions: '',
         line: 'product1',
         file: `${MODELS_BASE_DIR}/${file}`,
+        thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
       }
     })
 
@@ -56,6 +67,7 @@ export async function GET() {
         dimensions: '',
         line: 'product2',
         file: `${MODELS_BASE_DIR}/${file}`,
+        thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
       }
     })
 

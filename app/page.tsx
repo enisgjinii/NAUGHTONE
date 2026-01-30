@@ -323,7 +323,18 @@ export default function Page() {
     dimensions: string
     file: string
     code?: string
+    thumbnail?: string
     line: 'product1' | 'product2'
+  }
+
+  const getThumbnailPath = (file: string): string | undefined => {
+    if (!file) return undefined
+    const parts = file.split('/')
+    if (parts.length < 2) return undefined
+    const folder = parts[parts.length - 2]
+    const filename = parts[parts.length - 1]
+    const stem = filename.replace(/\.glb$/i, '').replace(/-/g, '_').toUpperCase()
+    return `/thumbnails/${folder}/${stem}.png`
   }
 
   const buildProductsFromSummary = (): Product[] => {
@@ -346,6 +357,7 @@ export default function Page() {
         dimensions: '',
         line: 'product1' as const,
         file: `models-compressed/${file}`,
+        thumbnail: getThumbnailPath(`models-compressed/${file}`),
       }
     })
 
@@ -357,6 +369,7 @@ export default function Page() {
         dimensions: '',
         line: 'product2' as const,
         file: `models-compressed/${file}`,
+        thumbnail: getThumbnailPath(`models-compressed/${file}`),
       }
     })
 
