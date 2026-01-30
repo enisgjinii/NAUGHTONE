@@ -334,24 +334,24 @@ export default function Page() {
       .filter((value: string) => value && value.startsWith('P3/') && value.endsWith('.glb'))
       .sort((a: string, b: string) => a.localeCompare(b))
 
-    const product1Files = p4Files.map((file: string, index: number) => {
+    const product1Files: Product[] = p4Files.map((file: string, index: number) => {
       const filename = file.replace('P4/', '')
       return {
         id: index + 1,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: '',
-        line: 'product1',
+        line: 'product1' as const,
         file: `models-compressed/${file}`,
       }
     })
 
-    const product2Files = p3Files.map((file: string, index: number) => {
+    const product2Files: Product[] = p3Files.map((file: string, index: number) => {
       const filename = file.replace('P3/', '')
       return {
         id: 101 + index,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: '',
-        line: 'product2',
+        line: 'product2' as const,
         file: `models-compressed/${file}`,
       }
     })
