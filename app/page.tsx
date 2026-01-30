@@ -2051,20 +2051,21 @@ export default function Page() {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
       for (const mesh of targetMeshes) {
-        const matName = mesh.material?.name || ''
+        const originalMaterialName = mesh.material?.name || ''
+        const matName = originalMaterialName.toLowerCase()
+        let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
 
         // Plastic - Black material
-        if (matName.toLowerCase().includes('plastic') && matName.toLowerCase().includes('black')) {
+        if (matName.includes('plastic') && matName.includes('black')) {
           const blackMat = new StandardMaterial(`plasticBlack_${mesh.name}`, scene)
           blackMat.diffuseColor = new Color3(0.02, 0.02, 0.02)
           blackMat.specularColor = new Color3(0.3, 0.3, 0.3)
           blackMat.specularPower = 64
           blackMat.backFaceCulling = false
           mesh.material = blackMat
-        }
-
-        // Kvadrat - Moss 0012 material
-        if (matName.toLowerCase().includes('kvadrat') && matName.toLowerCase().includes('moss')) {
+          materialKind = 'plastic'
+        } else if (matName.includes('kvadrat') && matName.includes('moss')) {
+          // Kvadrat - Moss 0012 material
           const fabricMat = new StandardMaterial(`kvadratMoss_${mesh.name}`, scene)
           const texture = new Texture(
             '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
@@ -2166,10 +2167,9 @@ export default function Page() {
           fabricMat.backFaceCulling = false
           fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
-        }
-
-        // Solid1 mesh (exact match, not Solid1_2) - Oak Wood texture
-        if (mesh.name === 'Solid1' || mesh.name?.endsWith('/Solid1')) {
+          materialKind = 'fabric'
+        } else if (mesh.name === 'Solid1' || mesh.name?.endsWith('/Solid1')) {
+          // Solid1 mesh (exact match, not Solid1_2) - Oak Wood texture
           const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
           const woodTexture = new Texture(
             '/textures/wood-024_oak-european-1_d_03.png',
@@ -2270,10 +2270,9 @@ export default function Page() {
           woodMat.specularPower = 32
           woodMat.backFaceCulling = false
           mesh.material = woodMat
-        }
-
-        // Solid1_2 mesh - Kvadrat Moss texture
-        if (mesh.name === 'Solid1_2' || mesh.name?.endsWith('/Solid1_2')) {
+          materialKind = 'wood'
+        } else if (mesh.name === 'Solid1_2' || mesh.name?.endsWith('/Solid1_2')) {
+          // Solid1_2 mesh - Kvadrat Moss texture
           const fabricMat = new StandardMaterial(`kvadratSolid1_2_${mesh.name}`, scene)
           const texture = new Texture(
             '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
@@ -2375,6 +2374,14 @@ export default function Page() {
           fabricMat.backFaceCulling = false
           fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
+          materialKind = 'fabric'
+        }
+
+        // Preserve original material information for later fabric swapping
+        ;(mesh as any).metadata = {
+          ...(mesh as any).metadata,
+          originalMaterialName,
+          materialKind,
         }
       }
     }
@@ -2401,7 +2408,8 @@ export default function Page() {
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
-      ;(mesh as any).metadata = { isTemplate: true, modelId }
+      const existingMeta = (mesh as any).metadata || {}
+      ;(mesh as any).metadata = { ...existingMeta, isTemplate: true, modelId }
     })
 
     const template = { meshes, bounds: { min, max } }
@@ -2738,7 +2746,13 @@ export default function Page() {
             clone.scaling = new Vector3(1, 1, 1)
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
-            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            const baseMeta = (templateMesh as any).metadata || {}
+            ;(clone as any).metadata = {
+              ...baseMeta,
+              isPlaced: true,
+              modelId,
+              instanceId,
+            }
             clonedMeshes.push(clone)
           } else {
             console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
@@ -3078,8 +3092,21 @@ export default function Page() {
       }
     })
 
-    // Apply material to each mesh
-    model.meshes.forEach((mesh, index) => {
+    // Apply material only to fabric-capable meshes (based on original material/metadata)
+    const targetMeshes = model.meshes.filter(mesh => {
+      const meta = (mesh as any).metadata || {}
+      const matName = (mesh.material?.name || '').toLowerCase()
+      const meshName = (mesh.name || '').toLowerCase()
+      const originalMatName = (meta.originalMaterialName || '').toString().toLowerCase()
+
+      if (meta.materialKind === 'fabric') return true
+      if (originalMatName.includes('kvadrat')) return true
+      if (matName.includes('kvadrat') || matName.includes('fabric')) return true
+      if (meshName.includes('solid1_2')) return true
+      return false
+    })
+
+    targetMeshes.forEach((mesh, index) => {
       const matName = `${selectedInstanceId}_fabric_${index}`
 
       // Check if mesh has UV coordinates
