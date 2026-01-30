@@ -2420,12 +2420,9 @@ export default function Page() {
             }
           })
 
-          // Check if mesh has UV coordinates
-          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-          console.log(`    UV check for "${mesh.name}": hasUVs = ${hasUVs}`)
-
-          // If no UVs, generate box projection UVs
-          if (!hasUVs && mesh.geometry) {
+          // Always regenerate UVs for Oak material (the original UVs were for embedded texture)
+          console.log(`    Regenerating UVs for Oak material on "${mesh.name}"`)
+          if (mesh.geometry) {
             try {
               const positions = mesh.getVerticesData('position')
               if (positions) {
@@ -2482,11 +2479,11 @@ export default function Page() {
 
                   uvs.push(u, v)
                 }
-                mesh.setVerticesData('uv', uvs)
-                console.log(`    Generated UVs for "${mesh.name}"`)
+                mesh.setVerticesData('uv', uvs, true) // true = updateable
+                console.log(`    ✅ Generated new UVs for "${mesh.name}"`)
               }
-            } catch {
-              // Silent fail
+            } catch (e) {
+              console.log(`    ⚠️ Failed to generate UVs for "${mesh.name}":`, e)
             }
           }
 
