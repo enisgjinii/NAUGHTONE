@@ -60,10 +60,11 @@ export default function ModelThumbnail({
       activeGenerators++
 
       try {
-        // Create an offscreen canvas
+        // Create a HIGH RESOLUTION offscreen canvas for better quality
+        const renderSize = size * 2 // 2x resolution for crisp thumbnails
         canvas = document.createElement('canvas')
-        canvas.width = size
-        canvas.height = size
+        canvas.width = renderSize
+        canvas.height = renderSize
         canvas.style.display = 'none'
         document.body.appendChild(canvas)
 
@@ -76,40 +77,57 @@ export default function ModelThumbnail({
           return
         }
 
-        // Create engine
+        // Create engine with high quality settings
         engine = new BABYLON.Engine(canvas, true, {
           preserveDrawingBuffer: true,
-          stencil: false,
+          stencil: true,
           antialias: true,
+          alpha: true,
         })
 
         scene = new BABYLON.Scene(engine)
-        scene.clearColor = new BABYLON.Color4(0.97, 0.97, 0.97, 1)
+        // Light gradient background
+        scene.clearColor = new BABYLON.Color4(0.96, 0.96, 0.97, 1)
 
-        // Camera
+        // Camera with better positioning
         const camera = new BABYLON.ArcRotateCamera(
           'camera',
-          Math.PI / 4,
-          Math.PI / 3,
+          Math.PI / 5,      // Better horizontal angle
+          Math.PI / 3.2,    // Better vertical angle
           5,
           BABYLON.Vector3.Zero(),
           scene
         )
+        camera.minZ = 0.01
 
-        // Lighting
-        const light1 = new BABYLON.HemisphericLight(
-          'light1',
-          new BABYLON.Vector3(0, 1, 0),
+        // Enhanced 3-point lighting setup for professional look
+        // Key light (main light from top-front-right)
+        const keyLight = new BABYLON.DirectionalLight(
+          'keyLight',
+          new BABYLON.Vector3(-0.5, -1, -0.5),
           scene
         )
-        light1.intensity = 1.0
+        keyLight.intensity = 1.2
+        keyLight.diffuse = new BABYLON.Color3(1, 0.98, 0.95)
 
-        const light2 = new BABYLON.DirectionalLight(
-          'light2',
-          new BABYLON.Vector3(-1, -1, -1),
+        // Fill light (softer from opposite side)
+        const fillLight = new BABYLON.HemisphericLight(
+          'fillLight',
+          new BABYLON.Vector3(0.5, 0.3, 0.5),
           scene
         )
-        light2.intensity = 0.6
+        fillLight.intensity = 0.6
+        fillLight.diffuse = new BABYLON.Color3(0.9, 0.92, 1)
+        fillLight.groundColor = new BABYLON.Color3(0.4, 0.4, 0.45)
+
+        // Rim light (back light for edge definition)
+        const rimLight = new BABYLON.DirectionalLight(
+          'rimLight',
+          new BABYLON.Vector3(0.3, -0.2, 1),
+          scene
+        )
+        rimLight.intensity = 0.4
+        rimLight.diffuse = new BABYLON.Color3(1, 1, 1)
 
         // Build full path
         let fullPath = modelPath
@@ -157,35 +175,41 @@ export default function ModelThumbnail({
           const maxDim = Math.max(modelSize.x, modelSize.y, modelSize.z)
 
           camera.target = center
-          camera.radius = maxDim * 2.5
-          camera.alpha = Math.PI / 4
-          camera.beta = Math.PI / 3.5
+          camera.radius = maxDim * 2.2  // Slightly closer for better detail
+          camera.alpha = Math.PI / 5    // Refined angle
+          camera.beta = Math.PI / 3.2   // Better top-down view
           
-          // Apply simple materials for better visibility
-          meshes.forEach(mesh => {
+          // Apply enhanced materials with subtle color variation
+          meshes.forEach((mesh, index) => {
             const mat = new BABYLON.StandardMaterial(`thumb_mat_${mesh.name}`, scene)
-            mat.diffuseColor = new BABYLON.Color3(0.65, 0.65, 0.68)
-            mat.specularColor = new BABYLON.Color3(0.3, 0.3, 0.3)
+            
+            // Subtle color variation based on mesh for visual interest
+            const baseGray = 0.62 + (index % 3) * 0.04
+            mat.diffuseColor = new BABYLON.Color3(baseGray, baseGray, baseGray + 0.02)
+            mat.specularColor = new BABYLON.Color3(0.35, 0.35, 0.38)
+            mat.specularPower = 32
             mat.backFaceCulling = false
+            
+            // Add subtle ambient for depth
+            mat.ambientColor = new BABYLON.Color3(0.15, 0.15, 0.16)
+            
             mesh.material = mat
           })
         }
 
-        // Wait for scene to be ready and render
+        // Wait for scene to be ready and render multiple frames for quality
         await new Promise<void>(resolve => {
           scene.executeWhenReady(() => {
-            // Render a few frames
-            for (let i = 0; i < 3; i++) {
+            // Render multiple frames to ensure proper shading and anti-aliasing
+            for (let i = 0; i < 5; i++) {
               scene.render()
             }
             resolve()
           })
         })
 
-        // Capture as image
-        const dataUrl = canvas.toDataURL('image/png')
-        
-        console.log('[Thumbnail] Generated:', modelPath)
+        // Capture as high-quality image (PNG for best quality)
+        const dataUrl = canvas.toDataURL('image/png', 1.0)
         
         if (!disposed) {
           thumbnailCache.set(cacheKey, dataUrl)
