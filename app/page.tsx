@@ -19,10 +19,6 @@ import {
   PointerEventTypes,
   Plane,
   Matrix,
-  LinesMesh,
-  Mesh,
-  DynamicTexture,
-  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
@@ -311,7 +307,6 @@ export default function Page() {
     dimensions: string
     file: string
     line: 'product1' | 'product2'
-    thumbnail?: string | null
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -430,7 +425,6 @@ export default function Page() {
     'IF252_TILE.jpg',
     'IF272_TILE.jpg',
     'IF276_TILE.jpg',
-    'Kvadrat-Moss-0012-Diffuse-01.jpg',
   ]
 
   // Settings state
@@ -521,53 +515,83 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.95, 0.95, 0.95, 1) // Light gray background
+    scene.clearColor = new Color4(0.8, 0.8, 0.8, 1) // Grey background
+    scene.fogMode = Scene.FOGMODE_EXP2
+    scene.fogColor = new Color3(0.8, 0.8, 0.8)
+    scene.fogDensity = 0.02
 
-    // Camera - positioned for good view of models
+    // Camera
     const camera = new ArcRotateCamera(
       'camera',
-      -Math.PI / 4,  // Alpha: rotate around Y axis
-      Math.PI / 3,   // Beta: angle from top
-      10,            // Radius: distance from target
+      Math.PI / 4,
+      Math.PI / 3,
+      25,
       Vector3.Zero(),
       scene
     )
-    camera.attachControl(canvas, true)
-    camera.wheelPrecision = 50
-    camera.minZ = 0.1
-    camera.lowerRadiusLimit = 2
-    camera.upperRadiusLimit = 50
+    // RESTORED: Enhanced camera controls with middle mouse button support
+    // Using false (or no arg) for noPreventDefault allows Babylon to capture events (preventing browser scroll)
+    camera.attachControl(canvas, false)
+
+    // Enable all standard inputs including middle mouse panning
+    if (!camera.inputs.attached.mousewheel) {
+      camera.inputs.addMouseWheel()
+    }
+
+    // Middle mouse button panning is already included in default inputs
+    // The camera now supports:
+    // - Left click + drag: Rotate
+    // - Middle click + drag: Pan
+    // - Right click + drag: Zoom (alternative to wheel)
+    // - Scroll wheel: Zoom
+
+    camera.wheelPrecision = 300 // More zoom steps for finer control
+    camera.wheelDeltaPercentage = 0.01
+
+    // Debug logging removed
+
     camera.lowerBetaLimit = 0.1
-    camera.upperBetaLimit = Math.PI / 2 - 0.05
+    camera.upperBetaLimit = Math.PI / 2 - 0.1
+    camera.lowerRadiusLimit = 3
+    camera.upperRadiusLimit = 28
+    camera.checkCollisions = true
+    camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
 
-    // Simple lighting setup for clear model visibility
+    // Lights
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 1.0
-    hemiLight.groundColor = new Color3(0.4, 0.4, 0.4)
+    hemiLight.intensity = 0.7
 
-    // Directional light for shadows and depth
-    const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
-    dirLight.position = new Vector3(10, 20, 10)
-    dirLight.intensity = 0.8
+    // Directional light positioned more directly overhead for downward shadows
+    const dirLight = new DirectionalLight('dirLight', new Vector3(0, -1, 0), scene)
+    dirLight.position = new Vector3(0, 35, 0)
+    dirLight.intensity = 1.15
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
-    // Shadow generator
+    // Shadow generator with enhanced visibility
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(1024, dirLight)
+    const shadowGenerator = new ShadowGenerator(2048, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 32
-    shadowGenerator.darkness = 0.4
+    shadowGenerator.blurKernel = 24
+    shadowGenerator.darkness = 0.75 // Stronger, more obvious shadows
+    shadowGenerator.setDarkness(0.75)
     shadowGeneratorRef.current = shadowGenerator
 
-    // Ground plane
-    const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
+    // Environment intensity
+    scene.environmentIntensity = settings.environmentIntensity
+
+    // Ground plane (for picking and shadows)
+    const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
+    ground.isVisible = true
+    ground.isPickable = true
     ground.receiveShadows = true
+
+    // Create soft grey ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.9, 0.9, 0.9)
-    groundMat.specularColor = new Color3(0, 0, 0)
+    groundMat.diffuseColor = new Color3(0.8, 0.8, 0.8) // Grey tone
+    groundMat.specularColor = new Color3(0.01, 0.01, 0.01)
     ground.material = groundMat
 
 
@@ -993,7 +1017,82 @@ export default function Page() {
   }
 
   // Connector Point Snapping Logic
+  interface SnapPoint {
+    position: Vector3
+    type: 'front' | 'back' | 'left' | 'right'
+    normal: Vector3
+  }
 
+  // Get connection points in world space (Oriented Bounding Box)
+  function getSnapPoints(root: TransformNode, scene: Scene): SnapPoint[] | null {
+    // 1. Calculate Local Bounds (relative to root)
+    // We assume the root scale is 1,1,1 for simplicity in this logic,
+    // or we apply scale to the dimensions.
+
+    const meshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
+    )
+    if (meshes.length === 0) return null
+
+    // Initialize with extreme values
+    let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
+    let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
+
+    // Calculate bounds in LOCAL space of the root
+    // We do this by taking each mesh's local coords (if they are direct children)
+    // or by taking World coords and transforming by the inverse of the Root World Matrix.
+    // The inverse method is robust for any hierarchy.
+
+    const rootWorldMatrix = root.computeWorldMatrix(true)
+    const invertRootWorldParams = rootWorldMatrix.clone().invert()
+
+    let hasBounds = false
+
+    meshes.forEach(m => {
+      const boundingInfo = m.getBoundingInfo()
+      if (!boundingInfo) return
+
+      // Get world corners of the mesh's OBB
+      const corners = boundingInfo.boundingBox.vectorsWorld
+
+      // Transform each corner into the Root's Local Space
+      corners.forEach(corner => {
+        const localPos = Vector3.TransformCoordinates(corner, invertRootWorldParams)
+        min = Vector3.Minimize(min, localPos)
+        max = Vector3.Maximize(max, localPos)
+        hasBounds = true
+      })
+    })
+
+    if (!hasBounds) return null
+
+    // 2. Define Connector Points in LOCAL Space
+    const center = min.add(max).scale(0.5)
+    // Adjust center Y to be the floor if needed, or mid-height.
+    // Usually dragging is on XZ plane, so we care about the XZ center.
+
+    // Points: Right (+X), Left (-X), Front (+Z), Back (-Z)
+    // note: In BabylonJS +Z is usually discrete "Forward" but depends on model import.
+    // We will rely on the computed box.
+
+    const localPoints = [
+      { pos: new Vector3(max.x, center.y, center.z), type: 'right', normal: new Vector3(1, 0, 0) },
+      { pos: new Vector3(min.x, center.y, center.z), type: 'left', normal: new Vector3(-1, 0, 0) },
+      { pos: new Vector3(center.x, center.y, max.z), type: 'front', normal: new Vector3(0, 0, 1) },
+      { pos: new Vector3(center.x, center.y, min.z), type: 'back', normal: new Vector3(0, 0, -1) },
+    ]
+
+    // 3. Transform Points to WORLD Space
+    // Rotation is automatically handled by the matrix transform
+    return localPoints.map(p => ({
+      position: Vector3.TransformCoordinates(p.pos, rootWorldMatrix),
+      type: p.type as any,
+      normal: Vector3.TransformNormal(p.normal, rootWorldMatrix).normalize(),
+    }))
+  }
 
   const getSnapToleranceMeters = () => {
     const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 8
@@ -1166,13 +1265,11 @@ export default function Page() {
     const lerpFactor = 0.85
     root.position = Vector3.Lerp(root.position, newPos, lerpFactor)
 
-
-
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
 
     // Update measurements during drag
-
+    updateTotalDimensions()
   }
 
   // Handle pointer up
@@ -1224,30 +1321,29 @@ export default function Page() {
 
       // Post-drag Auto-framing: Smoothly pan camera to the model's visual center
       if (settingsRef.current.cameraAutoFraming) {
-         const { Animation, CubicEase, EasingFunction } = require('@babylonjs/core')
+        const { Animation, CubicEase, EasingFunction } = require('@babylonjs/core')
 
-         // Get the visual center of the entire hierarchy of the dragged model
-         const bounds = root.getHierarchyBoundingVectors()
-         const center = Vector3.Center(bounds.min, bounds.max)
-         
-         const targetAnimation = new Animation(
-            'camTargetPan',
-            'target',
-            60,
-            Animation.ANIMATIONTYPE_VECTOR3,
-            Animation.ANIMATIONLOOPMODE_CONSTANT
-         )
-         
-         targetAnimation.setKeys([
-             { frame: 0, value: camera.target.clone() },
-             { frame: 30, value: center }
-         ])
+        const bounds = root.getHierarchyBoundingVectors()
+        const center = Vector3.Center(bounds.min, bounds.max)
 
-         const easing = new CubicEase()
-         easing.setEasingMode(EasingFunction.EASINGMODE_EASEINOUT)
-         targetAnimation.setEasingFunction(easing)
+        const targetAnimation = new Animation(
+          'camTargetPan',
+          'target',
+          60,
+          Animation.ANIMATIONTYPE_VECTOR3,
+          Animation.ANIMATIONLOOPMODE_CONSTANT
+        )
 
-         scene.beginDirectAnimation(camera, [targetAnimation], 0, 30, false)
+        targetAnimation.setKeys([
+          { frame: 0, value: camera.target.clone() },
+          { frame: 60, value: center },
+        ])
+
+        const easing = new CubicEase()
+        easing.setEasingMode(EasingFunction.EASINGMODE_EASEINOUT)
+        targetAnimation.setEasingFunction(easing)
+
+        scene.beginDirectAnimation(camera, [targetAnimation], 0, 60, false)
       }
     }
   }
@@ -1441,40 +1537,24 @@ export default function Page() {
 
     if (settings.showGrid) {
       const gridRoot = new TransformNode('__gridRoot', scene)
-      gridRoot.position.y = 0.005 // Lift slightly to prevent Z-fighting with ground
       const size = 100
-      const majorStep = Math.max(0.1, settings.gridSize || 1.0)
-      const minorStep = majorStep / 5 // 5 minor squares per major square
-      
-      const majorLines: Vector3[][] = []
-      const minorLines: Vector3[][] = []
+      const gridSize = Math.max(0.1, settings.gridSize || 1.0)
+      const divisions = Math.max(2, Math.round(size / gridSize))
       const half = size / 2
+      const step = size / divisions
+      const lines: Vector3[][] = []
 
-      // Minor grid lines
-      for (let pos = -half; pos <= half; pos += minorStep) {
-        // Skip positions that would overlap with major lines to keep them distinct if needed
-        // but here we just push them all and major will be drawn on top or with different color
-        minorLines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
-        minorLines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
+      // Main grid lines
+      for (let i = 0; i <= divisions; i++) {
+        const pos = -half + i * step
+        lines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
+        lines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
       }
 
-      // Major grid lines
-      for (let pos = -half; pos <= half; pos += majorStep) {
-        majorLines.push([new Vector3(pos, 0, -half), new Vector3(pos, 0, half)])
-        majorLines.push([new Vector3(-half, 0, pos), new Vector3(half, 0, pos)])
-      }
-
-      // Create minor grid mesh
-      const minorGridMesh = MeshBuilder.CreateLineSystem('minorGridLines', { lines: minorLines }, scene)
-      ;(minorGridMesh as any).color = new Color3(0.8, 0.8, 0.8) // Darker grey for minor lines
-      minorGridMesh.isPickable = false
-      minorGridMesh.parent = gridRoot
-
-      // Create major grid mesh
-      const majorGridMesh = MeshBuilder.CreateLineSystem('majorGridLines', { lines: majorLines }, scene)
-      ;(majorGridMesh as any).color = new Color3(0.65, 0.65, 0.65) // Darker grey for major lines
-      majorGridMesh.isPickable = false
-      majorGridMesh.parent = gridRoot
+      const gridMesh = MeshBuilder.CreateLineSystem('gridLines', { lines }, scene)
+      ;(gridMesh as any).color = new Color3(0.68, 0.68, 0.68)
+      gridMesh.isPickable = false
+      gridMesh.parent = gridRoot
     }
   }, [settings.showGrid, settings.gridSize])
 
@@ -1500,16 +1580,270 @@ export default function Page() {
       const remainingInches = Math.round(inches % 12)
 
       if (feet > 0) {
-        return remainingInches > 0 ? `${feet}' ${remainingInches}"` : `${feet}'`
+        return remainingInches > 0 ? `${feet} ' ${remainingInches}"` : `${feet}'`
       }
-      return `${Math.round(inches)}"`
+      return `${Math.round(inches)} "`
     } else {
-      // Metric: show in millimeters with parenthesis as requested
-      return `${(valueInMeters * 1000).toFixed(0)} (mm)`
+      // Metric: show in millimeters
+      return `${(valueInMeters * 1000).toFixed(0)} mm`
     }
   }
 
+  // Function to update total dimensions for all placed models
+  const updateTotalDimensions = () => {
+    const scene = sceneRef.current
+    if (!scene) return
 
+    // Remove existing total dimension displays
+    const existingTotal = scene.getTransformNodeByName('__totalDimensions')
+    if (existingTotal) {
+      existingTotal.getChildMeshes().forEach(m => m.dispose())
+      existingTotal.dispose()
+    }
+
+    if (placedModelsRef.current.length === 0 || !settings.showMeasurements) return
+
+    // Calculate total bounds
+    const bounds = calculateSceneBounds()
+    if (!bounds) return
+
+    const { min, max } = bounds
+    const width = max.x - min.x
+    const height = max.y - min.y
+    const depth = max.z - min.z
+
+    const { DynamicTexture } = require('@babylonjs/core')
+    const { StandardMaterial } = require('@babylonjs/core')
+
+    const offset = 1.2 // Distance from the model to avoid overlap
+    const labelOffset = 0.3
+    const tickSize = 0.08 // Size of the end ticks
+    const lineColor = new Color3(0, 0, 0) // Black
+    const totalRoot = new TransformNode('__totalDimensions', scene)
+
+    // Helper to create text label
+    const createLabel = (
+      text: string,
+      position: Vector3,
+      opts?: { flat?: boolean; rotationY?: number }
+    ) => {
+      const uid = Math.floor(Math.random() * 1000000)
+      const labelPlane = MeshBuilder.CreatePlane(
+        `label_${uid}`,
+        { width: 0.85, height: 0.24 },
+        scene
+      )
+      labelPlane.position = position.clone()
+
+      // Ensure labels render on top of geometry so they don't get occluded
+      labelPlane.renderingGroupId = 2
+      labelPlane.isPickable = false
+      labelPlane.parent = totalRoot
+
+      // Use a larger dynamic texture for crisp text
+      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 256, height: 96 }, scene)
+      texture.hasAlpha = true
+      const ctx = texture.getContext()
+      ctx.clearRect(0, 0, 256, 96)
+
+      // Use the project's UI font but much smaller and lighter for a subtle, non-overlapping look
+      ctx.font = '300 24px "Montserrat", sans-serif'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+
+      // Add a small whitespace buffer or shadow for readability if needed (optional)
+      // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
+      // ctx.shadowBlur = 4;
+
+      ctx.fillText(text, 128, 48)
+      texture.update()
+
+      const mat = new StandardMaterial(`label_mat_${uid}`, scene)
+      mat.diffuseTexture = texture
+      // Use the alpha channel of the diffuse texture for transparency
+      ;(mat as any).useAlphaFromDiffuseTexture = true
+      mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
+      mat.disableLighting = true
+      mat.backFaceCulling = false
+      // Draw labels on top of the scene by disabling depth write
+      ;(mat as any).disableDepthWrite = true
+      labelPlane.material = mat
+
+      // Orientation Logic
+      if (opts?.flat) {
+        // Flat on ground (X-Z plane).
+        // rotation.x = Math.PI/2 makes it flat.
+        // rotation.y controls orientation on the ground.
+        labelPlane.rotation.x = Math.PI / 2
+        labelPlane.rotation.y = opts.rotationY ?? 0
+
+        // Small lift to avoid z-fighting
+        labelPlane.position.y = Math.max(position.y, min.y + 0.02)
+      } else {
+        // Upright (Billboard usually, but we want fixed orientation for cleaner look if aligned)
+        // For height, we usually want it facing the camera or fixed side.
+        // Let's use BillboardMode.Y for Height so it's always readable but upright.
+        labelPlane.billboardMode = 2 // BillboardMode.Y
+      }
+
+      return labelPlane
+    }
+
+    // --- WIDTH (Along X axis, static position at front) ---
+    // Line along X axis, always at the front (max Z) regardless of camera rotation
+    const widthY = min.y
+    const widthZ = max.z + offset // Always at front (maximum Z)
+
+    const widthLine = MeshBuilder.CreateLines(
+      'totalDim_width',
+      {
+        points: [new Vector3(min.x, widthY, widthZ), new Vector3(max.x, widthY, widthZ)],
+      },
+      scene
+    )
+    widthLine.color = lineColor
+    widthLine.parent = totalRoot
+
+    // Ticks for Width (Vertical)
+    const widthTick1 = MeshBuilder.CreateLines(
+      'totalDim_width_tick1',
+      {
+        points: [
+          new Vector3(min.x, widthY - tickSize, widthZ),
+          new Vector3(min.x, widthY + tickSize, widthZ),
+        ],
+      },
+      scene
+    )
+    widthTick1.color = lineColor
+    widthTick1.parent = totalRoot
+
+    const widthTick2 = MeshBuilder.CreateLines(
+      'totalDim_width_tick2',
+      {
+        points: [
+          new Vector3(max.x, widthY - tickSize, widthZ),
+          new Vector3(max.x, widthY + tickSize, widthZ),
+        ],
+      },
+      scene
+    )
+    widthTick2.color = lineColor
+    widthTick2.parent = totalRoot
+
+    // Width Label - Aligned with X axis, positioned further away
+    // Text should run left-to-right along the line.
+    createLabel(
+      formatMeasurement(width),
+      new Vector3((min.x + max.x) / 2, min.y, widthZ + labelOffset),
+      {
+      flat: true,
+      rotationY: Math.PI, // Rotated 180 to face "outwards" correctly
+      }
+    )
+
+    // --- HEIGHT (Along Y axis, static position at left-front corner) ---
+    // Line along Y axis, always at the left-front corner regardless of camera rotation
+    const heightX = min.x - offset // Always at left side (minimum X)
+    const heightZ = min.z - offset // Always at front (minimum Z)
+
+    const heightLine = MeshBuilder.CreateLines(
+      'totalDim_height',
+      {
+        points: [new Vector3(heightX, min.y, heightZ), new Vector3(heightX, max.y, heightZ)],
+      },
+      scene
+    )
+    heightLine.color = lineColor
+    heightLine.parent = totalRoot
+
+    // Ticks for Height (Horizontal along X)
+    const heightTick1 = MeshBuilder.CreateLines(
+      'totalDim_height_tick1',
+      {
+        points: [
+          new Vector3(heightX - tickSize, min.y, heightZ),
+          new Vector3(heightX + tickSize, min.y, heightZ),
+        ],
+      },
+      scene
+    )
+    heightTick1.color = lineColor
+    heightTick1.parent = totalRoot
+
+    const heightTick2 = MeshBuilder.CreateLines(
+      'totalDim_height_tick2',
+      {
+        points: [
+          new Vector3(heightX - tickSize, max.y, heightZ),
+          new Vector3(heightX + tickSize, max.y, heightZ),
+        ],
+      },
+      scene
+    )
+    heightTick2.color = lineColor
+    heightTick2.parent = totalRoot
+
+    // Height Label - Upright, next to line, positioned further away
+    createLabel(
+      formatMeasurement(height),
+      new Vector3(heightX - (labelOffset + 0.2), (min.y + max.y) / 2, heightZ)
+    )
+
+    // --- DEPTH (Along Z axis, static position at right side) ---
+    // Line along Z axis, always at the right (max X) regardless of camera rotation
+    const depthX = max.x + offset // Always at right side (maximum X)
+    const depthY = min.y
+
+    const depthLine = MeshBuilder.CreateLines(
+      'totalDim_depth',
+      {
+        points: [new Vector3(depthX, depthY, min.z), new Vector3(depthX, depthY, max.z)],
+      },
+      scene
+    )
+    depthLine.color = lineColor
+    depthLine.parent = totalRoot
+
+    // Ticks for Depth (Horizontal along X)
+    const depthTick1 = MeshBuilder.CreateLines(
+      'totalDim_depth_tick1',
+      {
+        points: [
+          new Vector3(depthX - tickSize, depthY, min.z),
+          new Vector3(depthX + tickSize, depthY, min.z),
+        ],
+      },
+      scene
+    )
+    depthTick1.color = lineColor
+    depthTick1.parent = totalRoot
+
+    const depthTick2 = MeshBuilder.CreateLines(
+      'totalDim_depth_tick2',
+      {
+        points: [
+          new Vector3(depthX - tickSize, depthY, max.z),
+          new Vector3(depthX + tickSize, depthY, max.z),
+        ],
+      },
+      scene
+    )
+    depthTick2.color = lineColor
+    depthTick2.parent = totalRoot
+
+    // Depth Label - Aligned with Z axis, positioned further away
+    // Text should run along Z axis.
+    createLabel(
+      formatMeasurement(depth),
+      new Vector3(depthX + (labelOffset + 0.2), depthY, (min.z + max.z) / 2),
+      {
+      flat: true,
+      rotationY: Math.PI / 2, // Rotated to face outwards
+      }
+    )
+  }
 
   // Shadow control effect
   useEffect(() => {
@@ -1539,279 +1873,9 @@ export default function Page() {
     }
   }, [settings.dimEnvironment, settings.environmentIntensity])
 
-  // --- ADVANCED DIMENSIONS SYSTEM ---
-  
-  // Ref to hold all persistent dimension meshes
-  const dimensionsRef = useRef<{
-     root: TransformNode | null;
-     lines: { [key: string]: LinesMesh };
-     labels: { [key: string]: Mesh };
-     textures: { [key: string]: DynamicTexture };
-     lastValues: { width: number; height: number; depth: number };
-     lastQuadrant: string;
-  }>({
-     root: null,
-     lines: {},
-     labels: {},
-     textures: {},
-     lastValues: { width: -1, height: -1, depth: -1 },
-     lastQuadrant: 'init'
-  })
-
-  // Initialize Dimension Assets once
-  const initDimensionAssets = (scene: Scene) => {
-    if (dimensionsRef.current.root) return // Already initialized
-
-    const root = new TransformNode('__totalDimensions_advanced', scene)
-    dimensionsRef.current.root = root
-
-    const lineColor = new Color3(0, 0, 0)
-    
-    // Helper to create persistent line
-    const createLine = (name: string) => {
-       const mesh = MeshBuilder.CreateLines(name, { points: [Vector3.Zero(), Vector3.Zero()], updatable: true }, scene)
-       mesh.color = lineColor
-       mesh.parent = root
-       mesh.isPickable = false
-       dimensionsRef.current.lines[name] = mesh
-    }
-
-    // Helper to create persistent label
-    const createLabel = (name: string) => {
-       const plane = MeshBuilder.CreatePlane(name, { width: 0.85, height: 0.24 }, scene)
-       plane.parent = root
-       plane.isPickable = false
-       
-       const texture = new DynamicTexture(name + '_tex', { width: 512, height: 192 }, scene)
-       texture.hasAlpha = true
-       dimensionsRef.current.textures[name] = texture
-       
-       const mat = new StandardMaterial(name + '_mat', scene)
-       mat.diffuseTexture = texture
-       ;(mat as any).useAlphaFromDiffuseTexture = true
-       mat.emissiveColor = new Color3(0,0,0)
-       mat.disableLighting = true
-       mat.backFaceCulling = false
-       plane.material = mat
-       
-       dimensionsRef.current.labels[name] = plane
-    }
-
-    // Create all required meshes (Lines)
-    const lineNames = [
-        'widthMain',
-        'heightMain',
-        'depthMain'
-    ]
-    
-    lineNames.forEach(name => createLine(name))
-
-    createLabel('width')
-    createLabel('height')
-    createLabel('depth')
-  }
-
-  // Main Render Loop Logic
+  // Measurement visibility effect
   useEffect(() => {
-    const scene = sceneRef.current
-    if (!scene) return
-
-    initDimensionAssets(scene)
-    
-    // Cleanup old totalDimensions if any
-    const oldRoot = scene.getTransformNodeByName('__totalDimensions')
-    if (oldRoot) {
-        oldRoot.getChildMeshes().forEach(m => m.dispose())
-        oldRoot.dispose()
-    }
-
-    const observer = scene.onBeforeRenderObservable.add(() => {
-        const root = dimensionsRef.current.root
-        if (!root) return
-
-        // Global Visibility check
-        if (!settings.showMeasurements || placedModelsRef.current.length === 0) {
-            root.setEnabled(false)
-            return
-        }
-        root.setEnabled(true)
-
-        // 1. Calculate Bounds (Real-time)
-        let min = new Vector3(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE)
-        let max = new Vector3(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE)
-        let hasMeshes = false
-
-        scene.meshes.forEach(m => {
-            if (m.isVisible && (m as any).metadata?.isPlaced) {
-                const bb = m.getBoundingInfo().boundingBox
-                min = Vector3.Minimize(min, bb.minimumWorld)
-                max = Vector3.Maximize(max, bb.maximumWorld)
-                hasMeshes = true
-            }
-        })
-        if (!hasMeshes) {
-            root.setEnabled(false)
-            return
-        }
-
-        const width = max.x - min.x
-        const height = max.y - min.y
-        const depth = max.z - min.z
-        const center = min.add(max).scale(0.5)
-
-        // 2. Camera Logic & Hysteresis
-        const camera = scene.activeCamera as ArcRotateCamera
-        if (!camera) return
-
-        const dx = camera.position.x - center.x
-        const dz = camera.position.z - center.z
-        
-        const hyst = 0.5 
-        let currentQ = dimensionsRef.current.lastQuadrant
-        let [qX, qZ] = currentQ === 'init' ? ['R', 'F'] : currentQ.split('')
-
-        // Determine if we are "Right" or "Left"
-        if (dx > hyst) qX = 'R'
-        else if (dx < -hyst) qX = 'L'
-
-        // Determine if we are "Front" or "Back"
-        if (dz > hyst) qZ = 'F'
-        else if (dz < -hyst) qZ = 'B'
-
-        dimensionsRef.current.lastQuadrant = `${qX}${qZ}`
-
-        const isRight = qX === 'R'
-        const isFront = qZ === 'F'
-
-        // 3. Definition of offset / style
-        // Technical drawing style:
-        const dimOffset = 0.15 // Reduced offset to be closer to model
-        
-        // Helpers
-        const setLine = (id: string, p1: Vector3, p2: Vector3) => {
-            const mesh = dimensionsRef.current.lines[id]
-            if (mesh) MeshBuilder.CreateLines(id, { points: [p1, p2], instance: mesh })
-        }
-
-        const setLabel = (id: string, text: string, pos: Vector3, rotY: number, flat: boolean) => {
-             const lbl = dimensionsRef.current.labels[id]
-             const tex = dimensionsRef.current.textures[id]
-             if (!lbl || !tex) return
-
-             lbl.position.copyFrom(pos)
-             if (flat) {
-                 lbl.rotation.x = Math.PI / 2
-                 lbl.rotation.y = rotY
-                 lbl.billboardMode = 0
-                 lbl.position.y = Math.max(lbl.position.y, min.y + 0.02)
-             } else {
-                 lbl.billboardMode = 2
-                 lbl.rotation.x = 0
-                 lbl.rotation.y = 0
-             }
-
-             const lastText = (tex as any)._lastText
-             if (lastText !== text) {
-                 const ctx = tex.getContext() as CanvasRenderingContext2D
-                 ctx.clearRect(0,0,512,192)
-                 ctx.font = '500 72px "Montserrat", sans-serif' // Increased font size
-                 ctx.fillStyle = '#000000'
-                 ctx.textAlign = 'center'
-                 ;(ctx as any).textBaseline = 'middle'
-                 ctx.fillText(text, 256, 96)
-                 tex.update()
-                 ;(tex as any)._lastText = text
-             }
-        }
-
-        // --- WIDTH DIMENSION (Measured along X Axis) ---
-        // Extension lines run along Z
-        const wZBase = isFront ? max.z : min.z
-        const wDimZ = isFront ? wZBase + dimOffset : wZBase - dimOffset
-        
-        // Main Line
-        setLine('widthMain', 
-            new Vector3(min.x, min.y, wDimZ), 
-            new Vector3(max.x, min.y, wDimZ)
-        )
-
-        // Label
-        const wLabelRot = isFront ? Math.PI : 0
-        const wLabelZ = isFront ? wDimZ + 0.35 : wDimZ - 0.35
-        setLabel('width', formatMeasurement(width), new Vector3(center.x, min.y, wLabelZ), wLabelRot, true)
-
-
-        // --- DEPTH DIMENSION (Measured along Z Axis) ---
-        // Extension lines run along X
-        const dXBase = isRight ? max.x : min.x
-        const dDimX = isRight ? dXBase + dimOffset : dXBase - dimOffset
-
-        // Main Line
-        setLine('depthMain', 
-            new Vector3(dDimX, min.y, min.z), 
-            new Vector3(dDimX, min.y, max.z)
-        )
-
-        // Label
-        const dLabelRot = isRight ? -Math.PI / 2 : Math.PI / 2
-        const dLabelX = isRight ? dDimX + 0.35 : dDimX - 0.35
-        setLabel('depth', formatMeasurement(depth), new Vector3(dLabelX, min.y, center.z), dLabelRot, true)
-
-
-        // --- HEIGHT DIMENSION (Measured along Y Axis) ---
-        // Vertical line.
-        // We want it on the Left (-X) or Right (+X) depending on view?
-        // User wants it distinct. Let's place it at the "Front-Left" corner relative to camera?
-        // Let's stick to placing it offset from the Width line.
-        // Width Line (wDimZ) is at min.x ... max.x.
-        // Let's place Height at min.x - offset (Left side) if we are looking from Front.
-        
-        let hLineX = min.x - dimOffset
-        let hLineZ = wZBase // Align with the front/back face
-        
-        // Refine Position based on view
-        if (isRight) {
-             // If looking from Right, Left side is max.z? No.
-             // If Right View (+X camera), Width dimension is along Z? No, width is always X size.
-             // Let's stick to the concept: Width is X-axis size. Depth is Z-axis size. Height is Y.
-             // Dimensions are placed: Width at (Front/+Z or Back/-Z). Depth at (Right/+X or Left/-X).
-             // Height can be at (Left/-X) aligned with (Front/+Z)?
-        }
-
-        // Let's assume Height is always on the "Left" side of the Width dimension.
-        // If Width is at Front (+Z), Left is min.x.
-        // If Width is at Back (-Z), Left is max.x (from camera POV)? No, coordinates are fixed. min.x is always -x.
-        // Let's put Height at min.x - dimOffset.
-        // And align it with whatever Z the Width dimension is using (wDimZ)?
-        // Or align with the center?
-        // Technical drawing: Align with the object face (wZBase).
-        
-        // Align Height with Width line Z, but on the opposite side of Depth
-        // This creates a "frame" effect: Height (Left) - Width (Bottom) - Depth (Right)
-        
-        // Depth is at dDimX. Width is at wDimZ.
-        // If Depth is Right (max.x), put Height Left (min.x).
-        // If Depth is Left (min.x), put Height Right (max.x).
-        
-        // isRight determines where Depth is.
-        // isRight = true -> Depth at max.x + offset. Height should be at min.x - offset.
-        // isRight = false -> Depth at min.x - offset. Height should be at max.x + offset.
-        
-        hLineX = isRight ? (min.x - dimOffset) : (max.x + dimOffset)
-        hLineZ = wDimZ // Align with Width plane
-
-        // Vertical Line
-        setLine('heightMain', new Vector3(hLineX, min.y, hLineZ), new Vector3(hLineX, max.y, hLineZ))
-
-        // Label
-        // Place label offset outwards
-        const hLabelOffset = 0.35 * (isRight ? -1 : 1)
-        setLabel('height', formatMeasurement(height), new Vector3(hLineX + hLabelOffset, (min.y + max.y)/2, hLineZ), 0, false)
-    })
-
-    return () => {
-        scene.onBeforeRenderObservable.remove(observer)
-    }
+    updateTotalDimensions()
   }, [settings.showMeasurements, settings.useImperialUnits])
 
   // Load model template
@@ -1825,27 +1889,19 @@ export default function Page() {
       return modelTemplates.get(modelId)!
     }
 
-    // Determine the correct path based on model ID
-    // Look up from catalogProducts to get the correct filename
+    // Determine the correct path based on the catalog entry (preferred)
     const product = catalogProducts.find(p => p.id === modelId)
-    
-    const modelsBase = process.env.NEXT_PUBLIC_MODELS_BASE || 'models-compressed'
+    const productFile = product?.file || ''
+
     let modelPath: string
-    if (product) {
-      // Use the file path from the API
-      // API returns path relative to public, e.g. "models-compressed/P4/file.glb"
-      // We need to ensure it starts with /
-      modelPath = product.file.startsWith('/') ? product.file : `/${product.file}`
+    if (productFile) {
+      modelPath = productFile.startsWith('/') ? productFile : `/${productFile}`
     } else {
-      console.warn(`[loadModelTemplate] Product ${modelId} not found in catalog, using fallback logic`)
-      // Fallback (though this is likely to fail if files are moved)
-      if (modelId > 100) {
-        const modelNum = modelId - 100
-        const paddedNum = modelNum.toString().padStart(2, '0')
-        modelPath = `/${modelsBase}/Second Models/Model_${paddedNum}.glb`
-      } else {
-        modelPath = `/${modelsBase}/Model_${modelId}.glb`
-      }
+      // Fallback if catalog entry is missing
+      const modelNum = modelId > 100 ? modelId - 100 : modelId
+      const paddedNum = modelNum.toString().padStart(2, '0')
+      const fallbackFolder = modelId > 100 ? 'P3' : 'P4'
+      modelPath = `/models-compressed/${fallbackFolder}/Model_${paddedNum}.glb`
     }
 
     const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
@@ -1856,20 +1912,13 @@ export default function Page() {
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
-    
-    // Get all meshes including the root - the root contains proper orientation from GLB
-    const allMeshes = result.meshes as AbstractMesh[]
-    
-    // Find the root node (usually named __root__)
-    const rootMesh = allMeshes.find(m => m.name === '__root__')
-    const meshes = allMeshes.filter(m => m.name !== '__root__')
+    const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
     if (meshes.length === 0) {
       throw new Error(`No meshes found in model: ${modelPath}`)
     }
 
-    // Don't modify materials - keep exactly as exported from Blender
-    // Just compute world matrices
+    // Force compute world matrices before getting bounds
     meshes.forEach(m => m.computeWorldMatrix(true))
 
     // Calculate bounds
@@ -2190,8 +2239,9 @@ export default function Page() {
     previews.forEach(p => p.dispose())
   }
 
-  // Add model to canvas - SIMPLE version
+  // Add model to canvas with proper edge-to-edge snapping
   const addModel = async (modelId: number) => {
+    // Auto-collapse mobile panel
     setPanelExpanded(false)
 
     const scene = sceneRef.current
@@ -2199,89 +2249,213 @@ export default function Page() {
 
     setIsLoading(true)
     try {
-      // Get model path
-      const product = catalogProducts.find(p => p.id === modelId)
-      if (!product) {
-        console.error('Product not found:', modelId)
-        return
-      }
+      const template = await loadModelTemplate(modelId)
+      const { meshes: templateMeshes } = template
 
-      const modelPath = product.file.startsWith('/') ? product.file : `/${product.file}`
-      const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
-        .replace(/\[/g, '%5B')
-        .replace(/\]/g, '%5D')
-
-      // Load model fresh each time - preserves original orientation
-      const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
-      
+      // Create instance
       const count = (placedCounts[modelId] || 0) + 1
       const instanceId = `placedModel_${modelId}_${count}`
-      
-      // Get all loaded meshes
-      const loadedMeshes = result.meshes as AbstractMesh[]
-      
-      // Create a parent node to hold everything
       const instanceRoot = new TransformNode(instanceId, scene)
       ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
-      
-      // Re-parent all meshes to our instance root
-      loadedMeshes.forEach(mesh => {
-        if (!mesh.parent || scene.rootNodes.includes(mesh.parent)) {
-          mesh.parent = instanceRoot
+
+      // Clone meshes - keep their original relative positions
+      const clonedMeshes: AbstractMesh[] = []
+
+      templateMeshes.forEach((templateMesh, idx) => {
+        try {
+          const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+          if (clone) {
+            // Keep original position relative to parent
+            clone.position = templateMesh.position.clone()
+            clone.rotation = templateMesh.rotation.clone()
+            clone.scaling = templateMesh.scaling.clone()
+            clone.isVisible = true
+            clone.isPickable = true // Always pickable now
+            ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
+            clonedMeshes.push(clone)
+          } else {
+            console.warn(`Failed to clone mesh ${idx} for model ${modelId}`)
+          }
+        } catch (err) {
+          console.error(`Error cloning mesh ${idx}:`, err)
         }
-        mesh.isPickable = true
-        ;(mesh as any).metadata = { isPlaced: true, modelId, instanceId }
       })
 
-      // Compute world matrices
-      instanceRoot.computeWorldMatrix(true)
-      loadedMeshes.forEach(m => m.computeWorldMatrix(true))
-
-      // Calculate bounds
-      const visibleMeshes = loadedMeshes.filter(m => m.name !== '__root__' && m.getTotalVertices() > 0)
-      if (visibleMeshes.length === 0) {
-        console.error('No visible meshes found')
+      // Check if we have any cloned meshes
+      if (clonedMeshes.length === 0) {
+        console.error('No meshes were cloned for model', modelId)
         return
       }
 
-      let instMin = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let instMax = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < visibleMeshes.length; i++) {
-        const bb = visibleMeshes[i].getBoundingInfo().boundingBox
+      // Force compute world matrix
+      instanceRoot.computeWorldMatrix(true)
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+      // Get the actual bounding box of this new instance at current position
+      let instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
         instMin = Vector3.Minimize(instMin, bb.minimumWorld)
         instMax = Vector3.Maximize(instMax, bb.maximumWorld)
       }
 
-      // Center the model at origin, bottom on ground
-      const center = Vector3.Center(instMin, instMax)
-      instanceRoot.position.x = -center.x
-      instanceRoot.position.z = -center.z
+      // First, center this model at origin (so its bounding box center is at 0,0,0)
+      const instCenter = Vector3.Center(instMin, instMax)
+      instanceRoot.position.x = -instCenter.x
+      instanceRoot.position.z = -instCenter.z
+      // Position Y so the bottom of the model is at ground level (y=0)
       instanceRoot.position.y = -instMin.y
 
-      // Recompute bounds
+      // Recompute bounds after centering
       instanceRoot.computeWorldMatrix(true)
-      visibleMeshes.forEach(m => {
-        m.computeWorldMatrix(true)
-        m.refreshBoundingInfo({})
-      })
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
 
-      // Get final bounds
-      let newMin = visibleMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let newMax = visibleMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < visibleMeshes.length; i++) {
-        const bb = visibleMeshes[i].getBoundingInfo().boundingBox
+      instMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      instMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+        instMin = Vector3.Minimize(instMin, bb.minimumWorld)
+        instMax = Vector3.Maximize(instMax, bb.maximumWorld)
+      }
+
+      // Calculate where to position this model
+      const sceneBounds = calculateSceneBounds()
+      const gap = 0.1 // Small gap between models to prevent overlap
+
+      if (sceneBounds && placedModelsRef.current.length > 0) {
+        // We have existing models - snap edge to edge with small gap
+        if (placementMode === 'left') {
+          // Snap new model's RIGHT edge to scene's LEFT edge with gap
+          const offsetX = sceneBounds.min.x - instMax.x - gap
+          instanceRoot.position.x += offsetX
+        } else if (placementMode === 'alternate') {
+          const totalPlaced = placedModelsRef.current.length
+          if (totalPlaced % 2 === 0) {
+            // Snap to RIGHT with gap
+            const offsetX = sceneBounds.max.x - instMin.x + gap
+            instanceRoot.position.x += offsetX
+          } else {
+            // Snap to LEFT with gap
+            const offsetX = sceneBounds.min.x - instMax.x - gap
+            instanceRoot.position.x += offsetX
+          }
+        } else {
+          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge with gap
+          const offsetX = sceneBounds.max.x - instMin.x + gap
+          instanceRoot.position.x += offsetX
+        }
+
+        // Align Z center of new model with Z center of scene
+        const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
+        const instZCenter = (instMin.z + instMax.z) / 2
+        instanceRoot.position.z += sceneZCenter - instZCenter
+      } else {
+        // First model - place at origin
+        instanceRoot.position.x = 0
+        instanceRoot.position.z = 0
+      }
+
+      // Recompute bounds after positioning
+      instanceRoot.computeWorldMatrix(true)
+      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+
+      if (clonedMeshes.length === 0) {
+        console.error('No meshes available after positioning')
+        return
+      }
+
+      let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < clonedMeshes.length; i++) {
+        const bb = clonedMeshes[i].getBoundingInfo().boundingBox
         newMin = Vector3.Minimize(newMin, bb.minimumWorld)
         newMax = Vector3.Maximize(newMax, bb.maximumWorld)
       }
 
-      // Add to shadow generator
+      // CRITICAL: Ensure model sits exactly on ground (y=0)
+      // This is the final adjustment after all positioning
+
+      // Always adjust to ensure bottom is at y=0, regardless of floating point errors
+      const yAdjustment = -newMin.y
+      if (Math.abs(yAdjustment) > 0.0001) {
+        instanceRoot.position.y += yAdjustment
+
+        // Force update
+        instanceRoot.computeWorldMatrix(true)
+        clonedMeshes.forEach(m => {
+          m.computeWorldMatrix(true)
+          m.refreshBoundingInfo({})
+        })
+
+        // Recalculate bounds after ground adjustment
+        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        for (let i = 1; i < clonedMeshes.length; i++) {
+          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        }
+      }
+
+      // Prevent overlaps on initial placement
+      const initialCollision = checkAdvancedCollision(instanceRoot, instanceRoot.position, scene)
+      if (initialCollision.hasCollision && initialCollision.pushOutVector) {
+        resolveCollisionWithPushOut(instanceRoot, initialCollision.pushOutVector, false)
+
+        instanceRoot.computeWorldMatrix(true)
+        clonedMeshes.forEach(m => {
+          m.computeWorldMatrix(true)
+          m.refreshBoundingInfo({})
+        })
+
+        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+        for (let i = 1; i < clonedMeshes.length; i++) {
+          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+        }
+      }
+
+      // Create bounding box
+      const bboxLines: Vector3[][] = [
+        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMin.y, newMax.z)],
+        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMax.z)],
+        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMin.y, newMin.z)],
+        [new Vector3(newMin.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMax.y, newMin.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+        [new Vector3(newMax.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
+        [new Vector3(newMin.x, newMax.y, newMax.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+        [new Vector3(newMin.x, newMin.y, newMin.z), new Vector3(newMin.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMin.z), new Vector3(newMax.x, newMax.y, newMin.z)],
+        [new Vector3(newMax.x, newMin.y, newMax.z), new Vector3(newMax.x, newMax.y, newMax.z)],
+        [new Vector3(newMin.x, newMin.y, newMax.z), new Vector3(newMin.x, newMax.y, newMax.z)],
+      ]
+
+      const bboxMesh = MeshBuilder.CreateLineSystem(
+        `${instanceId}_bbox`,
+        { lines: bboxLines },
+        scene
+      )
+      ;(bboxMesh as any).color = new Color3(0.2, 0.8, 0.3) // Default green
+      bboxMesh.isPickable = false
+      bboxMesh.isVisible = false // Hide bounding box
+
+      // Select the new model
+      setSelectedInstanceId(instanceId)
+      updateBoundingBoxColors(scene, instanceId)
+
+      // Auto snap newly added model to nearest neighbor
+      applyFinalSnap(instanceRoot, scene, { auto: true })
+
+      // Add meshes to shadow generator
       const shadowGen = shadowGeneratorRef.current
       if (shadowGen) {
-        visibleMeshes.forEach(mesh => {
+        clonedMeshes.forEach(mesh => {
           shadowGen.addShadowCaster(mesh)
-          if (mesh.getClassName() !== 'InstancedMesh') {
-            mesh.receiveShadows = true
-          }
+          mesh.receiveShadows = true
         })
       }
 
@@ -2290,25 +2464,29 @@ export default function Page() {
         id: instanceId,
         modelId,
         rootNode: instanceRoot,
-        meshes: visibleMeshes,
+        meshes: clonedMeshes,
         boundingBox: { min: newMin, max: newMax },
       }
 
       placedModelsRef.current = [...placedModelsRef.current, placedModel]
       setPlacedCounts(prev => ({ ...prev, [modelId]: count }))
-      setSelectedInstanceId(instanceId)
 
+      // Clear preview
       clearPreview()
 
       if (settings.cameraAutoFraming) {
         frameCameraToFit()
       }
+
+      // Update total dimensions
+      updateTotalDimensions()
     } catch (err) {
       console.error('Error adding model:', err)
     } finally {
       setIsLoading(false)
     }
   }
+
   // Remove model by instance ID
   const removeModelByInstanceId = (instanceId: string) => {
     const scene = sceneRef.current
@@ -2340,7 +2518,7 @@ export default function Page() {
       frameCameraToFit()
     }
 
-
+    updateTotalDimensions()
   }
 
   // Rotate model
@@ -2388,7 +2566,7 @@ export default function Page() {
     model.meshes.forEach(m => m.computeWorldMatrix(true))
     updateBoundingBoxPosition(model.rootNode, scene)
     updatePlacedModelBounds(model.rootNode)
-
+    updateTotalDimensions()
   }
 
   // Duplicate model
@@ -2400,10 +2578,216 @@ export default function Page() {
     await addModel(model.modelId)
   }
 
-  // Apply material to selected model (disabled - using original materials)
-  const applyMaterial = async (_texturePath: string) => {
-    // Material application disabled - models use original textures from GLB
+  // Apply material to selected model
+  const applyMaterial = async (texturePath: string) => {
+    const scene = sceneRef.current
+    if (!scene || !selectedInstanceId) return
+
+    const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+    if (!model) return
+
+    const { Texture, StandardMaterial } = await import('@babylonjs/core')
+
+    // Create fabric texture
+    const fabricTexture = new Texture(
+      `/textures/${texturePath}`,
+      scene,
+      false,
+      true,
+      Texture.TRILINEAR_SAMPLINGMODE
+    )
+
+    // Wait for texture to load
+    await new Promise<void>(resolve => {
+      if (fabricTexture.isReady()) {
+        resolve()
+      } else {
+        fabricTexture.onLoadObservable.addOnce(() => resolve())
+      }
+    })
+
+    // Apply material to each mesh
+    model.meshes.forEach((mesh, index) => {
+      const matName = `${selectedInstanceId}_fabric_${index}`
+
+      // Check if mesh has UV coordinates
+      const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+      console.log(`Mesh ${index} has UVs: ${hasUVs}`)
+
+      // If no UVs, try to generate box projection UVs
+      if (!hasUVs && mesh.geometry) {
+        try {
+          // Generate simple planar UVs based on position
+          const positions = mesh.getVerticesData('position')
+          if (positions) {
+            // Find bounds for normalization
+            let minX = Infinity,
+              maxX = -Infinity
+            let minZ = Infinity,
+              maxZ = -Infinity
+            let minY = Infinity,
+              maxY = -Infinity
+
+            for (let i = 0; i < positions.length; i += 3) {
+              const x = positions[i]
+              const y = positions[i + 1]
+              const z = positions[i + 2]
+              if (x < minX) minX = x
+              if (x > maxX) maxX = x
+              if (y < minY) minY = y
+              if (y > maxY) maxY = y
+              if (z < minZ) minZ = z
+              if (z > maxZ) maxZ = z
+            }
+
+            const width = maxX - minX || 1
+            const height = maxY - minY || 1
+            const depth = maxZ - minZ || 1
+
+            // Get normals to determine projection plane
+            const normals = mesh.getVerticesData('normal')
+            const uvs: number[] = []
+
+            for (let i = 0; i < positions.length; i += 3) {
+              const x = positions[i]
+              const y = positions[i + 1]
+              const z = positions[i + 2]
+
+              let u = 0
+              let v = 0
+
+              if (normals) {
+                const nx = Math.abs(normals[i])
+                const ny = Math.abs(normals[i + 1])
+                const nz = Math.abs(normals[i + 2])
+
+                // Box Mapping Logic
+                if (ny > nx && ny > nz) {
+                  // Top/Bottom -> Map XZ
+                  u = (x - minX) / width
+                  v = (z - minZ) / depth
+                } else if (nx > ny && nx > nz) {
+                  // Left/Right -> Map ZY
+                  u = (z - minZ) / depth
+                  v = (y - minY) / height
+                } else {
+                  // Front/Back -> Map XY
+                  u = (x - minX) / width
+                  v = (y - minY) / height
+                }
+              } else {
+                // Fallback to Planar (XZ) if no normals
+                u = (x - minX) / width
+                v = (z - minZ) / depth
+              }
+
+              uvs.push(u, v)
+            }
+            mesh.setVerticesData('uv', uvs)
+          }
+        } catch {
+          // Silent fail for UV generation
+        }
+      }
+
+      // Calculate mesh dimensions for scaling
+      mesh.computeWorldMatrix(true)
+      const boundingBox = mesh.getBoundingInfo().boundingBox
+      const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+
+      // Determine dominant dimensions for UV mapping scaling
+      // If it's mostly flat (like a cushion top), we scale based on X/Z
+      // If it's vertical, we use Y
+      // A simple heuristic is to scale texture so ~50 units = 1 repeat (assuming cms)
+      // or if using meters, ~0.5 units = 1 repeat.
+      // Adjust the divisor in the calculations below to change texture density globally.
+
+      // Create StandardMaterial with fabric texture
+      const material = new StandardMaterial(matName, scene)
+
+      // Clone texture for this mesh
+      const meshTexture = fabricTexture.clone()
+
+      // Dynamic Scaling:
+      // We want the texture to tile based on the physical size of the object
+      // uScale = ObjectWidth / TextureSize
+      // However, usually UVs are normalized 0..1.
+      // If UVs are already world-space (common in architectural models), scale should be 1/TextureSize.
+      // If UVs are 0..1 per face, we need to multiply by dimensions.
+
+      // Let's try a robust approach: Scale based on the largest dimension to ensure visible pattern
+      const maxDim = Math.max(size.x, size.y, size.z)
+
+      // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
+      // If the model interprets units as millimeters, 50cm = 500 units.
+      // If meters, 50cm = 0.5 units.
+      // Let's assume standard GLTF meters first, but if dimensions are huge, treat as mm.
+
+      let finalScale = 2.0 // fallback
+
+      if (maxDim > 4) {
+        // Likely Millimeters, Centimeters, or Inches
+        // If object is 1000 units wide (mm), request tiling every 500 units
+        // If object is 30 units wide (inches), 30 / 15 ≈ 2 (using a heuristic divisor)
+
+        // Let's use a divisor that works for mm (500) and inches (approx 15-20)
+        // If 500:
+        //   2000mm -> 4 tiles (Good)
+        //   30inches -> 0.06 tiles -> Clamped to 2 (Good)
+        //   100cm -> 0.2 tiles -> Clamped to 2 (Good)
+        finalScale = maxDim / 500
+      } else {
+        // Likely Meters
+        // If object is 1.0 units wide, request tiling every 0.5 units
+        finalScale = maxDim / 0.5
+      }
+
+      // Ensure minimum tiling to avoid giant pixelated blur
+      finalScale = Math.max(finalScale, 2.0)
+
+      meshTexture.uScale = finalScale
+      meshTexture.vScale = finalScale
+
+      // Enable seamless tiling
+      meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
+      meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
+
+      // Apply texture as diffuse (main color/pattern)
+      material.diffuseTexture = meshTexture
+
+      // Fix: Reset diffuseColor to WHITE so the texture shows true colors
+      // Otherwise it multiplies with the default or previous color (often grey/black)
+      material.diffuseColor = new Color3(1, 1, 1)
+
+      // Fabric material properties - matte finish
+      material.specularColor = new Color3(0.05, 0.05, 0.05) // Very low specular
+      material.specularPower = 4 // Soft, diffuse highlights
+      // Do NOT set ambientColor - it washes out the texture and removes shadows
+      // material.ambientColor = new Color3(0.5, 0.5, 0.5)
+      material.emissiveColor = new Color3(0, 0, 0) // No glow
+
+      // Lighting settings
+      material.backFaceCulling = true
+      material.twoSidedLighting = true
+
+      // Apply to mesh
+      mesh.material = material
+    })
+
+    // Store the material name for this instance
+    const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
+    setModelMaterials(prev => ({
+      ...prev,
+      [selectedInstanceId]: fabricName,
+    }))
+
     setShowMaterialPicker(false)
+    setToast({
+      open: true,
+      title: 'Fabric Applied',
+      description: `Applied ${fabricName} texture`,
+      type: 'success',
+    })
   }
 
   // Clear all
@@ -2424,7 +2808,7 @@ export default function Page() {
     frameCameraToFit()
 
     // Update total dimensions (will remove them since no models)
-
+    updateTotalDimensions()
   }
 
   // Handle catalog selection - show bounding box briefly then auto-place
