@@ -3,6 +3,9 @@ import path from 'path'
 import { NextResponse } from 'next/server'
 import summaryData from '@/data/models-summary.json'
 
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
 
 type SummaryEntry = {
@@ -18,8 +21,13 @@ export async function GET() {
     const entries = summary
       .map(entry => entry.output || entry.model)
       .filter((value): value is string => Boolean(value))
-
-    const existingEntries = entries.filter(file => fs.existsSync(path.join(modelsDir, file)))
+    let existingEntries = entries
+    try {
+      existingEntries = entries.filter(file => fs.existsSync(path.join(modelsDir, file)))
+    } catch (error) {
+      console.warn('FS check failed for models; falling back to summary list.', error)
+      existingEntries = entries
+    }
 
     const p4Files = existingEntries
       .filter(file => file.startsWith('P4/') && file.endsWith('.glb'))
