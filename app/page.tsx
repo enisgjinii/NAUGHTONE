@@ -623,48 +623,45 @@ export default function Page() {
     camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
 
-    // Lights - balanced for shadow visibility
+    // Lights - tuned for visible ground shadows
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.6 // Reduced to allow shadows to show
-    hemiLight.groundColor = new Color3(0.3, 0.3, 0.3)
+    hemiLight.intensity = 0.6
+    hemiLight.groundColor = new Color3(0.4, 0.4, 0.4)
 
-    // Directional light positioned to cast natural-looking shadows
-    const dirLight = new DirectionalLight('dirLight', new Vector3(0.5, -1, 0.5), scene)
-    dirLight.position = new Vector3(-20, 40, -20)
-    dirLight.intensity = 2.0 // Strong for visible shadows
+    // DirectionalLight for shadows - from back-right at angle
+    const dirLight = new DirectionalLight('dirLight', new Vector3(-0.5, -1, 0.5).normalize(), scene)
+    dirLight.position = new Vector3(10, 20, -10)
+    dirLight.intensity = 0.8
     dirLight.shadowEnabled = true
-    dirLight.shadowMinZ = 0.1
-    dirLight.shadowMaxZ = 200
     directionalLightRef.current = dirLight
 
-    // Shadow generator - optimized for ground shadows only
+    // Shadow generator with close shadow frustum for small objects
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(1024, dirLight) // Lower res for performance
-    shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 32 // Soft shadows
-    shadowGenerator.darkness = 0.4 // Visible but not too dark
-    shadowGenerator.setDarkness(0.4)
-    shadowGenerator.bias = 0.001
-    shadowGenerator.normalBias = 0.02
+    const shadowGenerator = new ShadowGenerator(1024, dirLight)
+    shadowGenerator.usePercentageCloserFiltering = true
+    shadowGenerator.filteringQuality = ShadowGenerator.QUALITY_LOW
+    shadowGenerator.darkness = 0.7
+    shadowGenerator.frustumEdgeFalloff = 0.3
     shadowGeneratorRef.current = shadowGenerator
+    scene.shadowsEnabled = true
+    console.log('🌑 Shadow system initialized')
 
     // Environment intensity
     scene.environmentIntensity = Math.max(1.0, settings.environmentIntensity)
 
-    // Ground plane (for picking and shadows)
-    const ground = MeshBuilder.CreateGround('ground', { width: 500, height: 500 }, scene)
-    ground.position.y = -0.01 // Slightly below models to avoid z-fighting
+    // Ground plane that receives shadows
+    const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
+    ground.position.y = 0
     ground.isVisible = true
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Create ground material optimized for shadow visibility
+    // Light gray ground material
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.92, 0.92, 0.92) // Light grey for shadow contrast
-    groundMat.specularColor = new Color3(0, 0, 0) // No specular
-    groundMat.emissiveColor = new Color3(0, 0, 0)
-    groundMat.ambientColor = new Color3(0.92, 0.92, 0.92)
+    groundMat.diffuseColor = new Color3(0.9, 0.9, 0.9)
+    groundMat.specularColor = new Color3(0, 0, 0)
+    groundMat.backFaceCulling = false
     ground.material = groundMat
 
     // Pointer events
@@ -1911,7 +1908,10 @@ export default function Page() {
     if (!shadowGen) return
 
     if (settings.showShadows) {
-      shadowGen.setDarkness(settings.shadowIntensity)
+      shadowGen.setDarkness(settings.shadowIntensity || 0.3)
+      // Also ensure the directional light has shadows enabled
+      const dirLight = directionalLightRef.current
+      if (dirLight) dirLight.shadowEnabled = true
     } else {
       shadowGen.setDarkness(0)
     }
@@ -2826,13 +2826,31 @@ export default function Page() {
       // Auto snap newly added model to nearest neighbor
       applyFinalSnap(instanceRoot, scene, { auto: true })
 
-      // Add meshes to shadow generator - models CAST shadows but don't receive them
+      // Add all meshes to shadow generator - creates unified shadow for entire model
       const shadowGen = shadowGeneratorRef.current
       if (shadowGen) {
+        const shadowMap = shadowGen.getShadowMap()
+        const renderList = shadowMap?.renderList
+
+        console.log('🌑 Adding shadow casters for model:', modelId, 'meshes:', clonedMeshes.length)
+
+        // Add each mesh as shadow caster (not TransformNode - it doesn't have getBoundingInfo)
         clonedMeshes.forEach(mesh => {
-          shadowGen.addShadowCaster(mesh)
-          mesh.receiveShadows = false // Only ground receives shadows
+          if (mesh) {
+            mesh.isVisible = true
+            mesh.receiveShadows = false // Only ground receives shadows
+            shadowGen.addShadowCaster(mesh)
+            console.log('  ✓ Added shadow caster:', mesh.name)
+            if (renderList && !renderList.includes(mesh)) {
+              renderList.push(mesh)
+            }
+          }
         })
+
+        console.log('🌑 Shadow render list size:', renderList?.length || 0)
+        if (shadowMap) shadowMap.refreshRate = 1
+      } else {
+        console.warn('⚠️ Shadow generator not available!')
       }
 
       // Store placed model

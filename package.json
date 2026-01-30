@@ -25,6 +25,7 @@
   "dependencies": {
     "@babylonjs/core": "^8.42.0",
     "@babylonjs/loaders": "^8.42.0",
+    "@babylonjs/materials": "^8.49.3",
     "@babylonjs/serializers": "^8.42.0",
     "@hookform/resolvers": "^5.2.2",
     "@humanwhocodes/config-array": "^0.13.0",

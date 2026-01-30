@@ -14,6 +14,9 @@ importers:
       '@babylonjs/loaders':
         specifier: ^8.42.0
         version: 8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)
+      '@babylonjs/materials':
+        specifier: ^8.49.3
+        version: 8.49.3(@babylonjs/core@8.42.0)
       '@babylonjs/serializers':
         specifier: ^8.42.0
         version: 8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)
@@ -418,6 +421,11 @@ packages:
     peerDependencies:
       '@babylonjs/core': ^8.0.0
       babylonjs-gltf2interface: ^8.0.0
+
+  '@babylonjs/materials@8.49.3':
+    resolution: {integrity: sha512-9Krg5fpm44X3UnUAljXNsacEouDwdBsC7GCnzyFkb014Q0KdVWdjOmmYsJvgbAXL2AweDXVjIa1Aroxb1QlJEQ==}
+    peerDependencies:
+      '@babylonjs/core': ^8.6.0
 
   '@babylonjs/serializers@8.42.0':
     resolution: {integrity: sha512-VptrGNtGHn+hqpeev/ozJsPBrAn35s76rNZIdrmrLHIEJIWSo30IgNy4oZRNITcwqJ0H5Bv2r8QqBYZzQifPOg==}
@@ -4282,6 +4290,10 @@ snapshots:
     dependencies:
       '@babylonjs/core': 8.42.0
       babylonjs-gltf2interface: 8.39.0
+
+  '@babylonjs/materials@8.49.3(@babylonjs/core@8.42.0)':
+    dependencies:
+      '@babylonjs/core': 8.42.0
 
   '@babylonjs/serializers@8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)':
     dependencies:
