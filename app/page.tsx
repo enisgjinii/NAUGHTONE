@@ -1990,7 +1990,7 @@ export default function Page() {
     SceneLoader.ShowLoadingScreen = false
     SceneLoader.ForceFullSceneLoadingForIncremental = false
     
-    const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene, undefined, undefined, undefined, undefined)
+    const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
 
     // Bake all transforms so meshes can be cloned without hierarchy issues
     result.meshes.forEach(mesh => {

@@ -31,4 +31,3 @@
 | P3/QUL-CONSOLE-MIDDLE.glb        |       3781.94 |           81.04 |     97.86 |
 | P3/QUL-CONSOLE-LEFT.glb          |      21590.07 |          282.26 |     98.69 |
 | P3/QUL-CONSOLE-45DEG.glb         |      76120.69 |         6165.61 |     91.90 |
-| P3/QUL Console 45 Deg.glb        |      41074.83 |          205.01 |     99.50 |
