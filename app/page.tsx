@@ -2293,6 +2293,15 @@ export default function Page() {
             Texture.TRILINEAR_SAMPLINGMODE
           )
 
+          // Wait for texture to load (same as applyMaterial)
+          await new Promise<void>(resolve => {
+            if (texture.isReady()) {
+              resolve()
+            } else {
+              texture.onLoadObservable.addOnce(() => resolve())
+            }
+          })
+
           // Generate UVs if missing (same logic as applyMaterial)
           const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
           if (!hasUVs && mesh.geometry) {
@@ -2401,6 +2410,15 @@ export default function Page() {
             true,
             Texture.TRILINEAR_SAMPLINGMODE
           )
+
+          // Wait for texture to load (same as applyMaterial)
+          await new Promise<void>(resolve => {
+            if (woodTexture.isReady()) {
+              resolve()
+            } else {
+              woodTexture.onLoadObservable.addOnce(() => resolve())
+            }
+          })
 
           // Check if mesh has UV coordinates
           const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
