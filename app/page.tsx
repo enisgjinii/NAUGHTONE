@@ -60,6 +60,7 @@ import {
 
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
+import modelsSummary from '@/data/models-summary.json'
 
 interface PlacedModel {
   id: string
@@ -320,6 +321,43 @@ export default function Page() {
     file: string
     line: 'product1' | 'product2'
   }
+
+  const buildProductsFromSummary = (): Product[] => {
+    const entries = Array.isArray(modelsSummary) ? modelsSummary : []
+    const p4Files = entries
+      .map(entry => (entry as any).output || (entry as any).model)
+      .filter((value: string) => value && value.startsWith('P4/') && value.endsWith('.glb'))
+      .sort((a: string, b: string) => a.localeCompare(b))
+
+    const p3Files = entries
+      .map(entry => (entry as any).output || (entry as any).model)
+      .filter((value: string) => value && value.startsWith('P3/') && value.endsWith('.glb'))
+      .sort((a: string, b: string) => a.localeCompare(b))
+
+    const product1Files = p4Files.map((file: string, index: number) => {
+      const filename = file.replace('P4/', '')
+      return {
+        id: index + 1,
+        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: '',
+        line: 'product1',
+        file: `models-compressed/${file}`,
+      }
+    })
+
+    const product2Files = p3Files.map((file: string, index: number) => {
+      const filename = file.replace('P3/', '')
+      return {
+        id: 101 + index,
+        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: '',
+        line: 'product2',
+        file: `models-compressed/${file}`,
+      }
+    })
+
+    return [...product1Files, ...product2Files]
+  }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
@@ -383,13 +421,25 @@ export default function Page() {
           }))
         }
 
-        const response = await fetch('/api/models')
-        if (!response.ok) throw new Error('Failed to fetch models')
-
-        const allProducts: Product[] = await response.json()
+        let allProducts: Product[] = []
+        try {
+          const response = await fetch('/api/models')
+          if (!response.ok) throw new Error('Failed to fetch models')
+          allProducts = await response.json()
+        } catch (apiError) {
+          console.warn('Falling back to bundled models summary:', apiError)
+          allProducts = buildProductsFromSummary()
+        }
 
         // Filter by product line
-        const products = allProducts.filter(p => p.line === productLine)
+        let products = allProducts.filter(p => p.line === productLine)
+
+        // If API returns empty, fallback to bundled summary
+        if (products.length === 0) {
+          const fallback = buildProductsFromSummary()
+          products = fallback.filter(p => p.line === productLine)
+        }
+
         setCatalogProducts(products)
         setCatalogLoading(false)
       } catch (error) {
