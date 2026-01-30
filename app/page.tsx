@@ -363,6 +363,7 @@ export default function Page() {
   }
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const catalogProductsRef = useRef<Product[]>([])
+  const allProductsRef = useRef<Product[]>([]) // All products from both lines for shared design loading
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
   const [productLine, setProductLine] = useState<'product1' | 'product2'>(
@@ -442,6 +443,11 @@ export default function Page() {
         if (products.length === 0) {
           const fallback = buildProductsFromSummary()
           products = fallback.filter(p => p.line === productLine)
+        }
+
+        // Store all products for shared design loading (before filtering)
+        if (allProductsRef.current.length === 0) {
+          allProductsRef.current = allProducts.length > 0 ? allProducts : buildProductsFromSummary()
         }
 
         setCatalogProducts(products)
@@ -2027,8 +2033,18 @@ export default function Page() {
     }
 
     // Use ref to get latest catalog products (avoids stale closure issues)
-    const products = catalogProductsRef.current
-    const product = products.find(p => p.id === modelId)
+    // First try current product line, then try all products (for shared designs)
+    let products = catalogProductsRef.current
+    let product = products.find(p => p.id === modelId)
+    
+    // If not found in current line, check all products (for cross-line shared designs)
+    if (!product && allProductsRef.current.length > 0) {
+      product = allProductsRef.current.find(p => p.id === modelId)
+      if (product) {
+        console.log(`Model ${modelId} found in different product line: ${product.line}`)
+      }
+    }
+    
     const productFile = product?.file || ''
 
     let modelPath: string
@@ -3862,8 +3878,8 @@ export default function Page() {
         ],
       }))
 
-      // Encode design state as base64 for URL (more compact than localStorage reference)
-      const designData = JSON.stringify({ v: 1, d: compactModels })
+      // Encode design state as base64 for URL - include product line for cross-line sharing
+      const designData = JSON.stringify({ v: 2, pl: productLine, d: compactModels })
       const encodedData = btoa(encodeURIComponent(designData))
 
       // Also save to localStorage as backup
@@ -3923,7 +3939,7 @@ export default function Page() {
       }
 
       // Wait for catalog to be loaded (critical for model file paths)
-      if (catalogProducts.length === 0) {
+      if (catalogProducts.length === 0 || allProductsRef.current.length === 0) {
         console.log('Waiting for catalog products to load before restoring design...')
         return // Will re-run when catalogProducts changes
       }
@@ -3938,20 +3954,30 @@ export default function Page() {
           rotation: { x: number; y: number; z: number }
           scale?: { x: number; y: number; z: number }
         }> = []
+        let designProductLine: 'product1' | 'product2' | null = null
 
         // Try to decode as base64 URL-encoded design data (new format)
         try {
           const decodedData = decodeURIComponent(atob(designParam))
           const parsed = JSON.parse(decodedData)
           
-          if (parsed.v === 1 && Array.isArray(parsed.d)) {
-            // New compact format
+          if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
+            // Compact format v1 or v2
             modelsToLoad = parsed.d.map((m: any) => ({
               modelId: m.m,
               position: { x: m.p[0], y: m.p[1], z: m.p[2] },
               rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
               scale: { x: 1, y: 1, z: 1 },
             }))
+            
+            // v2 includes product line
+            if (parsed.v === 2 && parsed.pl) {
+              designProductLine = parsed.pl
+            } else {
+              // v1: Infer product line from model IDs (101+ = product1, 1-99 = product2)
+              const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
+              designProductLine = hasProduct1Models ? 'product1' : 'product2'
+            }
           }
         } catch {
           // Not base64 encoded, try as localStorage design ID (legacy format)
@@ -3963,6 +3989,9 @@ export default function Page() {
               rotation: m.rotation,
               scale: m.scale,
             }))
+            // Infer product line
+            const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
+            designProductLine = hasProduct1Models ? 'product1' : 'product2'
           }
         }
 
@@ -3975,6 +4004,15 @@ export default function Page() {
           })
           sharedDesignLoadedRef.current = false
           return
+        }
+
+        // Switch product line if design is from a different line
+        if (designProductLine && designProductLine !== productLine) {
+          console.log(`Switching product line from ${productLine} to ${designProductLine} for shared design`)
+          // Update catalog to include models from the design's product line
+          const designLineProducts = allProductsRef.current.filter(p => p.line === designProductLine)
+          catalogProductsRef.current = designLineProducts
+          setProductLine(designProductLine)
         }
 
         console.log(`Loading shared design with ${modelsToLoad.length} models...`)
