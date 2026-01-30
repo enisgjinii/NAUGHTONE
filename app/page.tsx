@@ -307,6 +307,9 @@ export default function Page() {
     title: '',
   })
 
+  const solid6MaterialRef = useRef<any>(null)
+  const defaultModelMaterialRef = useRef<any>(null)
+
   // Catalog state
   interface Product {
     id: number
@@ -1993,7 +1996,92 @@ export default function Page() {
     if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
+    
+    // Bake all transforms so meshes can be cloned without hierarchy issues
+    result.meshes.forEach(mesh => {
+      if (mesh.name === '__root__') return
+      mesh.bakeCurrentTransformIntoVertices()
+    })
+    
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
+
+    const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
+      const { StandardMaterial } = require('@babylonjs/core')
+      if (!solid6MaterialRef.current) {
+        const mat = new StandardMaterial('solid6DefaultMat', scene)
+        mat.diffuseColor = new Color3(0, 0, 0)
+        mat.specularColor = new Color3(0.05, 0.05, 0.05)
+        solid6MaterialRef.current = mat
+      }
+
+      targetMeshes.forEach(mesh => {
+        if (mesh?.name?.includes('Solid6')) {
+          mesh.material = solid6MaterialRef.current
+        }
+      })
+    }
+
+    const applyDefaultModelMaterials = (targetMeshes: AbstractMesh[]) => {
+      const { StandardMaterial } = require('@babylonjs/core')
+      if (!defaultModelMaterialRef.current) {
+        const mat = new StandardMaterial('defaultModelMat', scene)
+        mat.diffuseColor = new Color3(0.7, 0.7, 0.7)
+        mat.specularColor = new Color3(0.2, 0.2, 0.2)
+        defaultModelMaterialRef.current = mat
+      }
+
+      targetMeshes.forEach(mesh => {
+        if (!mesh.material) {
+          mesh.material = defaultModelMaterialRef.current
+        }
+
+        if ((mesh.material as any)?.backFaceCulling !== undefined) {
+          ;(mesh.material as any).backFaceCulling = false
+        }
+      })
+    }
+
+    applySolid6DefaultMaterial(meshes)
+    applyDefaultModelMaterials(meshes)
+
+    // Apply specific materials based on material names from GLB
+    const applyNamedMaterials = async (targetMeshes: AbstractMesh[]) => {
+      const { StandardMaterial, Texture } = require('@babylonjs/core')
+
+      for (const mesh of targetMeshes) {
+        const matName = mesh.material?.name || ''
+
+        // Plastic - Black material
+        if (matName.toLowerCase().includes('plastic') && matName.toLowerCase().includes('black')) {
+          const blackMat = new StandardMaterial(`plasticBlack_${mesh.name}`, scene)
+          blackMat.diffuseColor = new Color3(0.02, 0.02, 0.02)
+          blackMat.specularColor = new Color3(0.3, 0.3, 0.3)
+          blackMat.specularPower = 64
+          blackMat.backFaceCulling = false
+          mesh.material = blackMat
+        }
+
+        // Kvadrat - Moss 0012 material
+        if (matName.toLowerCase().includes('kvadrat') && matName.toLowerCase().includes('moss')) {
+          const fabricMat = new StandardMaterial(`kvadratMoss_${mesh.name}`, scene)
+          const texture = new Texture(
+            '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
+            scene,
+            false,
+            true,
+            Texture.TRILINEAR_SAMPLINGMODE
+          )
+          texture.uScale = 4
+          texture.vScale = 4
+          fabricMat.diffuseTexture = texture
+          fabricMat.specularColor = new Color3(0.1, 0.1, 0.1)
+          fabricMat.backFaceCulling = false
+          mesh.material = fabricMat
+        }
+      }
+    }
+
+    await applyNamedMaterials(meshes)
 
     if (meshes.length === 0) {
       throw new Error(`No meshes found in model: ${modelPath}`)
@@ -2346,10 +2434,10 @@ export default function Page() {
         try {
           const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
           if (clone) {
-            // Keep original position relative to parent
-            clone.position = templateMesh.position.clone()
-            clone.rotation = templateMesh.rotation.clone()
-            clone.scaling = templateMesh.scaling.clone()
+            // Reset position/rotation/scaling since transforms are baked into vertices
+            clone.position = Vector3.Zero()
+            clone.rotation = Vector3.Zero()
+            clone.scaling = new Vector3(1, 1, 1)
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
             ;(clone as any).metadata = { isPlaced: true, modelId, instanceId }
