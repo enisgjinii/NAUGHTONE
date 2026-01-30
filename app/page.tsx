@@ -2279,9 +2279,9 @@ export default function Page() {
           `  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`
         )
 
-        // Plastic - Black material
-        if (matName.includes('plastic') && matName.includes('black')) {
-          console.log(`    ✅ Matched: Plastic - Black`)
+        // Plastic - Black material OR just "Black" material
+        if (matName.includes('plastic') && matName.includes('black') || matName === 'black') {
+          console.log(`    ✅ Matched: Black / Plastic - Black`)
           const blackMat = new StandardMaterial(`plasticBlack_${mesh.name}`, scene)
           blackMat.diffuseColor = new Color3(0.02, 0.02, 0.02)
           blackMat.specularColor = new Color3(0.3, 0.3, 0.3)
@@ -2289,9 +2289,9 @@ export default function Page() {
           blackMat.backFaceCulling = false
           mesh.material = blackMat
           materialKind = 'plastic'
-        } else if (matName.includes('kvadrat') && matName.includes('moss')) {
-          // Kvadrat - Moss 0012 material
-          console.log(`    ✅ Matched: Kvadrat - Moss`)
+        } else if (matName.includes('kvadrat') && matName.includes('moss') || matName === 'fabric') {
+          // Kvadrat - Moss 0012 material OR Fabric material
+          console.log(`    ✅ Matched: Fabric (Kvadrat-Moss)`)
           const fabricMat = new StandardMaterial(`kvadratMoss_${mesh.name}`, scene)
           const texture = new Texture(
             '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
