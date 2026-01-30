@@ -837,12 +837,15 @@ export default function Page() {
         case 'r':
           // Toggle free rotate mode when a model is selected
           if (selectedInstanceId) {
-            setFreeRotateMode(prev => !prev)
+            const newMode = !freeRotateModeRef.current
+            setFreeRotateMode(newMode)
+            freeRotateModeRef.current = newMode
           }
           break
         case 'escape':
           // Exit free rotate mode
           setFreeRotateMode(false)
+          freeRotateModeRef.current = false
           break
       }
     }
@@ -1433,8 +1436,8 @@ export default function Page() {
       canvas.style.cursor = 'default'
       camera.attachControl(canvas, true)
 
-      // Auto-exit free rotate mode after one rotation
-      setFreeRotateMode(false)
+      // Stay in free rotate mode - user can click the button again or press ESC to exit
+      // Don't auto-exit so they can do multiple rotations
 
       return
     }
@@ -4201,15 +4204,9 @@ export default function Page() {
                 </IconButton>
                 <IconButton
                   onClick={() => {
-                    setFreeRotateMode(prev => !prev)
-                    if (!freeRotateMode) {
-                      setToast({
-                        open: true,
-                        title: 'Free Rotate Mode',
-                        description: 'Drag left/right on the model to rotate freely',
-                        type: 'info',
-                      })
-                    }
+                    const newMode = !freeRotateMode
+                    setFreeRotateMode(newMode)
+                    freeRotateModeRef.current = newMode
                   }}
                   style={{
                     backgroundColor: freeRotateMode ? '#2d6cdf' : 'black',
