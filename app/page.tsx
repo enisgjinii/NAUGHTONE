@@ -2002,6 +2002,12 @@ export default function Page() {
 
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
+    // Log all mesh names for debugging
+    console.log('🔍 === MESH NAMES IN MODEL ===')
+    meshes.forEach(mesh => {
+      console.log(`  Mesh: "${mesh.name}" | Material: "${mesh.material?.name || 'none'}"`)
+    })
+
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
@@ -2258,6 +2264,13 @@ export default function Page() {
       console.log(`Processing ${targetMeshes.length} meshes`)
 
       for (const mesh of targetMeshes) {
+        // Skip meshes that already have our custom materials applied
+        const currentMatName = mesh.material?.name || ''
+        if (currentMatName.includes('solid6Fabric') || currentMatName.includes('solid4Wood')) {
+          console.log(`  ⏭️ Skipping "${mesh.name}" - already has custom material: "${currentMatName}"`)
+          continue
+        }
+
         const originalMaterialName = mesh.material?.name || ''
         const matName = originalMaterialName.toLowerCase()
         let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
