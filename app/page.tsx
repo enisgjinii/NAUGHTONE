@@ -181,6 +181,7 @@ export default function Page() {
   const isPanelDragging = useRef(false)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const appContainerRef = useRef<HTMLDivElement>(null)
   const viewerContainerRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<Scene | null>(null)
   const engineRef = useRef<Engine | null>(null)
@@ -2166,6 +2167,215 @@ export default function Page() {
           fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
         }
+
+        // Solid1 mesh (exact match, not Solid1_2) - Oak Wood texture
+        if (mesh.name === 'Solid1' || mesh.name?.endsWith('/Solid1')) {
+          const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
+          const woodTexture = new Texture(
+            '/textures/wood-024_oak-european-1_d_03.png',
+            scene,
+            false,
+            true,
+            Texture.TRILINEAR_SAMPLINGMODE
+          )
+
+          // Generate UVs if missing
+          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+          if (!hasUVs && mesh.geometry) {
+            try {
+              const positions = mesh.getVerticesData('position')
+              if (positions) {
+                let minX = Infinity, maxX = -Infinity
+                let minZ = Infinity, maxZ = -Infinity
+                let minY = Infinity, maxY = -Infinity
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+                  if (x < minX) minX = x
+                  if (x > maxX) maxX = x
+                  if (y < minY) minY = y
+                  if (y > maxY) maxY = y
+                  if (z < minZ) minZ = z
+                  if (z > maxZ) maxZ = z
+                }
+
+                const width = maxX - minX || 1
+                const height = maxY - minY || 1
+                const depth = maxZ - minZ || 1
+
+                const normals = mesh.getVerticesData('normal')
+                const uvs: number[] = []
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+
+                  let u = 0
+                  let v = 0
+
+                  if (normals) {
+                    const nx = Math.abs(normals[i])
+                    const ny = Math.abs(normals[i + 1])
+                    const nz = Math.abs(normals[i + 2])
+
+                    if (ny > nx && ny > nz) {
+                      u = (x - minX) / width
+                      v = (z - minZ) / depth
+                    } else if (nx > ny && nx > nz) {
+                      u = (z - minZ) / depth
+                      v = (y - minY) / height
+                    } else {
+                      u = (x - minX) / width
+                      v = (y - minY) / height
+                    }
+                  } else {
+                    u = (x - minX) / width
+                    v = (z - minZ) / depth
+                  }
+
+                  uvs.push(u, v)
+                }
+                mesh.setVerticesData('uv', uvs)
+              }
+            } catch {
+              // Silent fail
+            }
+          }
+
+          // Calculate mesh dimensions for scaling
+          mesh.computeWorldMatrix(true)
+          const boundingBox = mesh.getBoundingInfo().boundingBox
+          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+          const maxDim = Math.max(size.x, size.y, size.z)
+
+          let finalScale = 2.0
+          if (maxDim > 4) {
+            finalScale = maxDim / 500
+          } else {
+            finalScale = maxDim / 0.5
+          }
+          finalScale = Math.max(finalScale, 2.0)
+
+          woodTexture.uScale = finalScale
+          woodTexture.vScale = finalScale
+          woodTexture.wrapU = Texture.WRAP_ADDRESSMODE
+          woodTexture.wrapV = Texture.WRAP_ADDRESSMODE
+
+          woodMat.diffuseTexture = woodTexture
+          woodMat.diffuseColor = new Color3(1, 1, 1)
+          woodMat.specularColor = new Color3(0.15, 0.15, 0.15)
+          woodMat.specularPower = 32
+          woodMat.backFaceCulling = false
+          mesh.material = woodMat
+        }
+
+        // Solid1_2 mesh - Kvadrat Moss texture
+        if (mesh.name === 'Solid1_2' || mesh.name?.endsWith('/Solid1_2')) {
+          const fabricMat = new StandardMaterial(`kvadratSolid1_2_${mesh.name}`, scene)
+          const texture = new Texture(
+            '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
+            scene,
+            false,
+            true,
+            Texture.TRILINEAR_SAMPLINGMODE
+          )
+
+          // Generate UVs if missing
+          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
+          if (!hasUVs && mesh.geometry) {
+            try {
+              const positions = mesh.getVerticesData('position')
+              if (positions) {
+                let minX = Infinity, maxX = -Infinity
+                let minZ = Infinity, maxZ = -Infinity
+                let minY = Infinity, maxY = -Infinity
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+                  if (x < minX) minX = x
+                  if (x > maxX) maxX = x
+                  if (y < minY) minY = y
+                  if (y > maxY) maxY = y
+                  if (z < minZ) minZ = z
+                  if (z > maxZ) maxZ = z
+                }
+
+                const width = maxX - minX || 1
+                const height = maxY - minY || 1
+                const depth = maxZ - minZ || 1
+
+                const normals = mesh.getVerticesData('normal')
+                const uvs: number[] = []
+
+                for (let i = 0; i < positions.length; i += 3) {
+                  const x = positions[i]
+                  const y = positions[i + 1]
+                  const z = positions[i + 2]
+
+                  let u = 0
+                  let v = 0
+
+                  if (normals) {
+                    const nx = Math.abs(normals[i])
+                    const ny = Math.abs(normals[i + 1])
+                    const nz = Math.abs(normals[i + 2])
+
+                    if (ny > nx && ny > nz) {
+                      u = (x - minX) / width
+                      v = (z - minZ) / depth
+                    } else if (nx > ny && nx > nz) {
+                      u = (z - minZ) / depth
+                      v = (y - minY) / height
+                    } else {
+                      u = (x - minX) / width
+                      v = (y - minY) / height
+                    }
+                  } else {
+                    u = (x - minX) / width
+                    v = (z - minZ) / depth
+                  }
+
+                  uvs.push(u, v)
+                }
+                mesh.setVerticesData('uv', uvs)
+              }
+            } catch {
+              // Silent fail
+            }
+          }
+
+          // Calculate mesh dimensions for scaling
+          mesh.computeWorldMatrix(true)
+          const boundingBox = mesh.getBoundingInfo().boundingBox
+          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+          const maxDim = Math.max(size.x, size.y, size.z)
+
+          let finalScale = 2.0
+          if (maxDim > 4) {
+            finalScale = maxDim / 500
+          } else {
+            finalScale = maxDim / 0.5
+          }
+          finalScale = Math.max(finalScale, 2.0)
+
+          texture.uScale = finalScale
+          texture.vScale = finalScale
+          texture.wrapU = Texture.WRAP_ADDRESSMODE
+          texture.wrapV = Texture.WRAP_ADDRESSMODE
+
+          fabricMat.diffuseTexture = texture
+          fabricMat.diffuseColor = new Color3(1, 1, 1)
+          fabricMat.specularColor = new Color3(0.05, 0.05, 0.05)
+          fabricMat.specularPower = 4
+          fabricMat.backFaceCulling = false
+          fabricMat.twoSidedLighting = true
+          mesh.material = fabricMat
+        }
       }
     }
 
@@ -2394,13 +2604,13 @@ export default function Page() {
     setShowCameraMenu(false)
   }
 
-  // Toggle fullscreen - targets only the 3D viewer container
+  // Toggle fullscreen on the whole app so overlays stay visible
   const toggleFullscreen = () => {
-    const viewerElement = viewerContainerRef.current
-    if (!viewerElement) return
+    const targetElement = appContainerRef.current ?? viewerContainerRef.current
+    if (!targetElement) return
 
     if (!document.fullscreenElement) {
-      viewerElement.requestFullscreen().catch(err => {
+      targetElement.requestFullscreen().catch(err => {
         console.error('Error attempting to enable fullscreen:', err)
       })
     } else {
@@ -3401,7 +3611,7 @@ export default function Page() {
         onExportGLB={handleExportGLB}
       />
 
-      <Box className="app-container">
+      <Box className="app-container" ref={appContainerRef}>
         {/* Logo in top-left corner */}
         <Box
           className="app-logo"
