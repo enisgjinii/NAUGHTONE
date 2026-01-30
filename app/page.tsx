@@ -268,6 +268,12 @@ export default function Page() {
     startPosition: Vector3
     originalColor: Map<AbstractMesh, any>
   } | null>(null)
+  const rotateDragRef = useRef<{
+    root: TransformNode
+    instanceId: string
+    startX: number
+    startRotationDeg: number
+  } | null>(null)
   const snapGuidesRef = useRef<AbstractMesh[]>([])
   const dragTargetRef = useRef<Vector3 | null>(null)
   const isDraggingRef = useRef(false)
@@ -289,6 +295,7 @@ export default function Page() {
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
   const [showControls, setShowControls] = useState(false)
+  const [freeRotateMode, setFreeRotateMode] = useState(false)
   // const [showControls, setShowControls] = useState(false) // Removed controls modal state
   const [toast, setToast] = useState<{
     open: boolean
@@ -657,6 +664,23 @@ export default function Page() {
     }
 
     const handleTouchEnd = () => {
+      const selectedId = (window as any)._selectedInstanceId
+      if (selectedId) {
+        const model = placedModelsRef.current.find(m => m.id === selectedId)
+        if (model) {
+          const currentDeg = (model.rootNode.rotation.y * 180) / Math.PI
+          const snapped = snapRotationDegrees(currentDeg, 90)
+          const delta = snapped - currentDeg
+          if (Math.abs(delta) > 0.01) {
+            rotateModel(selectedId, delta)
+          }
+          const scene = sceneRef.current
+          if (scene) {
+            applyFinalSnap(model.rootNode, scene)
+          }
+        }
+      }
+
       initialTouchAngle = null
       initialModelRotation = null
     }
@@ -783,6 +807,19 @@ export default function Page() {
 
     // Update bounding box colors based on selection
     updateBoundingBoxColors(scene, foundRoot.name)
+
+    if (freeRotateMode) {
+      const pointerEvent = pointerInfo.event as PointerEvent | undefined
+      rotateDragRef.current = {
+        root: foundRoot,
+        instanceId: foundRoot.name,
+        startX: pointerEvent?.clientX ?? scene.pointerX,
+        startRotationDeg: (foundRoot.rotation.y * 180) / Math.PI,
+      }
+      canvas.style.cursor = 'ew-resize'
+      camera.detachControl()
+      return
+    }
 
     draggingRef.current = {
       root: foundRoot,
@@ -1199,6 +1236,19 @@ export default function Page() {
       }
     }
 
+    if (rotateDragRef.current) {
+      const { root, startX, startRotationDeg, instanceId } = rotateDragRef.current
+      const currentX = scene.pointerX
+      const deltaX = currentX - startX
+      const targetDeg = startRotationDeg + deltaX * 0.5
+      const currentDeg = (root.rotation.y * 180) / Math.PI
+      const delta = targetDeg - currentDeg
+      if (Math.abs(delta) > 0.01) {
+        rotateModel(instanceId, delta)
+      }
+      return
+    }
+
     if (!draggingRef.current) return
 
     const { root, offset, planeY, originalColor } = draggingRef.current
@@ -1277,6 +1327,23 @@ export default function Page() {
 
   // Handle pointer up
   const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    if (rotateDragRef.current) {
+      const { root, instanceId } = rotateDragRef.current
+      const currentDeg = (root.rotation.y * 180) / Math.PI
+      const snapped = snapRotationDegrees(currentDeg, 90)
+      const delta = snapped - currentDeg
+      if (Math.abs(delta) > 0.01) {
+        rotateModel(instanceId, delta)
+      }
+
+      applyFinalSnap(root, scene)
+
+      rotateDragRef.current = null
+      canvas.style.cursor = 'default'
+      camera.attachControl(canvas, true)
+      return
+    }
+
     if (draggingRef.current) {
       const { root, originalColor } = draggingRef.current
 
@@ -2592,6 +2659,11 @@ export default function Page() {
     await addModel(model.modelId)
   }
 
+  const snapRotationDegrees = (degrees: number, step: number = 90) => {
+    if (!Number.isFinite(degrees)) return 0
+    return Math.round(degrees / step) * step
+  }
+
   // Apply material to selected model
   const applyMaterial = async (texturePath: string) => {
     const scene = sceneRef.current
@@ -3218,6 +3290,23 @@ export default function Page() {
                   title="Rotate Right"
                 >
                   <RotateCw size={16} />
+                </IconButton>
+                <IconButton
+                  onClick={() => setFreeRotateMode(prev => !prev)}
+                  style={{
+                    backgroundColor: freeRotateMode ? '#2d6cdf' : 'black',
+                    color: 'white',
+                    border: freeRotateMode ? '1px solid #2d6cdf' : '1px solid white',
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    flexShrink: 0,
+                  }}
+                  title="Free Rotate"
+                >
+                  <Rotate3d size={16} />
                 </IconButton>
                 <Box
                   className="divider"
