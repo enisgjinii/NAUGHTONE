@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { NextResponse } from 'next/server'
 import summaryData from '@/data/models-summary.json'
 
@@ -11,16 +13,19 @@ type SummaryEntry = {
 
 export async function GET() {
   try {
+    const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
     const summary = (Array.isArray(summaryData) ? summaryData : []) as SummaryEntry[]
     const entries = summary
       .map(entry => entry.output || entry.model)
       .filter((value): value is string => Boolean(value))
 
-    const p4Files = entries
+    const existingEntries = entries.filter(file => fs.existsSync(path.join(modelsDir, file)))
+
+    const p4Files = existingEntries
       .filter(file => file.startsWith('P4/') && file.endsWith('.glb'))
       .sort((a, b) => a.localeCompare(b))
 
-    const p3Files = entries
+    const p3Files = existingEntries
       .filter(file => file.startsWith('P3/') && file.endsWith('.glb'))
       .sort((a, b) => a.localeCompare(b))
 
