@@ -7,6 +7,7 @@ import {
   ArcRotateCamera,
   Scene,
   AbstractMesh,
+  Mesh,
   Vector3,
   TransformNode,
   MeshBuilder,
@@ -1918,7 +1919,9 @@ export default function Page() {
     // Bake all transforms so meshes can be cloned without hierarchy issues
     result.meshes.forEach(mesh => {
       if (mesh.name === '__root__') return
-      mesh.bakeCurrentTransformIntoVertices()
+      if (mesh instanceof Mesh) {
+        mesh.bakeCurrentTransformIntoVertices()
+      }
     })
 
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
