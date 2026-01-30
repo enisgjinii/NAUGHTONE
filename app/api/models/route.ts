@@ -1,54 +1,48 @@
 import { NextResponse } from 'next/server'
-import fs from 'fs'
-import path from 'path'
+import summary from '../../../reports/models/summary.json'
 
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
-const MODELS_ROOT = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+
+type SummaryEntry = {
+  output?: string
+  model?: string
+}
 
 export async function GET() {
   try {
-    // P4 folder for Product 1
-    const p4Dir = path.join(MODELS_ROOT, 'P4')
-    // P3 folder for Product 2
-    const p3Dir = path.join(MODELS_ROOT, 'P3')
+    const entries = (summary as SummaryEntry[])
+      .map(entry => entry.output || entry.model)
+      .filter((value): value is string => Boolean(value))
 
-    // Read Product 1 models from P4 directory
-    let product1Files: any[] = []
-    if (fs.existsSync(p4Dir)) {
-      const files = fs.readdirSync(p4Dir)
-      product1Files = files
-        .filter(file => file.endsWith('.glb'))
-        .sort()
-        .map((file, index) => {
-          const id = index + 1
-            return {
-              id,
-              name: file.replace('.glb', '').replace(/-/g, ' '),
-              dimensions: '',
-              line: 'product1',
-              file: `${MODELS_BASE_DIR}/P4/${file}`,
-            }
-        })
-    }
+    const p4Files = entries
+      .filter(file => file.startsWith('P4/') && file.endsWith('.glb'))
+      .sort((a, b) => a.localeCompare(b))
 
-    // Read Product 2 models from P3 directory
-    let product2Files: any[] = []
-    if (fs.existsSync(p3Dir)) {
-      const files = fs.readdirSync(p3Dir)
-      product2Files = files
-        .filter(file => file.endsWith('.glb'))
-        .sort()
-        .map((file, index) => {
-          const id = 101 + index
-            return {
-              id,
-              name: file.replace('.glb', '').replace(/-/g, ' '),
-              dimensions: '',
-              line: 'product2',
-              file: `${MODELS_BASE_DIR}/P3/${file}`,
-            }
-        })
-    }
+    const p3Files = entries
+      .filter(file => file.startsWith('P3/') && file.endsWith('.glb'))
+      .sort((a, b) => a.localeCompare(b))
+
+    const product1Files = p4Files.map((file, index) => {
+      const filename = file.replace('P4/', '')
+      return {
+        id: index + 1,
+        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: '',
+        line: 'product1',
+        file: `${MODELS_BASE_DIR}/${file}`,
+      }
+    })
+
+    const product2Files = p3Files.map((file, index) => {
+      const filename = file.replace('P3/', '')
+      return {
+        id: 101 + index,
+        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: '',
+        line: 'product2',
+        file: `${MODELS_BASE_DIR}/${file}`,
+      }
+    })
 
     return NextResponse.json([...product1Files, ...product2Files])
   } catch (error) {
