@@ -572,12 +572,22 @@ export default function Page() {
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
       stencil: true,
+      doNotHandleContextLost: true, // Faster - skip context lost handling
     })
     engineRef.current = engine
 
+    // Performance optimizations
+    engine.enableOfflineSupport = false
+
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.8, 0.8, 0.8, 1) // Grey background
+    scene.clearColor = new Color4(0.88, 0.88, 0.88, 1) // Grey background
+
+    // Scene optimizations for faster loading
+    scene.skipPointerMovePicking = true
+    scene.autoClear = false
+    scene.autoClearDepthAndStencil = true
+    scene.blockMaterialDirtyMechanism = true
     scene.clearColor = new Color4(0.91, 0.91, 0.91, 1) // #E8E8E8 background
     scene.fogMode = Scene.FOGMODE_EXP2
     scene.fogColor = new Color3(0.8, 0.8, 0.8)
@@ -682,6 +692,9 @@ export default function Page() {
     })
 
     engine.runRenderLoop(() => scene.render())
+    
+    // Unblock material dirty mechanism after scene is ready
+    scene.blockMaterialDirtyMechanism = false
     setSceneReady(true)
 
     const handleResize = () => engine.resize()
@@ -1975,8 +1988,9 @@ export default function Page() {
 
     // Configure SceneLoader for faster loading
     SceneLoader.ShowLoadingScreen = false
+    SceneLoader.ForceFullSceneLoadingForIncremental = false
     
-    const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
+    const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene, undefined, undefined, undefined, undefined)
 
     // Bake all transforms so meshes can be cloned without hierarchy issues
     result.meshes.forEach(mesh => {
@@ -2301,10 +2315,11 @@ export default function Page() {
       max = Vector3.Maximize(max, bb.maximumWorld)
     }
 
-    // Hide templates
+    // Hide templates and freeze for performance
     meshes.forEach(mesh => {
       mesh.isVisible = false
       mesh.isPickable = false
+      mesh.freezeWorldMatrix() // Freeze template meshes for performance
       const existingMeta = (mesh as any).metadata || {}
       ;(mesh as any).metadata = { ...existingMeta, isTemplate: true, modelId }
     })
