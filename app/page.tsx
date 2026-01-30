@@ -625,41 +625,43 @@ export default function Page() {
 
     // Lights - tuned for visible ground shadows
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.6
-    hemiLight.groundColor = new Color3(0.4, 0.4, 0.4)
+    hemiLight.intensity = 0.8
+    hemiLight.groundColor = new Color3(0.6, 0.6, 0.6)
 
-    // DirectionalLight for shadows - from back-right at angle
-    const dirLight = new DirectionalLight('dirLight', new Vector3(-0.5, -1, 0.5).normalize(), scene)
-    dirLight.position = new Vector3(10, 20, -10)
-    dirLight.intensity = 0.8
+    // DirectionalLight for shadows - from high above for short downward shadows
+    const dirLight = new DirectionalLight('dirLight', new Vector3(0, -1, 0.05).normalize(), scene)
+    dirLight.position = new Vector3(0, 50, -2)
+    dirLight.intensity = 0.5
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
 
-    // Shadow generator with close shadow frustum for small objects
+    // Shadow generator - soft blurred shadow like reference
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(1024, dirLight)
-    shadowGenerator.usePercentageCloserFiltering = true
-    shadowGenerator.filteringQuality = ShadowGenerator.QUALITY_LOW
-    shadowGenerator.darkness = 0.7
-    shadowGenerator.frustumEdgeFalloff = 0.3
+    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    shadowGenerator.useBlurExponentialShadowMap = true
+    shadowGenerator.blurKernel = 24
+    shadowGenerator.blurScale = 1
+    shadowGenerator.darkness = 0.85
     shadowGeneratorRef.current = shadowGenerator
     scene.shadowsEnabled = true
-    console.log('🌑 Shadow system initialized')
+
+    // Grey background like reference
+    scene.clearColor = new Color4(0.88, 0.88, 0.88, 1)
 
     // Environment intensity
     scene.environmentIntensity = Math.max(1.0, settings.environmentIntensity)
 
-    // Ground plane that receives shadows
+    // Visible ground plane that receives shadows - grey like reference
     const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
     ground.position.y = 0
     ground.isVisible = true
     ground.isPickable = true
     ground.receiveShadows = true
 
-    // Light gray ground material
+    // Grey ground material matching background
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.9, 0.9, 0.9)
+    groundMat.diffuseColor = new Color3(0.88, 0.88, 0.88)
     groundMat.specularColor = new Color3(0, 0, 0)
     groundMat.backFaceCulling = false
     ground.material = groundMat
