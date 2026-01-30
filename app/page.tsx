@@ -2494,8 +2494,10 @@ export default function Page() {
           woodMat.specularColor = new Color3(0.15, 0.15, 0.15)
           woodMat.specularPower = 32
           woodMat.backFaceCulling = false
+          woodMat.twoSidedLighting = true
           mesh.material = woodMat
           materialKind = 'wood'
+          console.log(`    🪵 Applied Oak wood texture to mesh: "${mesh.name}"`)
         } else {
           console.log(`    ❌ No match for material: "${originalMaterialName}"`)
         }
