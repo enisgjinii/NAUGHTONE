@@ -57,6 +57,8 @@ import {
   Download,
   Upload,
   FolderOpen,
+  Group,
+  Ungroup,
 } from 'lucide-react'
 // ViewerContextMenu removed - using default camera controls
 
@@ -73,6 +75,13 @@ interface PlacedModel {
     min: Vector3
     max: Vector3
   }
+  groupId?: string // ID of the group this model belongs to (if any)
+}
+
+interface ModelGroup {
+  id: string
+  modelIds: string[] // Array of PlacedModel IDs in this group
+  createdAt: number
 }
 
 // Store model templates
@@ -273,6 +282,11 @@ export default function Page() {
     planeY: number
     startPosition: Vector3
     originalColor: Map<AbstractMesh, any>
+    groupedModels?: { // Track positions of other models in the group relative to the dragged model
+      instanceId: string
+      root: TransformNode
+      relativePosition: Vector3
+    }[]
   } | null>(null)
   const rotateDragRef = useRef<{
     root: TransformNode
@@ -291,12 +305,19 @@ export default function Page() {
   const [sceneReady, setSceneReady] = useState(false)
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null)
+  const [selectedInstanceIds, setSelectedInstanceIds] = useState<string[]>([]) // Multi-selection for grouping
+  const [modelGroups, setModelGroups] = useState<ModelGroup[]>([]) // Track model groups
+  const modelGroupsRef = useRef<ModelGroup[]>([]) // Ref for accessing in event handlers
   const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
   const [placementMode] = useState<'right' | 'left' | 'alternate'>('right')
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
   const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
   const [showDocs, setShowDocs] = useState(false)
 
+  // Keep modelGroupsRef in sync with modelGroups state
+  useEffect(() => {
+    modelGroupsRef.current = modelGroups
+  }, [modelGroups])
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
@@ -392,6 +413,8 @@ export default function Page() {
     setPlacedCounts({})
     setSelectedModelId(null)
     setSelectedInstanceId(null)
+    setSelectedInstanceIds([]) // Clear multi-selection
+    setModelGroups([]) // Clear all groups
 
     // Clear scene
     const scene = sceneRef.current
@@ -412,7 +435,18 @@ export default function Page() {
 
   useEffect(() => {
     if (pathname === '/') {
-      router.replace('/product1')
+      // Preserve query parameters when redirecting
+      const queryString = window.location.search
+      router.replace(`/product1${queryString}`)
+      return
+    }
+
+    // Don't reset if loading a shared design - let the loadSharedDesign handle it
+    const params = new URLSearchParams(window.location.search)
+    const designParam = params.get('design')
+    if (designParam && !sharedDesignLoadedRef.current) {
+      // Just set the product line without clearing, the design loader will handle it
+      setProductLine(getProductLineFromPath(pathname))
       return
     }
 
@@ -864,13 +898,15 @@ export default function Page() {
     // Prevent editing if lock for edit is enabled
     if (settingsRef.current.lockForEdit) return
 
-    // We allow dragging even if snapItems is enabled now
-    // if (settings.snapItems) return
+    const pointerEvent = pointerInfo.event as PointerEvent | undefined
+    const isShiftHeld = pointerEvent?.shiftKey ?? false
 
     const pick = scene.pick(scene.pointerX, scene.pointerY)
     if (!pick?.pickedMesh) {
+      // Clicking on empty space clears all selections
       setSelectedInstanceId(null)
-      updateBoundingBoxColors(scene, null)
+      setSelectedInstanceIds([])
+      updateBoundingBoxColors(scene, null, [])
       camera.attachControl(canvas, true)
       canvas.style.cursor = 'default'
       return
@@ -890,10 +926,47 @@ export default function Page() {
 
     if (!foundRoot) {
       setSelectedInstanceId(null)
-      updateBoundingBoxColors(scene, null)
+      setSelectedInstanceIds([])
+      updateBoundingBoxColors(scene, null, [])
       camera.attachControl(canvas, true)
       canvas.style.cursor = 'default'
       return
+    }
+
+    const clickedInstanceId = foundRoot.name
+    const clickedModel = placedModelsRef.current.find(m => m.id === clickedInstanceId)
+    
+    // Handle multi-selection with Shift key
+    if (isShiftHeld) {
+      setSelectedInstanceIds(prev => {
+        if (prev.includes(clickedInstanceId)) {
+          // Remove from selection
+          const newSelection = prev.filter(id => id !== clickedInstanceId)
+          updateBoundingBoxColors(scene, newSelection.length === 1 ? newSelection[0] : null, newSelection)
+          return newSelection
+        } else {
+          // Add to selection
+          const newSelection = [...prev, clickedInstanceId]
+          // If current selectedInstanceId is not in the list, add it too
+          if (selectedInstanceId && !newSelection.includes(selectedInstanceId)) {
+            newSelection.unshift(selectedInstanceId)
+          }
+          updateBoundingBoxColors(scene, null, newSelection)
+          return newSelection
+        }
+      })
+      // Don't start dragging when shift-clicking to select
+      return
+    }
+    
+    // Check if clicked model is part of a group - if so, select all models in the group
+    // Use ref to avoid stale closure issues
+    let modelsToSelect: string[] = [clickedInstanceId]
+    if (clickedModel?.groupId) {
+      const group = modelGroupsRef.current.find(g => g.id === clickedModel.groupId)
+      if (group) {
+        modelsToSelect = [...group.modelIds]
+      }
     }
 
     const planeY = foundRoot.position.y
@@ -917,17 +990,20 @@ export default function Page() {
       }
     })
 
-    // Set selection
+    // Set selection - if grouped, show all in selection
     setSelectedInstanceId(foundRoot.name)
+    if (modelsToSelect.length > 1) {
+      setSelectedInstanceIds(modelsToSelect)
+      updateBoundingBoxColors(scene, foundRoot.name, modelsToSelect)
+    } else {
+      setSelectedInstanceIds([])
+      updateBoundingBoxColors(scene, foundRoot.name, [])
+    }
 
     // Trigger haptic feedback for selection
     triggerHapticFeedback('select')
 
-    // Update bounding box colors based on selection
-    updateBoundingBoxColors(scene, foundRoot.name)
-
     if (freeRotateModeRef.current) {
-      const pointerEvent = pointerInfo.event as PointerEvent | undefined
       rotateDragRef.current = {
         root: foundRoot,
         instanceId: foundRoot.name,
@@ -939,12 +1015,30 @@ export default function Page() {
       return
     }
 
+    // Collect grouped models for simultaneous dragging
+    const groupedModels: { instanceId: string; root: TransformNode; relativePosition: Vector3 }[] = []
+    if (modelsToSelect.length > 1) {
+      modelsToSelect.forEach(id => {
+        if (id !== foundRoot.name) {
+          const groupedModel = placedModelsRef.current.find(m => m.id === id)
+          if (groupedModel) {
+            groupedModels.push({
+              instanceId: id,
+              root: groupedModel.rootNode,
+              relativePosition: groupedModel.rootNode.position.subtract(foundRoot.position),
+            })
+          }
+        }
+      })
+    }
+
     draggingRef.current = {
       root: foundRoot,
       offset: foundRoot.position.subtract(pickPoint),
       planeY,
       startPosition: foundRoot.position.clone(),
       originalColor: originalColors,
+      groupedModels: groupedModels.length > 0 ? groupedModels : undefined,
     }
     dragTargetRef.current = foundRoot.position.clone()
     isDraggingRef.current = true
@@ -1639,6 +1733,15 @@ export default function Page() {
     // Update bounding box position for this model
     updateBoundingBoxPosition(root, scene)
 
+    // Move grouped models along with the main model
+    if (draggingRef.current.groupedModels) {
+      draggingRef.current.groupedModels.forEach(grouped => {
+        const groupedNewPos = root.position.add(grouped.relativePosition)
+        grouped.root.position = groupedNewPos
+        updateBoundingBoxPosition(grouped.root, scene)
+      })
+    }
+
     // Update measurements during drag
     updateTotalDimensions()
   }
@@ -1701,6 +1804,17 @@ export default function Page() {
 
       // Update final bounding box position
       updateBoundingBoxPosition(root, scene)
+
+      // Finalize grouped models' positions
+      if (draggingRef.current.groupedModels) {
+        draggingRef.current.groupedModels.forEach(grouped => {
+          const groupedNewPos = root.position.add(grouped.relativePosition)
+          grouped.root.position = groupedNewPos
+          ensureModelOnGround(grouped.root, scene)
+          updateBoundingBoxPosition(grouped.root, scene)
+          updatePlacedModelBounds(grouped.root)
+        })
+      }
 
       // Restore original colors
       originalColor.forEach((color, mesh) => {
@@ -1804,12 +1918,16 @@ export default function Page() {
   }
 
   // Update all bounding box colors
-  const updateBoundingBoxColors = (scene: Scene, selectedId: string | null) => {
+  const updateBoundingBoxColors = (scene: Scene, selectedId: string | null, multiSelectedIds: string[] = []) => {
     placedModelsRef.current.forEach(model => {
       const bbox = scene.getMeshByName(`${model.id} _bbox`)
       if (bbox) {
-        const isSelected = model.id === selectedId
-        ;(bbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+        const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
+        // Use different color for multi-selection vs single selection
+        const color = isSelected 
+          ? (multiSelectedIds.length > 1 ? new Color3(0.8, 0.5, 0) : new Color3(0, 0.6, 1)) // Orange for multi, blue for single
+          : new Color3(0.2, 0.8, 0.3) // Green for unselected
+        ;(bbox as any).color = color
         bbox.isVisible = false // Keep bounding boxes hidden
       }
     })
@@ -3432,7 +3550,8 @@ export default function Page() {
 
       // Select the new model
       setSelectedInstanceId(instanceId)
-      updateBoundingBoxColors(scene, instanceId)
+      setSelectedInstanceIds([]) // Clear multi-selection when adding new model
+      updateBoundingBoxColors(scene, instanceId, [])
 
       // Auto snap newly added model to nearest neighbor
       applyFinalSnap(instanceRoot, scene, { auto: true })
@@ -3492,32 +3611,53 @@ export default function Page() {
     }
   }
 
-  // Remove model by instance ID
-  const removeModelByInstanceId = (instanceId: string) => {
+  // Remove model by instance ID (also removes entire group if model is grouped)
+  const removeModelByInstanceId = (instanceId: string, removeEntireGroup: boolean = true) => {
     const scene = sceneRef.current
     if (!scene) return
 
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
-    // Remove bounding box
-    const bboxMesh = scene.getMeshByName(`${instanceId}_bbox`)
-    if (bboxMesh) bboxMesh.dispose()
+    // Get all models to remove (either just this one or the entire group)
+    let modelsToRemove: PlacedModel[] = [model]
+    if (removeEntireGroup && model.groupId) {
+      modelsToRemove = placedModelsRef.current.filter(m => m.groupId === model.groupId)
+    }
 
-    // Dispose root node
-    model.rootNode.dispose()
+    // Remove each model
+    modelsToRemove.forEach(m => {
+      // Remove bounding box
+      const bboxMesh = scene.getMeshByName(`${m.id}_bbox`)
+      if (bboxMesh) bboxMesh.dispose()
+
+      // Dispose root node
+      m.rootNode.dispose()
+    })
+
+    // Get IDs of removed models
+    const removedIds = new Set(modelsToRemove.map(m => m.id))
 
     // Update refs and state
-    placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== instanceId)
-    setPlacedCounts(prev => ({
-      ...prev,
-      [model.modelId]: Math.max(0, (prev[model.modelId] || 0) - 1),
-    }))
+    placedModelsRef.current = placedModelsRef.current.filter(m => !removedIds.has(m.id))
+    
+    // Update placed counts
+    const countUpdates: Record<number, number> = {}
+    modelsToRemove.forEach(m => {
+      countUpdates[m.modelId] = Math.max(0, (placedCounts[m.modelId] || 0) - 1)
+    })
+    setPlacedCounts(prev => ({ ...prev, ...countUpdates }))
 
-    // Clear selection if this was selected
-    if (selectedInstanceId === instanceId) {
+    // Remove the group if it exists
+    if (model.groupId) {
+      setModelGroups(prev => prev.filter(g => g.id !== model.groupId))
+    }
+
+    // Clear selection if any of the removed models was selected
+    if (removedIds.has(selectedInstanceId || '')) {
       setSelectedInstanceId(null)
     }
+    setSelectedInstanceIds(prev => prev.filter(id => !removedIds.has(id)))
 
     if (settings.cameraAutoFraming) {
       frameCameraToFit()
@@ -3526,61 +3666,302 @@ export default function Page() {
     updateTotalDimensions()
   }
 
-  // Rotate model
-  const rotateModel = (instanceId: string, degrees: number) => {
+  // Rotate model (or entire group if model is grouped)
+  const rotateModel = (instanceId: string, degrees: number, rotateEntireGroup: boolean = true) => {
     const scene = sceneRef.current
     if (!scene) return
 
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
-    // Get the current world position center
-    const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
-
-    // Save current root position
-    const oldRootPos = model.rootNode.position.clone()
-
-    // Rotate around Y axis at root
-    model.rootNode.rotation.y += (degrees * Math.PI) / 180
-
-    // Recompute matrices after rotation
-    model.rootNode.computeWorldMatrix(true)
-    model.meshes.forEach(m => m.computeWorldMatrix(true))
-
-    // Calculate new world center after rotation
-    const meshes = model.meshes
-    if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
-
-    let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-    let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-    for (let i = 1; i < meshes.length; i++) {
-      if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
-      const bb = meshes[i].getBoundingInfo().boundingBox
-      newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-      newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+    // Get all models to rotate (either just this one or the entire group)
+    let modelsToRotate: PlacedModel[] = [model]
+    if (rotateEntireGroup && model.groupId) {
+      modelsToRotate = placedModelsRef.current.filter(m => m.groupId === model.groupId)
     }
 
-    const newCenter = Vector3.Center(newMin, newMax)
+    if (modelsToRotate.length === 1) {
+      // Single model rotation - rotate around its own center
+      const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
+      const oldRootPos = model.rootNode.position.clone()
 
-    // Adjust root position to keep the center in the same place
-    const centerDiff = currentCenter.subtract(newCenter)
-    model.rootNode.position = oldRootPos.add(centerDiff)
+      model.rootNode.rotation.y += (degrees * Math.PI) / 180
+      model.rootNode.computeWorldMatrix(true)
+      model.meshes.forEach(m => m.computeWorldMatrix(true))
 
-    // Final update
-    model.rootNode.computeWorldMatrix(true)
-    model.meshes.forEach(m => m.computeWorldMatrix(true))
-    updateBoundingBoxPosition(model.rootNode, scene)
-    updatePlacedModelBounds(model.rootNode)
+      const meshes = model.meshes
+      if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
+
+      let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+      let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+      for (let i = 1; i < meshes.length; i++) {
+        if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
+        const bb = meshes[i].getBoundingInfo().boundingBox
+        newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+        newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+      }
+
+      const newCenter = Vector3.Center(newMin, newMax)
+      const centerDiff = currentCenter.subtract(newCenter)
+      model.rootNode.position = oldRootPos.add(centerDiff)
+
+      model.rootNode.computeWorldMatrix(true)
+      model.meshes.forEach(m => m.computeWorldMatrix(true))
+      updateBoundingBoxPosition(model.rootNode, scene)
+      updatePlacedModelBounds(model.rootNode)
+    } else {
+      // Group rotation - rotate all models around the group's center
+      // Calculate the combined bounding box center of all grouped models
+      let groupMin = modelsToRotate[0].boundingBox.min.clone()
+      let groupMax = modelsToRotate[0].boundingBox.max.clone()
+      modelsToRotate.forEach(m => {
+        groupMin = Vector3.Minimize(groupMin, m.boundingBox.min)
+        groupMax = Vector3.Maximize(groupMax, m.boundingBox.max)
+      })
+      const groupCenter = Vector3.Center(groupMin, groupMax)
+      const radians = (degrees * Math.PI) / 180
+
+      // Rotate each model around the group center
+      modelsToRotate.forEach(m => {
+        // Calculate position relative to group center
+        const relativePos = m.rootNode.position.subtract(groupCenter)
+        
+        // Rotate the relative position around Y axis
+        const newX = relativePos.x * Math.cos(radians) - relativePos.z * Math.sin(radians)
+        const newZ = relativePos.x * Math.sin(radians) + relativePos.z * Math.cos(radians)
+        
+        // Update position
+        m.rootNode.position.x = groupCenter.x + newX
+        m.rootNode.position.z = groupCenter.z + newZ
+        
+        // Also rotate the model itself
+        m.rootNode.rotation.y += radians
+        
+        // Update matrices and bounds
+        m.rootNode.computeWorldMatrix(true)
+        m.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+        updateBoundingBoxPosition(m.rootNode, scene)
+        updatePlacedModelBounds(m.rootNode)
+      })
+    }
+
     updateTotalDimensions()
   }
 
-  // Duplicate model
-  const duplicateModel = async (instanceId: string) => {
+  // Duplicate model (or entire group if model is grouped)
+  const duplicateModel = async (instanceId: string, duplicateEntireGroup: boolean = true) => {
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
-    // Add the same model again
-    await addModel(model.modelId)
+    // Get all models to duplicate
+    let modelsToDuplicate: PlacedModel[] = [model]
+    if (duplicateEntireGroup && model.groupId) {
+      modelsToDuplicate = placedModelsRef.current.filter(m => m.groupId === model.groupId)
+    }
+
+    // If duplicating a group, we need to create new models and group them together
+    const newModelIds: string[] = []
+    
+    // Calculate offset for duplicated models (place them slightly to the side)
+    const offsetX = 2 // 2 meters to the right
+
+    for (const m of modelsToDuplicate) {
+      // Add the model
+      await addModel(m.modelId)
+      
+      // Get the newly added model (it's the last one in the array with this modelId)
+      const newModel = placedModelsRef.current.filter(pm => pm.modelId === m.modelId).pop()
+      if (newModel) {
+        newModelIds.push(newModel.id)
+        
+        // Position it relative to original but with offset
+        const scene = sceneRef.current
+        if (scene && modelsToDuplicate.length > 1) {
+          // For groups, position relative to the first model's position plus offset
+          const firstOriginalPos = modelsToDuplicate[0].rootNode.position
+          const relativePos = m.rootNode.position.subtract(firstOriginalPos)
+          newModel.rootNode.position = firstOriginalPos.clone().add(relativePos).addInPlaceFromFloats(offsetX, 0, 0)
+          newModel.rootNode.rotation = m.rootNode.rotation.clone()
+          
+          newModel.rootNode.computeWorldMatrix(true)
+          newModel.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+          updateBoundingBoxPosition(newModel.rootNode, scene)
+          updatePlacedModelBounds(newModel.rootNode)
+        }
+      }
+    }
+
+    // If duplicating a group, create a new group for the duplicated models
+    if (modelsToDuplicate.length > 1 && newModelIds.length > 1) {
+      const newGroupId = `group_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+      
+      // Assign group ID to all new models
+      newModelIds.forEach(id => {
+        const newModel = placedModelsRef.current.find(m => m.id === id)
+        if (newModel) {
+          newModel.groupId = newGroupId
+        }
+      })
+
+      // Add the new group
+      const newGroup: ModelGroup = {
+        id: newGroupId,
+        modelIds: newModelIds,
+        createdAt: Date.now(),
+      }
+      setModelGroups(prev => [...prev, newGroup])
+
+      // Select the new group
+      setSelectedInstanceIds(newModelIds)
+      const scene = sceneRef.current
+      if (scene) {
+        updateBoundingBoxColors(scene, newModelIds[0], newModelIds)
+      }
+
+      setToast({
+        open: true,
+        title: 'Group duplicated',
+        description: `${newModelIds.length} models duplicated as a group.`,
+        type: 'success',
+      })
+    }
+  }
+
+  // Group selected models together
+  const groupSelectedModels = () => {
+    // Need at least 2 models to group
+    const idsToGroup = selectedInstanceIds.length > 1 
+      ? selectedInstanceIds 
+      : (selectedInstanceId ? [selectedInstanceId, ...selectedInstanceIds.filter(id => id !== selectedInstanceId)] : [])
+    
+    if (idsToGroup.length < 2) {
+      setToast({
+        open: true,
+        title: 'Select multiple models',
+        description: 'Hold Shift and click on models to select multiple, then group them.',
+        type: 'info',
+      })
+      return
+    }
+
+    // Check if any of the selected models are already in groups
+    const existingGroupIds = new Set<string>()
+    idsToGroup.forEach(id => {
+      const model = placedModelsRef.current.find(m => m.id === id)
+      if (model?.groupId) {
+        existingGroupIds.add(model.groupId)
+      }
+    })
+
+    // Create a new group ID
+    const newGroupId = `group_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+    
+    // If merging existing groups, collect all their model IDs
+    let allModelIds = [...idsToGroup]
+    existingGroupIds.forEach(groupId => {
+      const existingGroup = modelGroups.find(g => g.id === groupId)
+      if (existingGroup) {
+        existingGroup.modelIds.forEach(id => {
+          if (!allModelIds.includes(id)) {
+            allModelIds.push(id)
+          }
+        })
+      }
+    })
+
+    // Update all models with the new group ID
+    placedModelsRef.current.forEach(model => {
+      if (allModelIds.includes(model.id)) {
+        model.groupId = newGroupId
+      }
+    })
+
+    // Remove old groups that were merged
+    const updatedGroups = modelGroups.filter(g => !existingGroupIds.has(g.id))
+    
+    // Add the new group
+    const newGroup: ModelGroup = {
+      id: newGroupId,
+      modelIds: allModelIds,
+      createdAt: Date.now(),
+    }
+    
+    setModelGroups([...updatedGroups, newGroup])
+    setSelectedInstanceIds(allModelIds) // Keep all grouped models selected
+
+    // Update visual feedback
+    const scene = sceneRef.current
+    if (scene) {
+      updateBoundingBoxColors(scene, selectedInstanceId, allModelIds)
+    }
+
+    setToast({
+      open: true,
+      title: 'Models grouped',
+      description: `${allModelIds.length} models are now grouped together.`,
+      type: 'success',
+    })
+
+    triggerHapticFeedback('snap')
+  }
+
+  // Ungroup a group of models
+  const ungroupModels = (groupIdToRemove?: string) => {
+    const targetGroupId = groupIdToRemove || (selectedInstanceId 
+      ? placedModelsRef.current.find(m => m.id === selectedInstanceId)?.groupId 
+      : null)
+    
+    if (!targetGroupId) {
+      setToast({
+        open: true,
+        title: 'No group selected',
+        description: 'Select a grouped model to ungroup.',
+        type: 'info',
+      })
+      return
+    }
+
+    // Remove groupId from all models in this group
+    placedModelsRef.current.forEach(model => {
+      if (model.groupId === targetGroupId) {
+        model.groupId = undefined
+      }
+    })
+
+    // Remove the group from state
+    setModelGroups(prev => prev.filter(g => g.id !== targetGroupId))
+    setSelectedInstanceIds([]) // Clear multi-selection
+
+    // Update visual feedback
+    const scene = sceneRef.current
+    if (scene) {
+      updateBoundingBoxColors(scene, selectedInstanceId, [])
+    }
+
+    setToast({
+      open: true,
+      title: 'Models ungrouped',
+      description: 'Models can now be moved individually.',
+      type: 'success',
+    })
+
+    triggerHapticFeedback('light')
+  }
+
+  // Check if current selection is part of a group
+  const isSelectionGrouped = (): boolean => {
+    if (!selectedInstanceId) return false
+    const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+    return !!model?.groupId
+  }
+
+  // Get all models in the same group as the selected model
+  const getGroupedModelIds = (instanceId: string): string[] => {
+    const model = placedModelsRef.current.find(m => m.id === instanceId)
+    if (!model?.groupId) return [instanceId]
+    
+    const group = modelGroups.find(g => g.id === model.groupId)
+    return group ? group.modelIds : [instanceId]
   }
 
   const snapRotationDegrees = (degrees: number, step: number = 90) => {
@@ -3827,6 +4208,9 @@ export default function Page() {
 
     placedModelsRef.current = []
     setPlacedCounts({})
+    setSelectedInstanceId(null)
+    setSelectedInstanceIds([]) // Clear multi-selection
+    setModelGroups([]) // Clear all groups
     clearPreview()
     frameCameraToFit()
 
@@ -4302,8 +4686,8 @@ export default function Page() {
           console.log(`  Loading model ${savedModel.modelId} (${i + 1}/${modelsToLoad.length})`)
           await addModel(savedModel.modelId)
 
-          // Wait a bit for the model to be added (reduced delay)
-          await new Promise(resolve => setTimeout(resolve, 10))
+          // Wait a bit for the model to be added
+          await new Promise(resolve => setTimeout(resolve, 50))
 
           // Find the last added model and update its transform
           const placedModel = placedModelsRef.current[placedModelsRef.current.length - 1]
@@ -4325,13 +4709,23 @@ export default function Page() {
                 savedModel.scale.z
               )
             }
+            
+            // Update matrices and bounds after transform changes
+            placedModel.rootNode.computeWorldMatrix(true)
+            placedModel.meshes.forEach(m => m.computeWorldMatrix(true))
+            updateBoundingBoxPosition(placedModel.rootNode, scene)
+            updatePlacedModelBounds(placedModel.rootNode)
           }
         }
+
+        // Frame the camera to show loaded design
+        frameCameraToFit()
+        updateTotalDimensions()
 
         setToast({
           open: true,
           title: 'Design Loaded',
-          description: 'Shared design loaded successfully!',
+          description: `Shared design loaded successfully with ${modelsToLoad.length} items!`,
           type: 'success',
         })
       } catch (error) {
@@ -4406,9 +4800,46 @@ export default function Page() {
           (() => {
             const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
             if (!selectedModel) return null
+            
+            const isGrouped = !!selectedModel.groupId
+            const groupSize = isGrouped 
+              ? modelGroups.find(g => g.id === selectedModel.groupId)?.modelIds.length || 0
+              : 0
+            const multiSelectCount = selectedInstanceIds.length
 
             return (
               <Box className="selection-toolbar">
+                {/* Group/Multi-selection indicator */}
+                {(isGrouped || multiSelectCount > 1) && (
+                  <>
+                    <Box
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        backgroundColor: isGrouped ? '#ff9800' : '#4caf50',
+                        color: 'white',
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: 500,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {isGrouped ? <Group size={14} /> : <MousePointer2 size={14} />}
+                      <span>{isGrouped ? `Group (${groupSize})` : `${multiSelectCount} selected`}</span>
+                    </Box>
+                    <Box
+                      className="divider"
+                      style={{
+                        width: '1px',
+                        height: '32px',
+                        background: 'var(--gray-6)',
+                        flexShrink: 0,
+                      }}
+                    />
+                  </>
+                )}
                 <IconButton
                   onClick={() => rotateModel(selectedInstanceId, -90)}
                   style={{
@@ -4508,6 +4939,54 @@ export default function Page() {
                 >
                   <Trash2 size={16} />
                 </IconButton>
+                <Box
+                  className="divider"
+                  style={{
+                    width: '1px',
+                    height: '32px',
+                    background: 'var(--gray-6)',
+                    flexShrink: 0,
+                  }}
+                />
+                {/* Group/Ungroup buttons */}
+                {isSelectionGrouped() ? (
+                  <IconButton
+                    onClick={() => ungroupModels()}
+                    style={{
+                      backgroundColor: '#ff9800',
+                      color: 'white',
+                      border: '1px solid #ff9800',
+                      width: '44px',
+                      height: '44px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      flexShrink: 0,
+                    }}
+                    title="Ungroup"
+                  >
+                    <Ungroup size={16} />
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    onClick={() => groupSelectedModels()}
+                    style={{
+                      backgroundColor: selectedInstanceIds.length > 1 ? '#4caf50' : 'black',
+                      color: 'white',
+                      border: selectedInstanceIds.length > 1 ? '1px solid #4caf50' : '1px solid white',
+                      width: '44px',
+                      height: '44px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      flexShrink: 0,
+                      opacity: selectedInstanceIds.length > 1 ? 1 : 0.6,
+                    }}
+                    title={selectedInstanceIds.length > 1 ? `Group ${selectedInstanceIds.length} models` : "Group (Shift+click to select multiple)"}
+                  >
+                    <Group size={16} />
+                  </IconButton>
+                )}
                 <Box
                   className="divider"
                   style={{

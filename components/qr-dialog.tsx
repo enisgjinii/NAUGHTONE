@@ -70,7 +70,10 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
         finalDesignId = await onGenerateShare()
       }
 
-      const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
+      // Use origin + pathname to preserve the current product line route
+      const baseUrl = typeof window !== 'undefined' 
+        ? `${window.location.origin}${window.location.pathname}`
+        : ''
       const url = finalDesignId ? `${baseUrl}?design=${finalDesignId}` : baseUrl
 
       setShareUrl(url)
