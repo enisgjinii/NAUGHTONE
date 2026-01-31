@@ -1183,12 +1183,21 @@ export default function Page() {
           virtualOBB.min.y < otherOBB.max.y - 0.01 && virtualOBB.max.y > otherOBB.min.y + 0.01
 
         // Allow stacking when we're above or near the top of another model
-        // Increased tolerance to 0.15m (150mm) to allow easier stacking
-        const isStacking = virtualOBB.min.y >= otherOBB.max.y - 0.15
-        // Also allow stacking if the model center is above the target's top
-        const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - 0.1
+        // Calculate the dragged model's height to determine if it's a small stackable item
+        const draggedHeight = virtualOBB.max.y - virtualOBB.min.y
+        const isSmallItem = draggedHeight < 0.3 // Items under 30cm tall are considered small/stackable
         
-        if (isStacking || centerAboveTop) {
+        // More permissive stacking for small items (accessories, power modules, etc.)
+        const stackTolerance = isSmallItem ? 0.5 : 0.15 // 50cm tolerance for small items
+        const centerTolerance = isSmallItem ? 0.3 : 0.1
+        
+        const isStacking = virtualOBB.min.y >= otherOBB.max.y - stackTolerance
+        // Also allow stacking if the model center is above the target's top
+        const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - centerTolerance
+        // For small items, also allow stacking if dragged model is mostly above target's seat height
+        const smallItemOnTop = isSmallItem && virtualOBB.center.y > otherOBB.min.y + (otherOBB.max.y - otherOBB.min.y) * 0.5
+        
+        if (isStacking || centerAboveTop || smallItemOnTop) {
           if (otherOBB.max.y > highestStackY) {
             highestStackY = otherOBB.max.y
             foundStack = true
@@ -4809,6 +4818,69 @@ export default function Page() {
 
             return (
               <Box className="selection-toolbar">
+                {/* Grouping Help Info */}
+                <Box
+                  style={{
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                  className="grouping-help-container"
+                >
+                  <IconButton
+                    style={{
+                      backgroundColor: 'transparent',
+                      color: 'white',
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      cursor: 'help',
+                      opacity: 0.7,
+                      flexShrink: 0,
+                    }}
+                    title="Grouping & Stacking Tips"
+                    className="grouping-help-btn"
+                  >
+                    <Info size={16} />
+                  </IconButton>
+                  <Box
+                    className="grouping-help-tooltip"
+                    style={{
+                      position: 'absolute',
+                      bottom: '50px',
+                      left: '0',
+                      backgroundColor: 'rgba(0,0,0,0.95)',
+                      color: 'white',
+                      padding: '12px 16px',
+                      borderRadius: '10px',
+                      fontSize: '12px',
+                      lineHeight: '1.5',
+                      width: '280px',
+                      opacity: 0,
+                      visibility: 'hidden',
+                      transition: 'opacity 0.2s, visibility 0.2s',
+                      zIndex: 100,
+                      boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+                    }}
+                  >
+                    <Text weight="bold" size="2" style={{ color: '#4caf50', marginBottom: '8px', display: 'block' }}>📦 Grouping Models</Text>
+                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• <strong>Shift+Click</strong> to multi-select models</Text>
+                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• Click <strong>Group</strong> to link them together</Text>
+                    <Text size="1" style={{ display: 'block', marginBottom: '10px' }}>• Grouped items move, rotate & delete together</Text>
+                    <Text weight="bold" size="2" style={{ color: '#2196f3', marginBottom: '8px', display: 'block' }}>📍 Stacking Items</Text>
+                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• Drag small items (power modules, accessories) onto seats</Text>
+                    <Text size="1" style={{ display: 'block' }}>• They will snap to the top surface automatically</Text>
+                  </Box>
+                </Box>
+                <Box
+                  className="divider"
+                  style={{
+                    width: '1px',
+                    height: '32px',
+                    background: 'var(--gray-6)',
+                    flexShrink: 0,
+                  }}
+                />
                 {/* Group/Multi-selection indicator */}
                 {(isGrouped || multiSelectCount > 1) && (
                   <>
