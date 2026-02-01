@@ -1185,7 +1185,9 @@ export default function Page() {
         // Allow stacking when we're above or near the top of another model
         // Calculate the dragged model's height to determine if it's a small stackable item
         const draggedHeight = virtualOBB.max.y - virtualOBB.min.y
+        const otherHeight = otherOBB.max.y - otherOBB.min.y
         const isSmallItem = draggedHeight < 0.3 // Items under 30cm tall are considered small/stackable
+        const isTargetStackable = otherHeight > 0.2 // Target must be at least 20cm tall (like a seat)
         
         // More permissive stacking for small items (accessories, power modules, etc.)
         const stackTolerance = isSmallItem ? 0.5 : 0.15 // 50cm tolerance for small items
@@ -1194,10 +1196,11 @@ export default function Page() {
         const isStacking = virtualOBB.min.y >= otherOBB.max.y - stackTolerance
         // Also allow stacking if the model center is above the target's top
         const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - centerTolerance
-        // For small items, also allow stacking if dragged model is mostly above target's seat height
-        const smallItemOnTop = isSmallItem && virtualOBB.center.y > otherOBB.min.y + (otherOBB.max.y - otherOBB.min.y) * 0.5
+        // For small items dragged over a stackable target, ALWAYS allow stacking
+        // This works because during drag, the model is at floor level, but we want to stack it on top
+        const smallItemCanStackOnTarget = isSmallItem && isTargetStackable
         
-        if (isStacking || centerAboveTop || smallItemOnTop) {
+        if (isStacking || centerAboveTop || smallItemCanStackOnTarget) {
           if (otherOBB.max.y > highestStackY) {
             highestStackY = otherOBB.max.y
             foundStack = true
@@ -4829,19 +4832,22 @@ export default function Page() {
                 >
                   <IconButton
                     style={{
-                      backgroundColor: 'transparent',
+                      backgroundColor: 'rgba(255,255,255,0.1)',
                       color: 'white',
                       width: '36px',
                       height: '36px',
                       borderRadius: '8px',
                       cursor: 'help',
-                      opacity: 0.7,
+                      opacity: 1,
                       flexShrink: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                     }}
                     title="Grouping & Stacking Tips"
                     className="grouping-help-btn"
                   >
-                    <Info size={16} />
+                    <Info size={18} />
                   </IconButton>
                   <Box
                     className="grouping-help-tooltip"
