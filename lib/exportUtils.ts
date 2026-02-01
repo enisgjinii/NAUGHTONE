@@ -1,4 +1,5 @@
 import { Scene, Tools, Vector3, ArcRotateCamera } from '@babylonjs/core'
+import '@babylonjs/core/Misc/screenshotTools'
 import { GLTF2Export } from '@babylonjs/serializers'
 import jsPDF from 'jspdf'
 import QRCode from 'qrcode'
@@ -46,17 +47,46 @@ export async function generateHighResImage(
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {
+      const engine = scene.getEngine()
+      const camera = scene.activeCamera
+      
+      if (!engine) {
+        reject(new Error('No engine available'))
+        return
+      }
+      
+      if (!camera) {
+        reject(new Error('No active camera available'))
+        return
+      }
+
+      // Force a render before taking screenshot to ensure scene is up to date
+      scene.render()
+
       Tools.CreateScreenshotUsingRenderTarget(
-        scene.getEngine(),
-        scene.activeCamera!,
+        engine,
+        camera,
         { width, height },
-        data => {
+        (data: string) => {
+          if (!data) {
+            reject(new Error('Screenshot returned empty data'))
+            return
+          }
           // Convert base64 to blob
           fetch(data)
             .then(res => res.blob())
-            .then(blob => resolve(blob))
-            .catch(reject)
-        }
+            .then(blob => {
+              if (blob.size === 0) {
+                reject(new Error('Screenshot blob is empty'))
+                return
+              }
+              resolve(blob)
+            })
+            .catch(err => reject(new Error(`Failed to convert screenshot: ${err.message}`)))
+        },
+        'image/png',
+        1,
+        true // antialiasing
       )
     } catch (error) {
       reject(error)

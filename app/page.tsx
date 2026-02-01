@@ -4290,7 +4290,16 @@ export default function Page() {
 
   const handleExportImage = async (quality: 'standard' | 'high' | 'ultra' = 'high') => {
     const scene = sceneRef.current
-    if (!scene) return
+    if (!scene) {
+      console.error('No scene available for screenshot')
+      setToast({
+        open: true,
+        title: 'Export Failed',
+        description: 'Scene not ready. Please wait and try again.',
+        type: 'error',
+      })
+      return
+    }
 
     setIsExporting(true)
     try {
@@ -4302,7 +4311,9 @@ export default function Page() {
       }
       const { width, height } = qualityDimensions[quality]
       
+      console.log('Starting screenshot export...', { quality, width, height })
       const imageBlob = await generateHighResImage(scene, width, height)
+      console.log('Screenshot generated, blob size:', imageBlob.size)
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
       downloadBlob(imageBlob, `design-${quality}-${timestamp}.png`)
       setToast({
@@ -4311,12 +4322,13 @@ export default function Page() {
         description: `${quality.charAt(0).toUpperCase() + quality.slice(1)} resolution image (${width}x${height}) downloaded.`,
         type: 'success',
       })
-    } catch (error) {
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error'
       console.error('Error exporting image:', error)
       setToast({
         open: true,
         title: 'Export Failed',
-        description: 'Failed to export image. Please try again.',
+        description: `Failed to export image: ${errorMessage}`,
         type: 'error',
       })
     } finally {
