@@ -561,7 +561,7 @@ export default function Page() {
     shadowIntensity: 0.6,
     dimEnvironment: false,
     environmentIntensity: 0.8,
-    snapTolerance: 12.0, // Increased for more forgiving snapping
+    snapTolerance: 20.0, // Large tolerance for easier snapping (in cm)
     gridSize: 1.0, // meters
   })
 
@@ -1077,28 +1077,78 @@ export default function Page() {
 
     // Get rotation from root transform
     const rotationY = root.rotation.y
+    const rootPos = root.position.clone()
 
-    // Calculate WORLD bounds (accurate for multiple transformed meshes)
-    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    // Get the world bounds of all meshes first
+    let worldMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let worldMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
     for (let i = 1; i < meshes.length; i++) {
       const bb = meshes[i].getBoundingInfo().boundingBox
-      min = Vector3.Minimize(min, bb.minimumWorld)
-      max = Vector3.Maximize(max, bb.maximumWorld)
+      worldMin = Vector3.Minimize(worldMin, bb.minimumWorld)
+      worldMax = Vector3.Maximize(worldMax, bb.maximumWorld)
     }
-
-    const worldCenter = Vector3.Center(min, max)
-    const halfExtents = max.subtract(min).scale(0.5)
+    
+    const worldCenter = Vector3.Center(worldMin, worldMax)
+    
+    // For snapping, we need to find the LOCAL bounds (before rotation was applied)
+    // Since mesh transforms are baked, we need to un-rotate the world bounds
+    // to get the original local extent of the model
+    
+    // Create inverse rotation matrix
+    const cosR = Math.cos(-rotationY)
+    const sinR = Math.sin(-rotationY)
+    
+    // Un-rotate all 8 corners of world AABB relative to root position
+    const worldCorners = [
+      new Vector3(worldMin.x, worldMin.y, worldMin.z),
+      new Vector3(worldMax.x, worldMin.y, worldMin.z),
+      new Vector3(worldMin.x, worldMax.y, worldMin.z),
+      new Vector3(worldMax.x, worldMax.y, worldMin.z),
+      new Vector3(worldMin.x, worldMin.y, worldMax.z),
+      new Vector3(worldMax.x, worldMin.y, worldMax.z),
+      new Vector3(worldMin.x, worldMax.y, worldMax.z),
+      new Vector3(worldMax.x, worldMax.y, worldMax.z),
+    ]
+    
+    // Find local bounds by un-rotating world corners
+    let localMin = new Vector3(Infinity, Infinity, Infinity)
+    let localMax = new Vector3(-Infinity, -Infinity, -Infinity)
+    
+    for (const wc of worldCorners) {
+      // Translate to origin (relative to root position)
+      const rel = wc.subtract(rootPos)
+      // Un-rotate around Y axis
+      const localX = rel.x * cosR - rel.z * sinR
+      const localZ = rel.x * sinR + rel.z * cosR
+      const local = new Vector3(localX, rel.y, localZ)
+      localMin = Vector3.Minimize(localMin, local)
+      localMax = Vector3.Maximize(localMax, local)
+    }
+    
+    // Local half extents (the true size of the model without rotation)
+    const localHalfExtents = localMax.subtract(localMin).scale(0.5)
+    const localCenterOffset = Vector3.Center(localMin, localMax)
 
     // Calculate the 3 oriented axes (only Y rotation for furniture on floor)
+    const cosRFwd = Math.cos(rotationY)
+    const sinRFwd = Math.sin(rotationY)
     const axes = [
-      new Vector3(Math.cos(rotationY), 0, -Math.sin(rotationY)), // Local X in world
-      new Vector3(0, 1, 0), // Local Y (always up)
-      new Vector3(Math.sin(rotationY), 0, Math.cos(rotationY)), // Local Z in world
+      new Vector3(cosRFwd, 0, sinRFwd),   // Local X in world
+      new Vector3(0, 1, 0),                // Local Y (always up)
+      new Vector3(-sinRFwd, 0, cosRFwd),   // Local Z in world
     ]
 
-    // Calculate 8 corners of OBB using world half extents and oriented axes
-    const corners: Vector3[] = []
+    // Transform local center offset back to world space to get actual center
+    const rotatedCenterX = localCenterOffset.x * cosRFwd - localCenterOffset.z * sinRFwd
+    const rotatedCenterZ = localCenterOffset.x * sinRFwd + localCenterOffset.z * cosRFwd
+    const actualWorldCenter = new Vector3(
+      rootPos.x + rotatedCenterX,
+      rootPos.y + localCenterOffset.y,
+      rootPos.z + rotatedCenterZ
+    )
+
+    // Calculate 8 corners of OBB using LOCAL half extents and oriented axes
+    const obbCorners: Vector3[] = []
     const signs = [
       [-1, -1, -1],
       [1, -1, -1],
@@ -1110,21 +1160,29 @@ export default function Page() {
       [-1, 1, 1],
     ]
     for (const [sx, sy, sz] of signs) {
-      const corner = worldCenter
+      const corner = actualWorldCenter
         .clone()
-        .add(axes[0].scale(sx * halfExtents.x))
-        .add(axes[1].scale(sy * halfExtents.y))
-        .add(axes[2].scale(sz * halfExtents.z))
-      corners.push(corner)
+        .add(axes[0].scale(sx * localHalfExtents.x))
+        .add(axes[1].scale(sy * localHalfExtents.y))
+        .add(axes[2].scale(sz * localHalfExtents.z))
+      obbCorners.push(corner)
+    }
+
+    // Also calculate world AABB for fallback/broad-phase checks
+    let obbWorldMin = obbCorners[0].clone()
+    let obbWorldMax = obbCorners[0].clone()
+    for (const corner of obbCorners) {
+      obbWorldMin = Vector3.Minimize(obbWorldMin, corner)
+      obbWorldMax = Vector3.Maximize(obbWorldMax, corner)
     }
 
     return {
-      center: worldCenter,
-      halfExtents,
+      center: actualWorldCenter,
+      halfExtents: localHalfExtents,
       axes,
-      corners,
-      min,
-      max,
+      corners: obbCorners,
+      min: obbWorldMin,
+      max: obbWorldMax,
       rotationY,
     }
   }
@@ -1482,14 +1540,20 @@ export default function Page() {
           }
         }
 
-        // Corner-to-corner (angled connections)
+        // Corner-to-corner (angled connections) - PRIORITIZE for angled furniture
         const rootCorners = rootOBB.corners.slice(0, 4).map(c => c.add(delta))
         const otherCorners = otherOBB.corners.slice(0, 4)
+        
+        // Check if models are at different angles - if so, prioritize corner snapping
+        const angleDiff = Math.abs(rootOBB.rotationY - otherOBB.rotationY)
+        const isAngled = angleDiff > 0.1 && angleDiff < Math.PI - 0.1 // Not parallel, not 180°
+        const cornerBonus = isAngled ? 2.5 : 0 // Boost corner priority when angled
+        
         for (const rc of rootCorners) {
           for (const oc of otherCorners) {
             const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(oc.x, 0, oc.z))
-            if (dist < maxDist * 0.8 && dist < bestDist) {
-              const score = 1.5 - dist
+            if (dist < maxDist * 1.5 && dist < bestDist) {
+              const score = 1.5 + cornerBonus - dist
               if (score > bestScore || (score === bestScore && dist < bestDist)) {
                 bestScore = score
                 bestDist = dist
@@ -1499,7 +1563,7 @@ export default function Page() {
           }
         }
 
-        // Corner-to-edge (T-joint)
+        // Corner-to-edge (T-joint) - Also important for angled furniture
         for (const rc of rootCorners) {
           for (const oEdge of otherEdges) {
             const closest = closestPointOnSegment(rc, oEdge.start, oEdge.end)
@@ -1508,12 +1572,33 @@ export default function Page() {
             const isOnEdge =
               Vector3.Distance(closest, oEdge.start) <= edgeLen &&
               Vector3.Distance(closest, oEdge.end) <= edgeLen
-            if (isOnEdge && dist < maxDist * 0.6 && dist < bestDist) {
-              const score = 1.2 - dist
+            if (isOnEdge && dist < maxDist * 1.2 && dist < bestDist) {
+              const score = (isAngled ? 2.0 : 1.2) - dist
               if (score > bestScore || (score === bestScore && dist < bestDist)) {
                 bestScore = score
                 bestDist = dist
                 bestVec = new Vector3(closest.x - rc.x, 0, closest.z - rc.z)
+              }
+            }
+          }
+        }
+        
+        // Also check edge-to-corner (other model's corner to dragged model's edge)
+        for (const oc of otherCorners) {
+          for (const rEdge of rootEdges) {
+            const closest = closestPointOnSegment(oc, rEdge.start, rEdge.end)
+            const dist = Vector3.Distance(new Vector3(oc.x, 0, oc.z), new Vector3(closest.x, 0, closest.z))
+            const edgeLen = Vector3.Distance(rEdge.start, rEdge.end)
+            const isOnEdge =
+              Vector3.Distance(closest, rEdge.start) <= edgeLen &&
+              Vector3.Distance(closest, rEdge.end) <= edgeLen
+            if (isOnEdge && dist < maxDist * 1.2 && dist < bestDist) {
+              const score = (isAngled ? 2.0 : 1.2) - dist
+              if (score > bestScore || (score === bestScore && dist < bestDist)) {
+                bestScore = score
+                bestDist = dist
+                // Move the dragged edge's closest point to the other corner
+                bestVec = new Vector3(oc.x - closest.x, 0, oc.z - closest.z)
               }
             }
           }
@@ -1681,8 +1766,8 @@ export default function Page() {
 
     const snapDist = getSnapToleranceMeters()
     if (settingsRef.current.snapItems && snapDist > 0) {
-      // Use 2x snap distance during drag for easier snapping
-      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 2)
+      // Use 3x snap distance during drag for easier snapping
+      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 3)
       if (snapVec) {
         newPos.x += snapVec.x
         newPos.z += snapVec.z
@@ -1962,8 +2047,8 @@ export default function Page() {
     }
 
     const baseSnapDist = getSnapToleranceMeters()
-    // Use larger snap distance after rotation for better alignment
-    const minSnapDist = opts?.auto ? baseSnapDist * 5 : baseSnapDist * 2
+    // Use larger snap distance for easier snapping - 3x during drag release, 6x for auto placement
+    const minSnapDist = opts?.auto ? baseSnapDist * 6 : baseSnapDist * 3
     if (minSnapDist <= 0) {
       ensureModelOnGround(root, scene)
       return
