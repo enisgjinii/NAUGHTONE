@@ -51,7 +51,7 @@ export default function MultiModelViewer({
   height,
   showGrid = false,
   snapEnabled = true,
-  snapThreshold = 50,
+  snapThreshold = 80,
   onModelPlaced,
   onModelRemoved,
 }: MultiModelViewerProps) {
@@ -257,7 +257,7 @@ export default function MultiModelViewer({
         snapToNeighbors(root)
       }
     },
-    [snapEnabled, snapThreshold]
+    [snapEnabled, snapToNeighbors]
   )
 
   // Handle pointer up
@@ -276,7 +276,92 @@ export default function MultiModelViewer({
     }
   }, [snapEnabled])
 
-  // Snap to neighboring models
+  // Get corner points of a bounding box in world space, accounting for rotation
+  const getRotatedCorners = useCallback((root: TransformNode, scene: Scene): Vector3[] | null => {
+    const bounds = getBoundsWorld(root, scene)
+    if (!bounds) return null
+
+    const center = root.position.clone()
+    const rotationY = root.rotation.y
+
+    // Get local bounding box dimensions relative to center
+    const meshes = scene.meshes.filter(
+      m => m.parent === root || (m.parent && m.parent.parent === root)
+    )
+    if (meshes.length === 0) return null
+
+    // Calculate local bounds (before rotation)
+    let localMin = new Vector3(Infinity, Infinity, Infinity)
+    let localMax = new Vector3(-Infinity, -Infinity, -Infinity)
+    
+    meshes.forEach(mesh => {
+      const bb = mesh.getBoundingInfo().boundingBox
+      // Get corners in local space
+      const vertices = bb.vectorsWorld.map(v => {
+        // Transform back to local space relative to root
+        const local = v.subtract(center)
+        // Undo rotation to get original local position
+        const cosR = Math.cos(-rotationY)
+        const sinR = Math.sin(-rotationY)
+        return new Vector3(
+          local.x * cosR - local.z * sinR,
+          local.y,
+          local.x * sinR + local.z * cosR
+        )
+      })
+      vertices.forEach(v => {
+        localMin = Vector3.Minimize(localMin, v)
+        localMax = Vector3.Maximize(localMax, v)
+      })
+    })
+
+    // Create corner points in local space
+    const localCorners = [
+      new Vector3(localMin.x, localMin.y, localMin.z), // back-left
+      new Vector3(localMax.x, localMin.y, localMin.z), // back-right
+      new Vector3(localMax.x, localMin.y, localMax.z), // front-right
+      new Vector3(localMin.x, localMin.y, localMax.z), // front-left
+      new Vector3(localMin.x, localMax.y, localMin.z), // top back-left
+      new Vector3(localMax.x, localMax.y, localMin.z), // top back-right
+      new Vector3(localMax.x, localMax.y, localMax.z), // top front-right
+      new Vector3(localMin.x, localMax.y, localMax.z), // top front-left
+    ]
+
+    // Transform to world space with rotation
+    const cosR = Math.cos(rotationY)
+    const sinR = Math.sin(rotationY)
+    return localCorners.map(c => {
+      const rotated = new Vector3(
+        c.x * cosR - c.z * sinR,
+        c.y,
+        c.x * sinR + c.z * cosR
+      )
+      return rotated.add(center)
+    })
+  }, [])
+
+  // Get edge midpoints for snapping (bottom face edges)
+  const getEdgeMidpoints = useCallback((corners: Vector3[]): Vector3[] => {
+    // Bottom face corners: 0=back-left, 1=back-right, 2=front-right, 3=front-left
+    return [
+      Vector3.Center(corners[0], corners[1]), // back edge
+      Vector3.Center(corners[1], corners[2]), // right edge
+      Vector3.Center(corners[2], corners[3]), // front edge
+      Vector3.Center(corners[3], corners[0]), // left edge
+    ]
+  }, [])
+
+  // Get edge directions (normalized)
+  const getEdgeDirections = useCallback((corners: Vector3[]): Vector3[] => {
+    return [
+      corners[1].subtract(corners[0]).normalize(), // back edge direction
+      corners[2].subtract(corners[1]).normalize(), // right edge direction
+      corners[3].subtract(corners[2]).normalize(), // front edge direction
+      corners[0].subtract(corners[3]).normalize(), // left edge direction
+    ]
+  }, [])
+
+  // Snap to neighboring models - improved version for rotated modules
   const snapToNeighbors = useCallback(
     (root: TransformNode) => {
       const scene = sceneRef.current
@@ -286,46 +371,98 @@ export default function MultiModelViewer({
       if (!currentModel) return
 
       const threshold = snapThreshold
+      let bestSnap: { distance: number; offset: Vector3 } | null = null
+
+      // Get current model's corners and edge info
+      const currentCorners = getRotatedCorners(root, scene)
+      if (!currentCorners) return
+
+      const currentEdgeMidpoints = getEdgeMidpoints(currentCorners)
+      const currentEdgeDirections = getEdgeDirections(currentCorners)
 
       for (const neighbor of placedModelsRef.current) {
         if (neighbor.rootNode === root) continue
 
-        const currentBounds = getBoundsWorld(root, scene)
-        const neighborBounds = getBoundsWorld(neighbor.rootNode, scene)
-        if (!currentBounds || !neighborBounds) continue
+        const neighborCorners = getRotatedCorners(neighbor.rootNode, scene)
+        if (!neighborCorners) continue
 
-        // Check X-axis snapping
-        const gapRightToLeft = Math.abs(currentBounds.max.x - neighborBounds.min.x)
-        if (gapRightToLeft < threshold) {
-          const offsetX = neighborBounds.min.x - currentBounds.max.x
-          root.position.x += offsetX
-          return
+        const neighborEdgeMidpoints = getEdgeMidpoints(neighborCorners)
+        const neighborEdgeDirections = getEdgeDirections(neighborCorners)
+
+        // Try to snap each current edge to each neighbor edge
+        for (let i = 0; i < 4; i++) {
+          for (let j = 0; j < 4; j++) {
+            // Check if edges are parallel (or anti-parallel) - they can snap together
+            const dotProduct = Math.abs(Vector3.Dot(currentEdgeDirections[i], neighborEdgeDirections[j]))
+            
+            // Edges are parallel if dot product is close to 1 (or -1 for anti-parallel)
+            if (dotProduct > 0.95) {
+              // Calculate distance between edge midpoints
+              const currentMid = currentEdgeMidpoints[i]
+              const neighborMid = neighborEdgeMidpoints[j]
+              
+              // Project to same Y level for distance calculation
+              const dist2D = new Vector3(
+                currentMid.x - neighborMid.x,
+                0,
+                currentMid.z - neighborMid.z
+              ).length()
+
+              if (dist2D < threshold) {
+                // Calculate snap offset - we need edges to touch, not midpoints to overlap
+                // Get the perpendicular direction to the edge (pointing outward from current model)
+                const edgeDir = currentEdgeDirections[i]
+                const perpDir = new Vector3(-edgeDir.z, 0, edgeDir.x) // Rotate 90 degrees in XZ plane
+
+                // Determine which direction is "outward" from current model's center
+                const centerToMid = currentMid.subtract(root.position).normalize()
+                if (Vector3.Dot(centerToMid, perpDir) < 0) {
+                  perpDir.scaleInPlace(-1)
+                }
+
+                // Calculate the offset needed to align the edges
+                const offset = neighborMid.subtract(currentMid)
+                offset.y = 0 // Keep on same Y plane
+
+                // Check if this is a better snap than what we found before
+                if (!bestSnap || dist2D < bestSnap.distance) {
+                  bestSnap = { distance: dist2D, offset }
+                }
+              }
+            }
+          }
         }
 
-        const gapLeftToRight = Math.abs(currentBounds.min.x - neighborBounds.max.x)
-        if (gapLeftToRight < threshold) {
-          const offsetX = neighborBounds.max.x - currentBounds.min.x
-          root.position.x += offsetX
-          return
-        }
+        // Also check corner-to-corner snapping for angled pieces
+        for (let i = 0; i < 4; i++) { // Only bottom corners
+          for (let j = 0; j < 4; j++) {
+            const currentCorner = currentCorners[i]
+            const neighborCorner = neighborCorners[j]
+            
+            const dist2D = new Vector3(
+              currentCorner.x - neighborCorner.x,
+              0,
+              currentCorner.z - neighborCorner.z
+            ).length()
 
-        // Check Z-axis snapping
-        const gapFrontToBack = Math.abs(currentBounds.max.z - neighborBounds.min.z)
-        if (gapFrontToBack < threshold) {
-          const offsetZ = neighborBounds.min.z - currentBounds.max.z
-          root.position.z += offsetZ
-          return
-        }
+            if (dist2D < threshold * 0.7) { // Tighter threshold for corner snapping
+              const offset = neighborCorner.subtract(currentCorner)
+              offset.y = 0
 
-        const gapBackToFront = Math.abs(currentBounds.min.z - neighborBounds.max.z)
-        if (gapBackToFront < threshold) {
-          const offsetZ = neighborBounds.max.z - currentBounds.min.z
-          root.position.z += offsetZ
-          return
+              if (!bestSnap || dist2D < bestSnap.distance) {
+                bestSnap = { distance: dist2D, offset }
+              }
+            }
+          }
         }
       }
+
+      // Apply the best snap found
+      if (bestSnap) {
+        root.position.addInPlace(bestSnap.offset)
+      }
     },
-    [snapThreshold]
+    [snapThreshold, getRotatedCorners, getEdgeMidpoints, getEdgeDirections]
   )
 
   // Get bounding box in world space
