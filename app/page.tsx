@@ -3537,6 +3537,11 @@ export default function Page() {
 
     setIsLoading(true)
     try {
+      // Check if this model is an accessory EARLY so we can handle placement differently
+      const product = catalogProductsRef.current.find(p => p.id === modelId)
+                    || allProductsRef.current.find(p => p.id === modelId)
+      const isAccessory = product?.accessory ?? false
+
       const template = await loadModelTemplate(modelId)
       const { meshes: templateMeshes } = template
 
@@ -3617,7 +3622,71 @@ export default function Page() {
       const sceneBounds = calculateSceneBounds()
       const gap = 0.1 // Small gap between models to prevent overlap
 
-      if (sceneBounds && placedModelsRef.current.length > 0) {
+      // ACCESSORY PLACEMENT: If this is an accessory, place it on top of the selected model
+      // or the nearest suitable model (seats, tables, etc.) using bounding-box alignment
+      if (isAccessory && placedModelsRef.current.length > 0) {
+        // Find target model to place accessory on top of
+        // Priority: 1) Currently selected model, 2) Last placed model with sufficient height
+        let targetModel: PlacedModel | null = null
+        
+        // First, try the currently selected model
+        if (selectedInstanceId) {
+          targetModel = placedModelsRef.current.find(m => m.id === selectedInstanceId) || null
+        }
+        
+        // If no selected model or it's too small, find the best target
+        if (!targetModel) {
+          // Find models that are suitable for stacking (seats, tables - at least 30cm tall)
+          const stackableTargets = placedModelsRef.current.filter(m => {
+            const height = m.boundingBox.max.y - m.boundingBox.min.y
+            return height > 0.3 // At least 30cm tall
+          })
+          
+          // Use the last placed stackable model
+          if (stackableTargets.length > 0) {
+            targetModel = stackableTargets[stackableTargets.length - 1]
+          }
+        }
+        
+        if (targetModel) {
+          // Place accessory on top of target model using bounding boxes
+          const targetMin = targetModel.boundingBox.min
+          const targetMax = targetModel.boundingBox.max
+          const targetTopY = targetMax.y
+
+          // Accessory size in world space (after centering at origin)
+          const accessoryHalfW = (instMax.x - instMin.x) / 2
+          const accessoryHalfD = (instMax.z - instMin.z) / 2
+
+          const clamp = (value: number, min: number, max: number) => {
+            if (min > max) return (min + max) / 2
+            return Math.max(min, Math.min(max, value))
+          }
+
+          // Use target center, but clamp so accessory bounds stay within target bounds
+          const targetCenterX = (targetMin.x + targetMax.x) / 2
+          const targetCenterZ = (targetMin.z + targetMax.z) / 2
+
+          const desiredCenterX = clamp(
+            targetCenterX,
+            targetMin.x + accessoryHalfW,
+            targetMax.x - accessoryHalfW
+          )
+          const desiredCenterZ = clamp(
+            targetCenterZ,
+            targetMin.z + accessoryHalfD,
+            targetMax.z - accessoryHalfD
+          )
+
+          // Position so accessory's center aligns to desired center
+          instanceRoot.position.x = desiredCenterX - (instMin.x + instMax.x) / 2
+          instanceRoot.position.z = desiredCenterZ - (instMin.z + instMax.z) / 2
+          // Place bottom of accessory on top of target model
+          instanceRoot.position.y = targetTopY - instMin.y
+
+          console.log(`Placing accessory on top of ${targetModel.id} at Y=${targetTopY}`)
+        }
+      } else if (sceneBounds && placedModelsRef.current.length > 0) {
         // We have existing models - snap edge to edge with small gap
         if (placementMode === 'left') {
           // Snap new model's RIGHT edge to scene's LEFT edge with gap
@@ -3669,46 +3738,52 @@ export default function Page() {
 
       // CRITICAL: Ensure model sits exactly on ground (y=0)
       // This is the final adjustment after all positioning
+      // EXCEPT for accessories which are placed on top of other models
 
-      // Always adjust to ensure bottom is at y=0, regardless of floating point errors
-      const yAdjustment = -newMin.y
-      if (Math.abs(yAdjustment) > 0.0001) {
-        instanceRoot.position.y += yAdjustment
+      // Only adjust to ground for non-accessories
+      if (!isAccessory) {
+        const yAdjustment = -newMin.y
+        if (Math.abs(yAdjustment) > 0.0001) {
+          instanceRoot.position.y += yAdjustment
 
-        // Force update
-        instanceRoot.computeWorldMatrix(true)
-        clonedMeshes.forEach(m => {
-          m.computeWorldMatrix(true)
-          m.refreshBoundingInfo({})
-        })
+          // Force update
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            m.refreshBoundingInfo({})
+          })
 
-        // Recalculate bounds after ground adjustment
-        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-        for (let i = 1; i < clonedMeshes.length; i++) {
-          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+          // Recalculate bounds after ground adjustment
+          newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+          newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+          for (let i = 1; i < clonedMeshes.length; i++) {
+            const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+            newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+            newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+          }
         }
       }
 
       // Prevent overlaps on initial placement
-      const initialCollision = checkAdvancedCollision(instanceRoot, instanceRoot.position, scene)
-      if (initialCollision.hasCollision && initialCollision.pushOutVector) {
-        resolveCollisionWithPushOut(instanceRoot, initialCollision.pushOutVector, false)
+      // Skip collision push-out for accessories since they're intentionally placed on top
+      if (!isAccessory) {
+        const initialCollision = checkAdvancedCollision(instanceRoot, instanceRoot.position, scene)
+        if (initialCollision.hasCollision && initialCollision.pushOutVector) {
+          resolveCollisionWithPushOut(instanceRoot, initialCollision.pushOutVector, false)
 
-        instanceRoot.computeWorldMatrix(true)
-        clonedMeshes.forEach(m => {
-          m.computeWorldMatrix(true)
-          m.refreshBoundingInfo({})
-        })
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            m.refreshBoundingInfo({})
+          })
 
-        newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-        newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-        for (let i = 1; i < clonedMeshes.length; i++) {
-          const bb = clonedMeshes[i].getBoundingInfo().boundingBox
-          newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-          newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+          newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+          newMax = clonedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+          for (let i = 1; i < clonedMeshes.length; i++) {
+            const bb = clonedMeshes[i].getBoundingInfo().boundingBox
+            newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+            newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+          }
         }
       }
 
@@ -3772,12 +3847,7 @@ export default function Page() {
         console.warn('⚠️ Shadow generator not available!')
       }
 
-      // Check if this model is an accessory (can be placed on other models)
-      const product = catalogProductsRef.current.find(p => p.id === modelId)
-                    || allProductsRef.current.find(p => p.id === modelId)
-      const isAccessory = product?.accessory ?? false
-
-      // Store placed model
+      // Store placed model (isAccessory was already determined at the start of addModel)
       const placedModel: PlacedModel = {
         id: instanceId,
         modelId,
