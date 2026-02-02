@@ -54,8 +54,6 @@ import {
   Camera,
   Maximize,
   Info,
-  Download,
-  Upload,
   FolderOpen,
   Group,
   Ungroup,
@@ -338,7 +336,6 @@ export default function Page() {
     title: '',
   })
 
-  const solid6MaterialRef = useRef<any>(null)
   const defaultModelMaterialRef = useRef<any>(null)
 
   // Catalog state
@@ -1123,8 +1120,6 @@ export default function Page() {
       worldMax = Vector3.Maximize(worldMax, bb.maximumWorld)
     }
     
-    const worldCenter = Vector3.Center(worldMin, worldMax)
-    
     // For snapping, we need to find the LOCAL bounds (before rotation was applied)
     // Since mesh transforms are baked, we need to un-rotate the world bounds
     // to get the original local extent of the model
@@ -1880,7 +1875,8 @@ export default function Page() {
   }
 
   // Calculate perpendicular distance from a point to a line (infinite line, not segment)
-  const pointToLineDistance = (point: Vector3, lineStart: Vector3, lineEnd: Vector3): number => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _pointToLineDistance = (point: Vector3, lineStart: Vector3, lineEnd: Vector3): number => {
     const lineDir = lineEnd.subtract(lineStart).normalize()
     const pointVec = point.subtract(lineStart)
     const projection = lineDir.scale(Vector3.Dot(pointVec, lineDir))
@@ -2737,7 +2733,8 @@ export default function Page() {
 
   // Snap to neighbors - Removed unused function
   // Get bounding box in world space
-  const getBoundsWorld = (root: TransformNode, scene: Scene) => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _getBoundsWorld = (root: TransformNode, scene: Scene) => {
     const meshes = scene.meshes.filter(
       m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
     )
@@ -3194,6 +3191,7 @@ export default function Page() {
       console.log(`  Mesh: "${mesh.name}" | Material: "${mesh.material?.name || 'none'}"`)
     })
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
@@ -3306,6 +3304,7 @@ export default function Page() {
       })
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const applySolid4WoodMaterial = (targetMeshes: AbstractMesh[]) => {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
@@ -4809,7 +4808,8 @@ export default function Page() {
   }
 
   // Get all models in the same group as the selected model
-  const getGroupedModelIds = (instanceId: string): string[] => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _getGroupedModelIds = (instanceId: string): string[] => {
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model?.groupId) return [instanceId]
     
