@@ -76,6 +76,7 @@ interface PlacedModel {
     max: Vector3
   }
   groupId?: string // ID of the group this model belongs to (if any)
+  isAccessory?: boolean // Accessories can be placed on top of other models with free Y movement
 }
 
 interface ModelGroup {
@@ -282,6 +283,8 @@ export default function Page() {
     planeY: number
     startPosition: Vector3
     originalColor: Map<AbstractMesh, any>
+    isAccessory?: boolean // Accessories can move freely in Y
+    modelId?: number
     groupedModels?: { // Track positions of other models in the group relative to the dragged model
       instanceId: string
       root: TransformNode
@@ -347,6 +350,8 @@ export default function Page() {
     code?: string
     thumbnail?: string
     line: 'product1' | 'product2'
+    accessory?: boolean // Accessories can be freely placed on top of other models
+    stackable?: boolean // Can be stacked on other models
   }
 
   const getThumbnailPath = (file: string): string | undefined => {
@@ -1032,12 +1037,18 @@ export default function Page() {
       })
     }
 
+    // Check if this is an accessory (can move freely in Y axis)
+    const isAccessory = clickedModel?.isAccessory ?? false
+    const modelId = clickedModel?.modelId
+
     draggingRef.current = {
       root: foundRoot,
       offset: foundRoot.position.subtract(pickPoint),
       planeY,
       startPosition: foundRoot.position.clone(),
       originalColor: originalColors,
+      isAccessory,
+      modelId,
       groupedModels: groupedModels.length > 0 ? groupedModels : undefined,
     }
     dragTargetRef.current = foundRoot.position.clone()
@@ -1352,6 +1363,49 @@ export default function Page() {
   const getSnapToleranceMeters = () => {
     const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 8
     return Math.max(3, snapCm) / 100
+  }
+
+  // Find the surface height under the cursor for accessory placement
+  const findSurfaceUnderCursor = (scene: Scene, excludeRoot: TransformNode): number | null => {
+    // Cast a ray downward from the camera pick point to find surfaces
+    const pointerX = scene.pointerX
+    const pointerY = scene.pointerY
+    
+    // Find all models under the cursor
+    let highestSurfaceY: number | null = null
+    
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === excludeRoot) continue
+      
+      // Check if cursor is over this model's XZ bounding box
+      const bb = model.boundingBox
+      
+      // Get the cursor position on the floor plane first
+      const camera = cameraRef.current
+      if (!camera) continue
+      
+      const ray = scene.createPickingRay(pointerX, pointerY, Matrix.Identity(), camera)
+      
+      // Check intersection with this model's top surface plane
+      const topY = bb.max.y
+      const topPlane = Plane.FromPositionAndNormal(new Vector3(0, topY, 0), Vector3.Up())
+      const dist = ray.intersectsPlane(topPlane)
+      
+      if (dist) {
+        const hitPoint = ray.origin.add(ray.direction.scale(dist))
+        
+        // Check if hit point is within the model's XZ bounds (with some tolerance)
+        const tolerance = 0.1
+        if (hitPoint.x >= bb.min.x - tolerance && hitPoint.x <= bb.max.x + tolerance &&
+            hitPoint.z >= bb.min.z - tolerance && hitPoint.z <= bb.max.z + tolerance) {
+          if (highestSurfaceY === null || topY > highestSurfaceY) {
+            highestSurfaceY = topY
+          }
+        }
+      }
+    }
+    
+    return highestSurfaceY
   }
 
   // Get the 4 floor-level edges of an OBB as line segments (rotation-aware)
@@ -1749,15 +1803,32 @@ export default function Page() {
 
     if (!draggingRef.current) return
 
-    const { root, offset, planeY, originalColor } = draggingRef.current
+    const { root, offset, planeY, originalColor, isAccessory } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
-    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const distance = ray.intersectsPlane(plane)
-    if (!distance) return
+    
+    // For accessories, allow picking on any surface; for regular models, use floor plane
+    let newPos: Vector3
+    
+    if (isAccessory) {
+      // For accessories: try to find a surface under the cursor to place on
+      const surfaceY = findSurfaceUnderCursor(scene, root)
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, surfaceY ?? planeY, 0), Vector3.Up())
+      const distance = ray.intersectsPlane(plane)
+      if (!distance) return
+      
+      const pickPoint = ray.origin.add(ray.direction.scale(distance))
+      newPos = pickPoint.add(offset)
+      newPos.y = surfaceY ?? planeY
+    } else {
+      // Regular models: constrain to floor plane
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+      const distance = ray.intersectsPlane(plane)
+      if (!distance) return
 
-    const pickPoint = ray.origin.add(ray.direction.scale(distance))
-    let newPos = pickPoint.add(offset)
-    newPos.y = planeY
+      const pickPoint = ray.origin.add(ray.direction.scale(distance))
+      newPos = pickPoint.add(offset)
+      newPos.y = planeY
+    }
 
     // Grid Snapping disabled: keep movement completely free even when grid is visible
 
@@ -1774,8 +1845,10 @@ export default function Page() {
       }
     }
 
-    // Ensure Y stays at the original ground level (planeY) unless stacking
-    newPos.y = planeY
+    // For non-accessories, ensure Y stays at the original ground level (planeY) unless stacking
+    if (!isAccessory) {
+      newPos.y = planeY
+    }
 
     // === ADVANCED OBB COLLISION DETECTION (Stacking Allowed) ===
     // Use OBB collision with SAT algorithm for accurate rotated model detection
@@ -1790,16 +1863,33 @@ export default function Page() {
     )
 
     if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
-      // Apply red tint to indicate invalid position
-      const feedbackColor = getCollisionFeedbackColor('blocking')
-      meshes.forEach(mesh => {
-        if (mesh.material) {
-          ;(mesh.material as any).emissiveColor = feedbackColor
+      // For accessories, blocking collisions should push to top of target instead
+      if (isAccessory && collisionResult.collidingModelId) {
+        const targetModel = placedModelsRef.current.find(m => m.id === collisionResult.collidingModelId)
+        if (targetModel) {
+          const targetTop = targetModel.boundingBox.max.y
+          newPos.y = targetTop
+          // Apply green tint for valid stacking
+          const feedbackColor = new Color3(0, 0.5, 0.3)
+          meshes.forEach(mesh => {
+            if (mesh.material) {
+              ;(mesh.material as any).emissiveColor = feedbackColor
+            }
+          })
+          triggerHapticFeedback('snap')
         }
-      })
+      } else {
+        // Apply red tint to indicate invalid position
+        const feedbackColor = getCollisionFeedbackColor('blocking')
+        meshes.forEach(mesh => {
+          if (mesh.material) {
+            ;(mesh.material as any).emissiveColor = feedbackColor
+          }
+        })
 
-      // Trigger haptic feedback for collision
-      triggerHapticFeedback('collision')
+        // Trigger haptic feedback for collision
+        triggerHapticFeedback('collision')
+      }
     } else if (collisionResult.canStack && collisionResult.stackTargetY !== null) {
       // Stacking allowed - apply green tint and adjust Y position
       const feedbackColor = new Color3(0, 0.5, 0.3) // Green tint for stacking
@@ -1819,7 +1909,9 @@ export default function Page() {
         }
       })
       // Keep model on ground plane when not stacking
-      newPos.y = planeY
+      if (!isAccessory) {
+        newPos.y = planeY
+      }
     }
 
     // Update visual position with lighter interpolation for freer movement
@@ -3680,6 +3772,11 @@ export default function Page() {
         console.warn('⚠️ Shadow generator not available!')
       }
 
+      // Check if this model is an accessory (can be placed on other models)
+      const product = catalogProductsRef.current.find(p => p.id === modelId)
+                    || allProductsRef.current.find(p => p.id === modelId)
+      const isAccessory = product?.accessory ?? false
+
       // Store placed model
       const placedModel: PlacedModel = {
         id: instanceId,
@@ -3687,6 +3784,7 @@ export default function Page() {
         rootNode: instanceRoot,
         meshes: clonedMeshes,
         boundingBox: { min: newMin, max: newMax },
+        isAccessory,
       }
 
       placedModelsRef.current = [...placedModelsRef.current, placedModel]
