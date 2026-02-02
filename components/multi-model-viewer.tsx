@@ -184,97 +184,24 @@ export default function MultiModelViewer({
     }
   }, [showGrid])
 
-  // Handle pointer down for dragging
-  const handlePointerDown = useCallback((_pointerInfo: any) => {
-    const scene = sceneRef.current
-    if (!scene) return
+  // Get bounding box in world space
+  const getBoundsWorld = (root: TransformNode, scene: Scene) => {
+    const meshes = scene.meshes.filter(
+      m => m.parent === root || (m.parent && m.parent.parent === root)
+    )
+    if (meshes.length === 0) return null
 
-    const pick = scene.pick(scene.pointerX, scene.pointerY)
-    if (!pick?.pickedMesh) return
+    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
 
-    // Find if this mesh belongs to a placed model
-    let currentNode: any = pick.pickedMesh
-    let foundRoot: TransformNode | null = null
-
-    while (currentNode) {
-      if (currentNode.name?.startsWith('placedModel_')) {
-        foundRoot = currentNode
-        break
-      }
-      currentNode = currentNode.parent
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
     }
 
-    if (!foundRoot) return
-
-    // Start dragging
-    const planeY = foundRoot.position.y
-    const ray = pick.ray
-    if (!ray) return
-
-    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-    const distance = ray.intersectsPlane(plane)
-    if (typeof distance !== 'number') return
-    const intersection = ray.origin.add(ray.direction.scale(distance))
-
-    draggingRef.current = {
-      root: foundRoot,
-      offset: foundRoot.position.subtract(intersection),
-      planeY,
-    }
-
-    // Disable camera controls while dragging
-    if (cameraRef.current) {
-      cameraRef.current.detachControl()
-    }
-  }, [])
-
-  // Handle pointer move for dragging
-  const handlePointerMove = useCallback(
-    (_pointerInfo: any) => {
-      if (!draggingRef.current) return
-      const scene = sceneRef.current
-      if (!scene) return
-
-      const { root, offset, planeY } = draggingRef.current
-      const ray = scene.createPickingRay(
-        scene.pointerX,
-        scene.pointerY,
-        null,
-        cameraRef.current || null
-      )
-
-      const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
-      const distance = ray.intersectsPlane(plane)
-      if (typeof distance !== 'number') return
-      const intersection = ray.origin.add(ray.direction.scale(distance))
-
-      const newPos = intersection.add(offset)
-      newPos.y = planeY
-      root.position = newPos
-
-      // Apply snapping if enabled
-      if (snapEnabled) {
-        snapToNeighbors(root)
-      }
-    },
-    [snapEnabled, snapToNeighbors]
-  )
-
-  // Handle pointer up
-  const handlePointerUp = useCallback(() => {
-    if (draggingRef.current) {
-      // Final snap
-      if (snapEnabled) {
-        snapToNeighbors(draggingRef.current.root)
-      }
-      draggingRef.current = null
-
-      // Re-enable camera controls
-      if (cameraRef.current && canvasRef.current) {
-        cameraRef.current.attachControl(canvasRef.current, true)
-      }
-    }
-  }, [snapEnabled])
+    return { min, max }
+  }
 
   // Get corner points of a bounding box in world space, accounting for rotation
   const getRotatedCorners = useCallback((root: TransformNode, scene: Scene): Vector3[] | null => {
@@ -409,18 +336,7 @@ export default function MultiModelViewer({
               ).length()
 
               if (dist2D < threshold) {
-                // Calculate snap offset - we need edges to touch, not midpoints to overlap
-                // Get the perpendicular direction to the edge (pointing outward from current model)
-                const edgeDir = currentEdgeDirections[i]
-                const perpDir = new Vector3(-edgeDir.z, 0, edgeDir.x) // Rotate 90 degrees in XZ plane
-
-                // Determine which direction is "outward" from current model's center
-                const centerToMid = currentMid.subtract(root.position).normalize()
-                if (Vector3.Dot(centerToMid, perpDir) < 0) {
-                  perpDir.scaleInPlace(-1)
-                }
-
-                // Calculate the offset needed to align the edges
+                // Calculate snap offset
                 const offset = neighborMid.subtract(currentMid)
                 offset.y = 0 // Keep on same Y plane
 
@@ -465,24 +381,97 @@ export default function MultiModelViewer({
     [snapThreshold, getRotatedCorners, getEdgeMidpoints, getEdgeDirections]
   )
 
-  // Get bounding box in world space
-  const getBoundsWorld = (root: TransformNode, scene: Scene) => {
-    const meshes = scene.meshes.filter(
-      m => m.parent === root || (m.parent && m.parent.parent === root)
-    )
-    if (meshes.length === 0) return null
+  // Handle pointer down for dragging
+  const handlePointerDown = useCallback((_pointerInfo: any) => {
+    const scene = sceneRef.current
+    if (!scene) return
 
-    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+    const pick = scene.pick(scene.pointerX, scene.pointerY)
+    if (!pick?.pickedMesh) return
 
-    for (let i = 1; i < meshes.length; i++) {
-      const bb = meshes[i].getBoundingInfo().boundingBox
-      min = Vector3.Minimize(min, bb.minimumWorld)
-      max = Vector3.Maximize(max, bb.maximumWorld)
+    // Find if this mesh belongs to a placed model
+    let currentNode: any = pick.pickedMesh
+    let foundRoot: TransformNode | null = null
+
+    while (currentNode) {
+      if (currentNode.name?.startsWith('placedModel_')) {
+        foundRoot = currentNode
+        break
+      }
+      currentNode = currentNode.parent
     }
 
-    return { min, max }
-  }
+    if (!foundRoot) return
+
+    // Start dragging
+    const planeY = foundRoot.position.y
+    const ray = pick.ray
+    if (!ray) return
+
+    const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+    const distance = ray.intersectsPlane(plane)
+    if (typeof distance !== 'number') return
+    const intersection = ray.origin.add(ray.direction.scale(distance))
+
+    draggingRef.current = {
+      root: foundRoot,
+      offset: foundRoot.position.subtract(intersection),
+      planeY,
+    }
+
+    // Disable camera controls while dragging
+    if (cameraRef.current) {
+      cameraRef.current.detachControl()
+    }
+  }, [])
+
+  // Handle pointer move for dragging
+  const handlePointerMove = useCallback(
+    (_pointerInfo: any) => {
+      if (!draggingRef.current) return
+      const scene = sceneRef.current
+      if (!scene) return
+
+      const { root, offset, planeY } = draggingRef.current
+      const ray = scene.createPickingRay(
+        scene.pointerX,
+        scene.pointerY,
+        null,
+        cameraRef.current || null
+      )
+
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
+      const distance = ray.intersectsPlane(plane)
+      if (typeof distance !== 'number') return
+      const intersection = ray.origin.add(ray.direction.scale(distance))
+
+      const newPos = intersection.add(offset)
+      newPos.y = planeY
+      root.position = newPos
+
+      // Apply snapping if enabled
+      if (snapEnabled) {
+        snapToNeighbors(root)
+      }
+    },
+    [snapEnabled, snapToNeighbors]
+  )
+
+  // Handle pointer up
+  const handlePointerUp = useCallback(() => {
+    if (draggingRef.current) {
+      // Final snap
+      if (snapEnabled) {
+        snapToNeighbors(draggingRef.current.root)
+      }
+      draggingRef.current = null
+
+      // Re-enable camera controls
+      if (cameraRef.current && canvasRef.current) {
+        cameraRef.current.attachControl(canvasRef.current, true)
+      }
+    }
+  }, [snapEnabled])
 
   // Load model template
   const loadModelTemplate = useCallback(async (modelId: number): Promise<AbstractMesh[]> => {

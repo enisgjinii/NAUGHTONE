@@ -1443,35 +1443,28 @@ export default function Page() {
     })
     
     if (pick?.hit && pick.pickedPoint) {
-      // Found a hit on a model - return the Y position of the hit point
-      // But we want to place ON TOP of the model, so find the model's top surface
-      let node: any = pick.pickedMesh
-      while (node) {
-        if (node.metadata?.isPlacedRoot) {
-          const model = placedModelsRef.current.find(m => m.rootNode === node)
-          if (model) {
-            // Get current world bounds
-            const meshes = scene.meshes.filter(
-              m => (m.parent === model.rootNode || m.parent?.parent === model.rootNode) &&
-                   m.isVisible && !m.name?.includes('_bbox')
-            )
-            if (meshes.length > 0) {
-              meshes.forEach(m => m.computeWorldMatrix(true))
-              let bbMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-              let bbMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-              for (let i = 1; i < meshes.length; i++) {
-                const bb = meshes[i].getBoundingInfo().boundingBox
-                bbMax = Vector3.Maximize(bbMax, bb.maximumWorld)
-                bbMin = Vector3.Minimize(bbMin, bb.minimumWorld)
-              }
-              
-              const surfaceY = getSeatSurfaceHeight(model.modelId, bbMin.y, bbMax.y)
-              return surfaceY
-            }
-          }
-          break
+      // For QUL POWER and similar accessories, we want to detect armrest surfaces
+      // Use the actual picked point Y instead of calculating seat surface
+      // This allows accessories to snap to armrests, backs, and other surfaces
+      
+      // Get the picked mesh's bounding box to find the local top surface
+      const pickedMesh = pick.pickedMesh
+      if (pickedMesh) {
+        pickedMesh.computeWorldMatrix(true)
+        const bb = pickedMesh.getBoundingInfo().boundingBox
+        const meshTopY = bb.maximumWorld.y
+        const meshBottomY = bb.minimumWorld.y
+        const meshCenterY = (meshTopY + meshBottomY) / 2
+        
+        // If we hit above the center of the mesh, snap to top surface
+        // Otherwise, snap to the picked point
+        if (pick.pickedPoint.y > meshCenterY) {
+          return meshTopY
         }
-        node = node.parent
+        
+        // For lower hits, find the closest horizontal surface
+        // Use the picked point Y with a small offset to place on surface
+        return pick.pickedPoint.y + 0.01
       }
       
       // Fallback: use the picked point Y
@@ -2236,8 +2229,8 @@ export default function Page() {
       // But ensure it doesn't go below ground
       if (newPos.y < 0) newPos.y = 0
     } else if (isAccessory) {
-      // FIXED HEIGHT MODE: Accessories always stay at SEAT_CUSHION_HEIGHT (1.0m)
-      // They move on the XZ plane at this fixed height
+      // SMART ACCESSORY MODE: Detect surface under cursor and snap to it
+      // This allows QUL POWER to snap to armrests, seat backs, or seat cushions
       
       // Get the accessory's current bottom Y in world space
       const meshes = scene.meshes.filter(
@@ -2255,16 +2248,21 @@ export default function Page() {
       // The offset from root position to bottom of accessory
       const bottomOffset = accessoryBottomY - root.position.y
       
-      // Calculate XZ position on the fixed height plane (1.0m)
-      const fixedHeight = SEAT_CUSHION_HEIGHT
-      const plane = Plane.FromPositionAndNormal(new Vector3(0, fixedHeight, 0), Vector3.Up())
+      // Try to find a surface under the cursor to snap to
+      const surfaceY = findSurfaceUnderCursor(scene, root)
+      
+      // Use detected surface height if found, otherwise use default
+      const targetHeight = surfaceY ?? SEAT_CUSHION_HEIGHT
+      
+      // Calculate XZ position on the surface plane
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, targetHeight, 0), Vector3.Up())
       const distance = ray.intersectsPlane(plane)
       if (!distance) return
       
       const pickPoint = ray.origin.add(ray.direction.scale(distance))
       newPos = pickPoint.add(offset)
-      // Position the ROOT so that the BOTTOM of the accessory sits at 1.0m
-      newPos.y = fixedHeight - bottomOffset
+      // Position the ROOT so that the BOTTOM of the accessory sits on the surface
+      newPos.y = targetHeight - bottomOffset
     } else {
       // Regular models: constrain to floor plane
       const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
