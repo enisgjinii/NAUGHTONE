@@ -364,6 +364,9 @@ export default function Page() {
     return `/thumbnails/${folder}/${stem}.png`
   }
 
+  // Hard-coded accessory IDs (matching products.json)
+  const ACCESSORY_IDS = new Set([106]) // QUL POWER
+
   const buildProductsFromSummary = (): Product[] => {
     const entries = Array.isArray(modelsSummary) ? modelsSummary : []
     const p4Files = entries
@@ -377,26 +380,30 @@ export default function Page() {
       .sort((a: string, b: string) => a.localeCompare(b))
 
     const product1Files: Product[] = p4Files.map((file: string, index: number) => {
+      const id = index + 1
       const filename = file.replace('P4/', '')
       return {
-        id: index + 1,
+        id,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: '',
         line: 'product1' as const,
         file: `models-compressed/${file}`,
         thumbnail: getThumbnailPath(`models-compressed/${file}`),
+        accessory: ACCESSORY_IDS.has(id),
       }
     })
 
     const product2Files: Product[] = p3Files.map((file: string, index: number) => {
+      const id = 101 + index
       const filename = file.replace('P3/', '')
       return {
-        id: 101 + index,
+        id,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: '',
         line: 'product2' as const,
         file: `models-compressed/${file}`,
         thumbnail: getThumbnailPath(`models-compressed/${file}`),
+        accessory: ACCESSORY_IDS.has(id),
       }
     })
 
@@ -405,6 +412,23 @@ export default function Page() {
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const catalogProductsRef = useRef<Product[]>([])
   const allProductsRef = useRef<Product[]>([]) // All products from both lines for shared design loading
+  const SEAT_CUSHION_HEIGHT = 0.9 // 1 meter from ground for accessory placement
+
+  const getProductById = (id: number) =>
+    catalogProductsRef.current.find(p => p.id === id) ||
+    allProductsRef.current.find(p => p.id === id)
+
+  const getSeatSurfaceHeight = (modelId: number, minY: number, maxY: number) => {
+    const product = getProductById(modelId)
+    const name = product?.name?.toUpperCase() ?? ''
+    const isSeat = name.includes('SEAT')
+    if (!isSeat) return maxY
+    const cushionY = minY + SEAT_CUSHION_HEIGHT
+    if (cushionY > maxY) {
+      return (minY + maxY) / 2
+    }
+    return cushionY
+  }
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
   const [productLine, setProductLine] = useState<'product1' | 'product2'>(
@@ -753,7 +777,7 @@ export default function Page() {
           handlePointerDown(pointerInfo, scene, camera, canvas)
           break
         case PointerEventTypes.POINTERMOVE:
-          handlePointerMove(scene, camera)
+          handlePointerMove(scene, camera, pointerInfo.event)
           break
         case PointerEventTypes.POINTERUP:
           handlePointerUp(scene, camera, canvas)
@@ -1198,7 +1222,7 @@ export default function Page() {
     }
   }
 
-  // Advanced collision check - ALLOW STACKING / ALLOW OVERLAP
+  // Advanced collision check - ALLOW STACKING / ALLOW TOUCHING (snapped edges)
   const checkAdvancedCollision = (
     draggedRoot: TransformNode,
     proposedPos: Vector3,
@@ -1212,6 +1236,14 @@ export default function Page() {
       canStack: false,
       stackTargetY: null,
       collidingModelId: null,
+    }
+
+    // WHEN SNAP IS ENABLED: Skip collision detection entirely
+    // Snap positioning is designed to place models correctly touching each other
+    // Collision detection would incorrectly flag touching models as overlapping
+    // especially for curved furniture where AABB bounds are larger than actual mesh
+    if (settingsRef.current.snapItems) {
+      return result
     }
 
     const draggedOBB = getOBBData(draggedRoot, scene)
@@ -1233,6 +1265,11 @@ export default function Page() {
     let foundStack = false
     const pushOut = new Vector3(0, 0, 0)
 
+    // SNAP TOLERANCE: Allow models to touch without triggering collision push-out
+    // This prevents snapped models from being pushed apart
+    const SNAP_TOUCH_TOLERANCE = 0.08 // 8cm tolerance for snapped edges
+    const SIGNIFICANT_OVERLAP_THRESHOLD = 0.05 // Only push out if overlap > 5cm
+
     // Check against all other placed models
     for (const model of placedModelsRef.current) {
       if (model.rootNode === draggedRoot) continue
@@ -1240,11 +1277,30 @@ export default function Page() {
       const otherOBB = getOBBData(model.rootNode, scene)
       if (!otherOBB) continue
 
-      // Check simple XZ intersection first
-      const intersectX = virtualOBB.min.x < otherOBB.max.x && virtualOBB.max.x > otherOBB.min.x
-      const intersectZ = virtualOBB.min.z < otherOBB.max.z && virtualOBB.max.z > otherOBB.min.z
+      // Check XZ intersection with tolerance (allow touching)
+      const intersectX = virtualOBB.min.x < otherOBB.max.x - SNAP_TOUCH_TOLERANCE && 
+                         virtualOBB.max.x > otherOBB.min.x + SNAP_TOUCH_TOLERANCE
+      const intersectZ = virtualOBB.min.z < otherOBB.max.z - SNAP_TOUCH_TOLERANCE && 
+                         virtualOBB.max.z > otherOBB.min.z + SNAP_TOUCH_TOLERANCE
 
       if (intersectX && intersectZ) {
+        // Calculate actual overlap amounts
+        const overlapX = Math.min(
+          virtualOBB.max.x - otherOBB.min.x,
+          otherOBB.max.x - virtualOBB.min.x
+        )
+        const overlapZ = Math.min(
+          virtualOBB.max.z - otherOBB.min.z,
+          otherOBB.max.z - virtualOBB.min.z
+        )
+        
+        // Only consider it a real collision if overlap is significant
+        // Small overlaps are likely just snapped edges touching
+        if (overlapX < SIGNIFICANT_OVERLAP_THRESHOLD || overlapZ < SIGNIFICANT_OVERLAP_THRESHOLD) {
+          // Models are just touching/snapped - not a collision
+          continue
+        }
+
         result.hasCollision = true
         result.collidingModelId = model.id
 
@@ -1252,52 +1308,45 @@ export default function Page() {
           virtualOBB.min.y < otherOBB.max.y - 0.01 && virtualOBB.max.y > otherOBB.min.y + 0.01
 
         // Allow stacking when we're above or near the top of another model
-        // Calculate the dragged model's height to determine if it's a small stackable item
         const draggedHeight = virtualOBB.max.y - virtualOBB.min.y
         const otherHeight = otherOBB.max.y - otherOBB.min.y
-        const isSmallItem = draggedHeight < 0.3 // Items under 30cm tall are considered small/stackable
-        const isTargetStackable = otherHeight > 0.2 // Target must be at least 20cm tall (like a seat)
+        const isSmallItem = draggedHeight < 0.3
+        const isTargetStackable = otherHeight > 0.2
         
-        // More permissive stacking for small items (accessories, power modules, etc.)
-        const stackTolerance = isSmallItem ? 0.5 : 0.15 // 50cm tolerance for small items
+        const stackTolerance = isSmallItem ? 0.5 : 0.15
         const centerTolerance = isSmallItem ? 0.3 : 0.1
         
         const isStacking = virtualOBB.min.y >= otherOBB.max.y - stackTolerance
-        // Also allow stacking if the model center is above the target's top
         const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - centerTolerance
-        // For small items dragged over a stackable target, ALWAYS allow stacking
-        // This works because during drag, the model is at floor level, but we want to stack it on top
         const smallItemCanStackOnTarget = isSmallItem && isTargetStackable
         
         if (isStacking || centerAboveTop || smallItemCanStackOnTarget) {
-          if (otherOBB.max.y > highestStackY) {
-            highestStackY = otherOBB.max.y
+          const stackTargetY = getSeatSurfaceHeight(model.modelId, otherOBB.min.y, otherOBB.max.y)
+          if (stackTargetY > highestStackY) {
+            highestStackY = stackTargetY
             foundStack = true
           }
           continue
         }
 
-        // Blocking overlap on the same plane
-        if (verticalOverlap) {
-          const overlapX = Math.min(
-            virtualOBB.max.x - otherOBB.min.x,
-            otherOBB.max.x - virtualOBB.min.x
-          )
-          const overlapZ = Math.min(
-            virtualOBB.max.z - otherOBB.min.z,
-            otherOBB.max.z - virtualOBB.min.z
-          )
+        // Blocking overlap on the same plane - only if overlap is significant
+        if (verticalOverlap && overlapX > SIGNIFICANT_OVERLAP_THRESHOLD && overlapZ > SIGNIFICANT_OVERLAP_THRESHOLD) {
+          // Calculate push-out amount (reduce by tolerance to allow touching)
+          const pushAmountX = Math.max(0, overlapX - SNAP_TOUCH_TOLERANCE)
+          const pushAmountZ = Math.max(0, overlapZ - SNAP_TOUCH_TOLERANCE)
 
-          if (overlapX < overlapZ) {
-            const dir = virtualOBB.center.x < otherOBB.center.x ? -1 : 1
-            pushOut.x += overlapX * dir
-          } else {
-            const dir = virtualOBB.center.z < otherOBB.center.z ? -1 : 1
-            pushOut.z += overlapZ * dir
+          if (pushAmountX > 0 || pushAmountZ > 0) {
+            if (pushAmountX < pushAmountZ && pushAmountX > 0) {
+              const dir = virtualOBB.center.x < otherOBB.center.x ? -1 : 1
+              pushOut.x += pushAmountX * dir
+            } else if (pushAmountZ > 0) {
+              const dir = virtualOBB.center.z < otherOBB.center.z ? -1 : 1
+              pushOut.z += pushAmountZ * dir
+            }
+
+            result.overlapDepth = Math.max(result.overlapDepth, Math.min(pushAmountX, pushAmountZ))
+            result.severity = 'blocking'
           }
-
-          result.overlapDepth = Math.max(result.overlapDepth, Math.min(overlapX, overlapZ))
-          result.severity = 'blocking'
         }
       }
     }
@@ -1307,7 +1356,7 @@ export default function Page() {
       result.stackTargetY = highestStackY
     }
 
-    if (pushOut.lengthSquared() > 0) {
+    if (pushOut.lengthSquared() > 0.001) { // Only set push vector if significant
       result.pushOutVector = pushOut
     }
 
@@ -1361,51 +1410,75 @@ export default function Page() {
   }
 
   const getSnapToleranceMeters = () => {
-    const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 8
-    return Math.max(3, snapCm) / 100
+    const snapCm = settingsRef.current.snapTolerance ?? settings.snapTolerance ?? 15 // Increased default
+    return Math.max(5, snapCm) / 100 // Minimum 5cm snap tolerance
   }
 
   // Find the surface height under the cursor for accessory placement
+  // Returns the surface Y height if cursor is over a model, null otherwise
   const findSurfaceUnderCursor = (scene: Scene, excludeRoot: TransformNode): number | null => {
-    // Cast a ray downward from the camera pick point to find surfaces
     const pointerX = scene.pointerX
     const pointerY = scene.pointerY
+    const camera = cameraRef.current
+    if (!camera) return null
     
-    // Find all models under the cursor
-    let highestSurfaceY: number | null = null
-    
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === excludeRoot) continue
+    // Use Babylon's built-in picking to find what mesh is under the cursor
+    const pick = scene.pick(pointerX, pointerY, (mesh) => {
+      // Only pick visible meshes that are part of placed models (not the dragged one)
+      if (!mesh.isVisible || mesh.name?.includes('_bbox') || mesh.name === 'ground') return false
       
-      // Check if cursor is over this model's XZ bounding box
-      const bb = model.boundingBox
-      
-      // Get the cursor position on the floor plane first
-      const camera = cameraRef.current
-      if (!camera) continue
-      
-      const ray = scene.createPickingRay(pointerX, pointerY, Matrix.Identity(), camera)
-      
-      // Check intersection with this model's top surface plane
-      const topY = bb.max.y
-      const topPlane = Plane.FromPositionAndNormal(new Vector3(0, topY, 0), Vector3.Up())
-      const dist = ray.intersectsPlane(topPlane)
-      
-      if (dist) {
-        const hitPoint = ray.origin.add(ray.direction.scale(dist))
-        
-        // Check if hit point is within the model's XZ bounds (with some tolerance)
-        const tolerance = 0.1
-        if (hitPoint.x >= bb.min.x - tolerance && hitPoint.x <= bb.max.x + tolerance &&
-            hitPoint.z >= bb.min.z - tolerance && hitPoint.z <= bb.max.z + tolerance) {
-          if (highestSurfaceY === null || topY > highestSurfaceY) {
-            highestSurfaceY = topY
-          }
+      // Check if mesh belongs to a placed model (not the one being dragged)
+      let node: any = mesh
+      while (node) {
+        if (node === excludeRoot) return false // Skip the model being dragged
+        if (node.metadata?.isPlacedRoot) {
+          // Found a placed model - check if it's an accessory (skip accessories)
+          const model = placedModelsRef.current.find(m => m.rootNode === node)
+          if (model?.isAccessory) return false
+          return true
         }
+        node = node.parent
       }
+      return false
+    })
+    
+    if (pick?.hit && pick.pickedPoint) {
+      // Found a hit on a model - return the Y position of the hit point
+      // But we want to place ON TOP of the model, so find the model's top surface
+      let node: any = pick.pickedMesh
+      while (node) {
+        if (node.metadata?.isPlacedRoot) {
+          const model = placedModelsRef.current.find(m => m.rootNode === node)
+          if (model) {
+            // Get current world bounds
+            const meshes = scene.meshes.filter(
+              m => (m.parent === model.rootNode || m.parent?.parent === model.rootNode) &&
+                   m.isVisible && !m.name?.includes('_bbox')
+            )
+            if (meshes.length > 0) {
+              meshes.forEach(m => m.computeWorldMatrix(true))
+              let bbMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+              let bbMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+              for (let i = 1; i < meshes.length; i++) {
+                const bb = meshes[i].getBoundingInfo().boundingBox
+                bbMax = Vector3.Maximize(bbMax, bb.maximumWorld)
+                bbMin = Vector3.Minimize(bbMin, bb.minimumWorld)
+              }
+              
+              const surfaceY = getSeatSurfaceHeight(model.modelId, bbMin.y, bbMax.y)
+              return surfaceY
+            }
+          }
+          break
+        }
+        node = node.parent
+      }
+      
+      // Fallback: use the picked point Y
+      return pick.pickedPoint.y
     }
     
-    return highestSurfaceY
+    return null
   }
 
   // Get the 4 floor-level edges of an OBB as line segments (rotation-aware)
@@ -1421,6 +1494,302 @@ export default function Page() {
       { start: floorCorners[2], end: floorCorners[3] },
       { start: floorCorners[3], end: floorCorners[0] },
     ]
+  }
+
+  // ============================================================
+  // ADVANCED MESH-BASED SNAP POINT EXTRACTION
+  // ============================================================
+
+  // Get perimeter points from mesh geometry for more accurate snapping
+  const getMeshPerimeterPoints = (
+    root: TransformNode,
+    scene: Scene,
+    offset: Vector3 = Vector3.Zero(),
+    numSamples: number = 24
+  ): Vector3[] => {
+    const meshes = scene.meshes.filter(
+      m => (m.parent === root || m.parent?.parent === root) && 
+           m.isVisible && 
+           !m.name?.includes('_bbox') &&
+           m instanceof Mesh
+    ) as Mesh[]
+
+    if (meshes.length === 0) return []
+
+    // Collect floor-level vertices from all meshes
+    const floorPoints: Vector3[] = []
+    const floorY = root.position.y // Use root Y as reference floor level
+    const tolerance = 0.15 // 15cm tolerance for "floor level"
+
+    meshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) return
+
+      const worldMatrix = mesh.getWorldMatrix()
+      
+      for (let i = 0; i < positions.length; i += 3) {
+        const localPos = new Vector3(positions[i], positions[i + 1], positions[i + 2])
+        const worldPos = Vector3.TransformCoordinates(localPos, worldMatrix)
+        
+        // Check if this vertex is near floor level
+        if (Math.abs(worldPos.y - floorY) < tolerance) {
+          floorPoints.push(worldPos.add(offset))
+        }
+      }
+    })
+
+    if (floorPoints.length === 0) {
+      // Fallback: use bounding box corners
+      const obb = getOBBData(root, scene)
+      if (obb) {
+        return obb.corners.slice(0, 4).map(c => c.add(offset))
+      }
+      return []
+    }
+
+    // Find the convex hull perimeter points (simplified: use angular sampling from center)
+    const center = floorPoints.reduce((acc, p) => acc.add(p), Vector3.Zero()).scale(1 / floorPoints.length)
+    
+    // Sample points at regular angles around the center
+    const sampledPoints: Vector3[] = []
+    for (let i = 0; i < numSamples; i++) {
+      const angle = (i / numSamples) * Math.PI * 2
+      const dir = new Vector3(Math.cos(angle), 0, Math.sin(angle))
+      
+      // Find the farthest point in this direction
+      let maxDist = 0
+      let farthestPoint: Vector3 | null = null
+      
+      for (const p of floorPoints) {
+        const toPoint = p.subtract(center)
+        const dot = Vector3.Dot(toPoint, dir)
+        if (dot > maxDist) {
+          maxDist = dot
+          farthestPoint = p
+        }
+      }
+      
+      if (farthestPoint) {
+        // Avoid duplicates
+        const isDuplicate = sampledPoints.some(sp => 
+          Vector3.Distance(sp, farthestPoint!) < 0.05
+        )
+        if (!isDuplicate) {
+          sampledPoints.push(farthestPoint)
+        }
+      }
+    }
+
+    return sampledPoints
+  }
+
+  // Get edge segments from perimeter points
+  const getPerimeterEdges = (points: Vector3[]): { start: Vector3; end: Vector3 }[] => {
+    if (points.length < 2) return []
+    
+    const edges: { start: Vector3; end: Vector3 }[] = []
+    for (let i = 0; i < points.length; i++) {
+      const next = (i + 1) % points.length
+      edges.push({ start: points[i], end: points[next] })
+    }
+    return edges
+  }
+
+  // Find the closest pair of points between two point sets
+  const findClosestPointPair = (
+    pointsA: Vector3[],
+    pointsB: Vector3[],
+    maxDist: number
+  ): { pointA: Vector3; pointB: Vector3; distance: number } | null => {
+    let best: { pointA: Vector3; pointB: Vector3; distance: number } | null = null
+
+    for (const pA of pointsA) {
+      for (const pB of pointsB) {
+        const dist = Vector3.Distance(
+          new Vector3(pA.x, 0, pA.z),
+          new Vector3(pB.x, 0, pB.z)
+        )
+        if (dist < maxDist && (!best || dist < best.distance)) {
+          best = { pointA: pA, pointB: pB, distance: dist }
+        }
+      }
+    }
+
+    return best
+  }
+
+  // Find the best edge alignment between two edge sets
+  const findBestEdgeAlignment = (
+    edgesA: { start: Vector3; end: Vector3 }[],
+    edgesB: { start: Vector3; end: Vector3 }[],
+    maxDist: number
+  ): { snapVector: Vector3; distance: number; score: number } | null => {
+    let best: { snapVector: Vector3; distance: number; score: number } | null = null
+
+    for (const edgeA of edgesA) {
+      for (const edgeB of edgesB) {
+        const { distance, point1, point2 } = segmentToSegmentDistance(
+          edgeA.start, edgeA.end,
+          edgeB.start, edgeB.end
+        )
+
+        if (distance > maxDist) continue
+
+        const dirA = edgeA.end.subtract(edgeA.start).normalize()
+        const dirB = edgeB.end.subtract(edgeB.start).normalize()
+        const parallelism = Math.abs(Vector3.Dot(dirA, dirB))
+
+        // Calculate edge lengths for scoring
+        const lenA = Vector3.Distance(edgeA.start, edgeA.end)
+        const lenB = Vector3.Distance(edgeB.start, edgeB.end)
+        const overlapPotential = Math.min(lenA, lenB)
+
+        // Score based on parallelism, distance, and overlap potential
+        const score = parallelism * 3 + (1 - distance / maxDist) * 2 + overlapPotential * 0.5
+
+        if (!best || score > best.score) {
+          const snapVec = point2.subtract(point1)
+          snapVec.y = 0
+          best = { snapVector: snapVec, distance, score }
+        }
+      }
+    }
+
+    return best
+  }
+
+  // ============================================================
+  // ROTATION SNAPPING SYSTEM
+  // ============================================================
+
+  // Standard snap angles in degrees (0°, 45°, 90°, 135°, 180°, etc.)
+  const STANDARD_SNAP_ANGLES_DEG = [0, 45, 90, 135, 180, 225, 270, 315, 360]
+  const ROTATION_SNAP_THRESHOLD_DEG = 8 // Snap within 8 degrees
+
+  // Normalize angle to 0-360 range
+  const normalizeAngleDeg = (angleDeg: number): number => {
+    let normalized = angleDeg % 360
+    if (normalized < 0) normalized += 360
+    return normalized
+  }
+
+  // Find the best rotation angle that aligns with nearby models
+  const getBestSnapRotation = (
+    root: TransformNode,
+    currentRotationDeg: number,
+    scene: Scene
+  ): { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } => {
+    const snapDist = getSnapToleranceMeters() * 4 // Use larger threshold for rotation snap detection
+
+    let bestResult: { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } = { 
+      angleDeg: currentRotationDeg, 
+      source: 'none', 
+      score: 0 
+    }
+
+    const rootOBB = getOBBData(root, scene)
+    if (!rootOBB) {
+      // Fallback to standard angles only
+      return getStandardAngleSnap(currentRotationDeg)
+    }
+
+    const rootCenter = rootOBB.center
+
+    // Check each neighbor model for potential rotation alignment
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const otherOBB = getOBBData(model.rootNode, scene)
+      if (!otherOBB) continue
+
+      // Distance check - only consider nearby models
+      const centerDist = Vector3.Distance(rootCenter, otherOBB.center)
+      const maxDist = rootOBB.halfExtents.length() + otherOBB.halfExtents.length() + snapDist * 2
+      if (centerDist > maxDist) continue
+
+      // Get the neighbor's rotation
+      const neighborRotationDeg = normalizeAngleDeg((otherOBB.rotationY * 180) / Math.PI)
+
+      // Check angles that would align edges with the neighbor:
+      // Same rotation, +90°, +180°, +270° (to align any edge pair)
+      const alignmentAngles = [
+        neighborRotationDeg,
+        normalizeAngleDeg(neighborRotationDeg + 90),
+        normalizeAngleDeg(neighborRotationDeg + 180),
+        normalizeAngleDeg(neighborRotationDeg + 270),
+      ]
+
+      for (const alignAngle of alignmentAngles) {
+        const diff = Math.abs(normalizeAngleDeg(currentRotationDeg) - alignAngle)
+        const minDiff = Math.min(diff, 360 - diff)
+
+        if (minDiff < ROTATION_SNAP_THRESHOLD_DEG) {
+          // Score based on proximity and angle closeness
+          const proximityScore = 1 - centerDist / maxDist
+          const angleScore = 1 - minDiff / ROTATION_SNAP_THRESHOLD_DEG
+          const totalScore = proximityScore * 2 + angleScore * 3 // Weight angle alignment higher
+
+          if (totalScore > bestResult.score) {
+            bestResult = { angleDeg: alignAngle, source: 'neighbor', score: totalScore }
+          }
+        }
+      }
+    }
+
+    // If no neighbor snap found, check standard angles
+    if (bestResult.source === 'none') {
+      const standardSnap = getStandardAngleSnap(currentRotationDeg)
+      if (standardSnap.score > 0) {
+        return standardSnap
+      }
+    }
+
+    return bestResult
+  }
+
+  // Snap to standard angles (0°, 45°, 90°, etc.)
+  const getStandardAngleSnap = (
+    currentRotationDeg: number
+  ): { angleDeg: number; source: 'standard' | 'none'; score: number } => {
+    const normalized = normalizeAngleDeg(currentRotationDeg)
+
+    for (const snapAngle of STANDARD_SNAP_ANGLES_DEG) {
+      const diff = Math.abs(normalized - snapAngle)
+      const minDiff = Math.min(diff, 360 - diff)
+
+      if (minDiff < ROTATION_SNAP_THRESHOLD_DEG) {
+        const score = 1 - minDiff / ROTATION_SNAP_THRESHOLD_DEG
+        // Handle 360° = 0° case
+        const finalAngle = snapAngle >= 360 ? 0 : snapAngle
+        return { angleDeg: finalAngle, source: 'standard', score }
+      }
+    }
+
+    return { angleDeg: currentRotationDeg, source: 'none', score: 0 }
+  }
+
+  // Apply rotation snap and return the snapped rotation in radians
+  const applyRotationSnap = (
+    root: TransformNode,
+    targetRotationDeg: number,
+    scene: Scene
+  ): number => {
+    if (!settingsRef.current.snapItems) {
+      return (targetRotationDeg * Math.PI) / 180
+    }
+
+    const snapResult = getBestSnapRotation(root, targetRotationDeg, scene)
+
+    if (snapResult.source !== 'none') {
+      // Trigger haptic feedback for rotation snap
+      if (Math.abs(normalizeAngleDeg(targetRotationDeg) - snapResult.angleDeg) > 0.5) {
+        triggerHapticFeedback('snap')
+      }
+      return (snapResult.angleDeg * Math.PI) / 180
+    }
+
+    return (targetRotationDeg * Math.PI) / 180
   }
 
   // Find minimum distance between two line segments (used for edge-edge snap)
@@ -1538,53 +1907,129 @@ export default function Page() {
     let bestDist = maxDist
     let bestScore = -1
 
-    // --- Rotation-aware OBB snapping (preferred) ---
+    // Get mesh perimeter points for the dragged model (more accurate for curved furniture)
+    const rootPerimeterPoints = getMeshPerimeterPoints(root, scene, delta, 32)
+    const rootPerimeterEdges = getPerimeterEdges(rootPerimeterPoints)
+
+    // Also get OBB data for fallback
     const rootOBB = getOBBData(root, scene)
 
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
 
       const otherOBB = getOBBData(model.rootNode, scene)
+      if (!otherOBB) continue
 
+      // Quick broad-phase check using centers
+      const rootCenter = rootOBB ? rootOBB.center.add(delta) : proposedPos
+      const centerDist = Vector3.Distance(rootCenter, otherOBB.center)
+      const maxPossibleSnap = (rootOBB?.halfExtents.length() ?? 2) + otherOBB.halfExtents.length() + maxDist * 4
+      if (centerDist > maxPossibleSnap) continue
+
+      // Get mesh perimeter points for the other model
+      const otherPerimeterPoints = getMeshPerimeterPoints(model.rootNode, scene, Vector3.Zero(), 32)
+      const otherPerimeterEdges = getPerimeterEdges(otherPerimeterPoints)
+
+      // ============================================================
+      // LEVEL 1: Mesh perimeter-based snapping (most accurate for curves)
+      // ============================================================
+      
+      if (rootPerimeterPoints.length > 0 && otherPerimeterPoints.length > 0) {
+        // Point-to-point snapping (best for curved furniture meeting at corners)
+        const closestPair = findClosestPointPair(rootPerimeterPoints, otherPerimeterPoints, maxDist * 2)
+        if (closestPair && closestPair.distance < bestDist) {
+          // Higher score for mesh-based snapping
+          const score = 5 + (1 - closestPair.distance / maxDist) * 3
+          if (score > bestScore) {
+            bestScore = score
+            bestDist = closestPair.distance
+            bestVec = new Vector3(
+              closestPair.pointB.x - closestPair.pointA.x,
+              0,
+              closestPair.pointB.z - closestPair.pointA.z
+            )
+          }
+        }
+
+        // Edge alignment snapping
+        if (rootPerimeterEdges.length > 0 && otherPerimeterEdges.length > 0) {
+          const edgeAlign = findBestEdgeAlignment(rootPerimeterEdges, otherPerimeterEdges, maxDist * 1.5)
+          if (edgeAlign && edgeAlign.distance < bestDist) {
+            const score = 4 + edgeAlign.score
+            if (score > bestScore) {
+              bestScore = score
+              bestDist = edgeAlign.distance
+              bestVec = edgeAlign.snapVector
+            }
+          }
+        }
+
+        // Point-to-edge snapping (for T-joints)
+        for (const rp of rootPerimeterPoints) {
+          for (const oEdge of otherPerimeterEdges) {
+            const closest = closestPointOnSegment(rp, oEdge.start, oEdge.end)
+            const dist = Vector3.Distance(
+              new Vector3(rp.x, 0, rp.z),
+              new Vector3(closest.x, 0, closest.z)
+            )
+            if (dist < maxDist * 1.2 && dist < bestDist) {
+              const score = 3.5 + (1 - dist / maxDist) * 2
+              if (score > bestScore) {
+                bestScore = score
+                bestDist = dist
+                bestVec = new Vector3(closest.x - rp.x, 0, closest.z - rp.z)
+              }
+            }
+          }
+        }
+      }
+
+      // ============================================================
+      // LEVEL 2: OBB-based snapping (good for rectangular furniture)
+      // ============================================================
+      
       if (rootOBB && otherOBB) {
-        // Quick broad-phase check using centers
-        const centerDist = Vector3.Distance(rootOBB.center.add(delta), otherOBB.center)
-        const maxPossibleSnap = rootOBB.halfExtents.length() + otherOBB.halfExtents.length() + maxDist * 3
-        if (centerDist > maxPossibleSnap) continue
-
         const rootEdges = getOBBFloorEdges(rootOBB, delta)
         const otherEdges = getOBBFloorEdges(otherOBB)
+
+        // Check if models are at different angles
+        const angleDiff = Math.abs(rootOBB.rotationY - otherOBB.rotationY)
+        const isAngled = angleDiff > 0.1 && angleDiff < Math.PI - 0.1
 
         // Edge-to-edge (flush) snapping
         for (const rEdge of rootEdges) {
           for (const oEdge of otherEdges) {
             const { distance, point1, point2 } = segmentToSegmentDistance(
-              rEdge.start,
-              rEdge.end,
-              oEdge.start,
-              oEdge.end
+              rEdge.start, rEdge.end,
+              oEdge.start, oEdge.end
             )
-            if (distance <= maxDist * 1.2 && distance < bestDist) {
+            
+            if (distance <= maxDist * 1.5 && distance < bestDist) {
               const rDir = rEdge.end.subtract(rEdge.start).normalize()
               const oDir = oEdge.end.subtract(oEdge.start).normalize()
               const dot = Math.abs(Vector3.Dot(rDir, oDir))
 
-              // Favor parallel edges with higher score
-              if (dot > 0.92) {
+              // Calculate edge lengths for overlap bonus
+              const rLen = Vector3.Distance(rEdge.start, rEdge.end)
+              const oLen = Vector3.Distance(oEdge.start, oEdge.end)
+              const overlapBonus = Math.min(rLen, oLen) * 0.3
+
+              // Parallel edges get highest priority
+              if (dot > 0.85) {
                 const snapVec = point2.subtract(point1)
                 snapVec.y = 0
-                const score = 3 - distance // higher better, closer better
-                if (score > bestScore || (score === bestScore && distance < bestDist)) {
+                const score = 3 + dot * 2 + overlapBonus - distance * 0.5
+                if (score > bestScore) {
                   bestScore = score
                   bestDist = distance
                   bestVec = snapVec
                 }
-              } else if (distance < maxDist * 0.8) {
-                // Non-parallel but close (corner-like) connection
+              } else if (dot > 0.5 || distance < maxDist * 0.5) {
+                // Non-parallel but close
                 const snapVec = point2.subtract(point1)
                 snapVec.y = 0
-                const score = 2 - distance
-                if (score > bestScore || (score === bestScore && distance < bestDist)) {
+                const score = 2 + overlapBonus - distance * 0.5
+                if (score > bestScore) {
                   bestScore = score
                   bestDist = distance
                   bestVec = snapVec
@@ -1594,21 +2039,20 @@ export default function Page() {
           }
         }
 
-        // Corner-to-corner (angled connections) - PRIORITIZE for angled furniture
+        // Corner-to-corner snapping
         const rootCorners = rootOBB.corners.slice(0, 4).map(c => c.add(delta))
         const otherCorners = otherOBB.corners.slice(0, 4)
-        
-        // Check if models are at different angles - if so, prioritize corner snapping
-        const angleDiff = Math.abs(rootOBB.rotationY - otherOBB.rotationY)
-        const isAngled = angleDiff > 0.1 && angleDiff < Math.PI - 0.1 // Not parallel, not 180°
-        const cornerBonus = isAngled ? 2.5 : 0 // Boost corner priority when angled
-        
+        const cornerBonus = isAngled ? 3 : 1
+
         for (const rc of rootCorners) {
           for (const oc of otherCorners) {
-            const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(oc.x, 0, oc.z))
-            if (dist < maxDist * 1.5 && dist < bestDist) {
-              const score = 1.5 + cornerBonus - dist
-              if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            const dist = Vector3.Distance(
+              new Vector3(rc.x, 0, rc.z),
+              new Vector3(oc.x, 0, oc.z)
+            )
+            if (dist < maxDist * 2 && dist < bestDist) {
+              const score = 2 + cornerBonus - dist * 0.3
+              if (score > bestScore) {
                 bestScore = score
                 bestDist = dist
                 bestVec = new Vector3(oc.x - rc.x, 0, oc.z - rc.z)
@@ -1617,18 +2061,17 @@ export default function Page() {
           }
         }
 
-        // Corner-to-edge (T-joint) - Also important for angled furniture
+        // Corner-to-edge and edge-to-corner (T-joints)
         for (const rc of rootCorners) {
           for (const oEdge of otherEdges) {
             const closest = closestPointOnSegment(rc, oEdge.start, oEdge.end)
-            const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(closest.x, 0, closest.z))
-            const edgeLen = Vector3.Distance(oEdge.start, oEdge.end)
-            const isOnEdge =
-              Vector3.Distance(closest, oEdge.start) <= edgeLen &&
-              Vector3.Distance(closest, oEdge.end) <= edgeLen
-            if (isOnEdge && dist < maxDist * 1.2 && dist < bestDist) {
-              const score = (isAngled ? 2.0 : 1.2) - dist
-              if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            const dist = Vector3.Distance(
+              new Vector3(rc.x, 0, rc.z),
+              new Vector3(closest.x, 0, closest.z)
+            )
+            if (dist < maxDist * 1.5 && dist < bestDist) {
+              const score = 1.8 + (isAngled ? 1.5 : 0.5) - dist * 0.3
+              if (score > bestScore) {
                 bestScore = score
                 bestDist = dist
                 bestVec = new Vector3(closest.x - rc.x, 0, closest.z - rc.z)
@@ -1636,22 +2079,19 @@ export default function Page() {
             }
           }
         }
-        
-        // Also check edge-to-corner (other model's corner to dragged model's edge)
+
         for (const oc of otherCorners) {
           for (const rEdge of rootEdges) {
             const closest = closestPointOnSegment(oc, rEdge.start, rEdge.end)
-            const dist = Vector3.Distance(new Vector3(oc.x, 0, oc.z), new Vector3(closest.x, 0, closest.z))
-            const edgeLen = Vector3.Distance(rEdge.start, rEdge.end)
-            const isOnEdge =
-              Vector3.Distance(closest, rEdge.start) <= edgeLen &&
-              Vector3.Distance(closest, rEdge.end) <= edgeLen
-            if (isOnEdge && dist < maxDist * 1.2 && dist < bestDist) {
-              const score = (isAngled ? 2.0 : 1.2) - dist
-              if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            const dist = Vector3.Distance(
+              new Vector3(oc.x, 0, oc.z),
+              new Vector3(closest.x, 0, closest.z)
+            )
+            if (dist < maxDist * 1.5 && dist < bestDist) {
+              const score = 1.8 + (isAngled ? 1.5 : 0.5) - dist * 0.3
+              if (score > bestScore) {
                 bestScore = score
                 bestDist = dist
-                // Move the dragged edge's closest point to the other corner
                 bestVec = new Vector3(oc.x - closest.x, 0, oc.z - closest.z)
               }
             }
@@ -1659,26 +2099,22 @@ export default function Page() {
         }
       }
 
-      // --- Fallback AABB snapping (axis-aligned) ---
+      // ============================================================
+      // LEVEL 3: AABB fallback (axis-aligned bounding box)
+      // ============================================================
+      
       const rootAABB = getWorldAABBEdges(root, scene, delta)
       const otherAABB = getWorldAABBEdges(model.rootNode, scene)
       if (!rootAABB || !otherAABB) continue
 
-      // Quick distance check
-      const centerDist = Vector3.Distance(rootAABB.center, otherAABB.center)
-      const maxPossibleSnap =
-        rootAABB.max.subtract(rootAABB.min).length() +
-        otherAABB.max.subtract(otherAABB.min).length() +
-        maxDist * 2
-      if (centerDist > maxPossibleSnap) continue
-
+      // Simple axis-aligned snapping
       const xOverlap = !(rootAABB.max.z < otherAABB.min.z - maxDist || rootAABB.min.z > otherAABB.max.z + maxDist)
       if (xOverlap) {
         const dx1 = otherAABB.min.x - rootAABB.max.x
         if (Math.abs(dx1) < maxDist && Math.abs(dx1) < bestDist) {
           const zOverlapAmount = Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
-          const score = (zOverlapAmount > 0 ? zOverlapAmount : 0.1) + 0.2
-          if (score > bestScore || (score === bestScore && Math.abs(dx1) < bestDist)) {
+          const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
+          if (score > bestScore) {
             bestDist = Math.abs(dx1)
             bestVec = new Vector3(dx1, 0, 0)
             bestScore = score
@@ -1688,8 +2124,8 @@ export default function Page() {
         const dx2 = otherAABB.max.x - rootAABB.min.x
         if (Math.abs(dx2) < maxDist && Math.abs(dx2) < bestDist) {
           const zOverlapAmount = Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
-          const score = (zOverlapAmount > 0 ? zOverlapAmount : 0.1) + 0.2
-          if (score > bestScore || (score === bestScore && Math.abs(dx2) < bestDist)) {
+          const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
+          if (score > bestScore) {
             bestDist = Math.abs(dx2)
             bestVec = new Vector3(dx2, 0, 0)
             bestScore = score
@@ -1702,8 +2138,8 @@ export default function Page() {
         const dz1 = otherAABB.min.z - rootAABB.max.z
         if (Math.abs(dz1) < maxDist && Math.abs(dz1) < bestDist) {
           const xOverlapAmount = Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
-          const score = (xOverlapAmount > 0 ? xOverlapAmount : 0.1) + 0.2
-          if (score > bestScore || (score === bestScore && Math.abs(dz1) < bestDist)) {
+          const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
+          if (score > bestScore) {
             bestDist = Math.abs(dz1)
             bestVec = new Vector3(0, 0, dz1)
             bestScore = score
@@ -1713,46 +2149,11 @@ export default function Page() {
         const dz2 = otherAABB.max.z - rootAABB.min.z
         if (Math.abs(dz2) < maxDist && Math.abs(dz2) < bestDist) {
           const xOverlapAmount = Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
-          const score = (xOverlapAmount > 0 ? xOverlapAmount : 0.1) + 0.2
-          if (score > bestScore || (score === bestScore && Math.abs(dz2) < bestDist)) {
+          const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
+          if (score > bestScore) {
             bestDist = Math.abs(dz2)
             bestVec = new Vector3(0, 0, dz2)
             bestScore = score
-          }
-        }
-      }
-
-      // Corner-to-corner fallback
-      for (const rc of rootAABB.corners) {
-        for (const oc of otherAABB.corners) {
-          const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(oc.x, 0, oc.z))
-          if (dist < maxDist * 0.7 && dist < bestDist) {
-            const score = 0.9 - dist
-            if (score > bestScore || (score === bestScore && dist < bestDist)) {
-              bestScore = score
-              bestDist = dist
-              bestVec = new Vector3(oc.x - rc.x, 0, oc.z - rc.z)
-            }
-          }
-        }
-      }
-
-      // Corner-to-edge fallback
-      for (const rc of rootAABB.corners) {
-        for (const e of otherAABB.edges) {
-          const closest = closestPointOnSegment(rc, e.start, e.end)
-          const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(closest.x, 0, closest.z))
-          const edgeLen = Vector3.Distance(e.start, e.end)
-          const isOnEdge =
-            Vector3.Distance(closest, e.start) <= edgeLen &&
-            Vector3.Distance(closest, e.end) <= edgeLen
-          if (isOnEdge && dist < maxDist * 0.5 && dist < bestDist) {
-            const score = 0.7 - dist
-            if (score > bestScore || (score === bestScore && dist < bestDist)) {
-              bestScore = score
-              bestDist = dist
-              bestVec = new Vector3(closest.x - rc.x, 0, closest.z - rc.z)
-            }
           }
         }
       }
@@ -1762,7 +2163,7 @@ export default function Page() {
   }
 
   // Handle pointer move
-  const handlePointerMove = (scene: Scene, camera: ArcRotateCamera) => {
+  const handlePointerMove = (scene: Scene, camera: ArcRotateCamera, evt?: any) => {
     // Update cursor for hoverable models when not dragging
     if (!draggingRef.current && !rotateDragRef.current) {
       const pick = scene.pick(scene.pointerX, scene.pointerY)
@@ -1792,9 +2193,15 @@ export default function Page() {
       const { root, startX, startRotationDeg, instanceId } = rotateDragRef.current
       const currentX = scene.pointerX
       const deltaX = currentX - startX
-      const targetDeg = startRotationDeg + deltaX * 0.5
+      const rawTargetDeg = startRotationDeg + deltaX * 0.5
+
+      // Apply rotation snapping during drag
+      const snappedRotationRad = applyRotationSnap(root, rawTargetDeg, scene)
+      const snappedTargetDeg = (snappedRotationRad * 180) / Math.PI
+      
       const currentDeg = (root.rotation.y * 180) / Math.PI
-      const delta = targetDeg - currentDeg
+      const delta = snappedTargetDeg - currentDeg
+      
       if (Math.abs(delta) > 0.01) {
         rotateModel(instanceId, delta)
       }
@@ -1806,19 +2213,58 @@ export default function Page() {
     const { root, offset, planeY, originalColor, isAccessory } = draggingRef.current
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     
+    // Check if Shift key is held for free 3D movement (accessories only)
+    const shiftHeld = evt?.shiftKey ?? false
+    
     // For accessories, allow picking on any surface; for regular models, use floor plane
     let newPos: Vector3
     
-    if (isAccessory) {
-      // For accessories: try to find a surface under the cursor to place on
-      const surfaceY = findSurfaceUnderCursor(scene, root)
-      const plane = Plane.FromPositionAndNormal(new Vector3(0, surfaceY ?? planeY, 0), Vector3.Up())
+    if (isAccessory && shiftHeld) {
+      // FREE 3D MOVEMENT MODE (Shift held): Move on a plane facing the camera
+      // This allows moving up/down (Y axis) freely
+      const cameraForward = camera.getForwardRay().direction
+      // Create a vertical plane facing the camera (perpendicular to camera's XZ direction)
+      const planeNormal = new Vector3(cameraForward.x, 0, cameraForward.z).normalize()
+      const currentPos = root.position.clone()
+      const verticalPlane = Plane.FromPositionAndNormal(currentPos, planeNormal)
+      const distance = ray.intersectsPlane(verticalPlane)
+      if (!distance) return
+      
+      const pickPoint = ray.origin.add(ray.direction.scale(distance))
+      newPos = pickPoint.add(offset)
+      // Keep Y free - don't constrain to any surface
+      // But ensure it doesn't go below ground
+      if (newPos.y < 0) newPos.y = 0
+    } else if (isAccessory) {
+      // FIXED HEIGHT MODE: Accessories always stay at SEAT_CUSHION_HEIGHT (1.0m)
+      // They move on the XZ plane at this fixed height
+      
+      // Get the accessory's current bottom Y in world space
+      const meshes = scene.meshes.filter(
+        m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
+      )
+      let accessoryBottomY = 0
+      if (meshes.length > 0) {
+        meshes.forEach(m => m.computeWorldMatrix(true))
+        accessoryBottomY = meshes[0].getBoundingInfo().boundingBox.minimumWorld.y
+        for (let i = 1; i < meshes.length; i++) {
+          const bb = meshes[i].getBoundingInfo().boundingBox
+          accessoryBottomY = Math.min(accessoryBottomY, bb.minimumWorld.y)
+        }
+      }
+      // The offset from root position to bottom of accessory
+      const bottomOffset = accessoryBottomY - root.position.y
+      
+      // Calculate XZ position on the fixed height plane (1.0m)
+      const fixedHeight = SEAT_CUSHION_HEIGHT
+      const plane = Plane.FromPositionAndNormal(new Vector3(0, fixedHeight, 0), Vector3.Up())
       const distance = ray.intersectsPlane(plane)
       if (!distance) return
       
       const pickPoint = ray.origin.add(ray.direction.scale(distance))
       newPos = pickPoint.add(offset)
-      newPos.y = surfaceY ?? planeY
+      // Position the ROOT so that the BOTTOM of the accessory sits at 1.0m
+      newPos.y = fixedHeight - bottomOffset
     } else {
       // Regular models: constrain to floor plane
       const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
@@ -1835,13 +2281,16 @@ export default function Page() {
     // Calculate tentative Snap using advanced edge alignment
     const proposedPos = newPos.clone()
 
+    let snapAppliedDuringDrag = false
     const snapDist = getSnapToleranceMeters()
     if (settingsRef.current.snapItems && snapDist > 0) {
-      // Use 3x snap distance during drag for easier snapping
-      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 3)
-      if (snapVec) {
+      // Use 5x snap distance during drag for easier snapping on curved furniture
+      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 5)
+      if (snapVec && (Math.abs(snapVec.x) > 0.001 || Math.abs(snapVec.z) > 0.001)) {
         newPos.x += snapVec.x
         newPos.z += snapVec.z
+        snapAppliedDuringDrag = true
+        triggerHapticFeedback('snap')
       }
     }
 
@@ -1850,11 +2299,14 @@ export default function Page() {
       newPos.y = planeY
     }
 
-    // === ADVANCED OBB COLLISION DETECTION (Stacking Allowed) ===
-    // Use OBB collision with SAT algorithm for accurate rotated model detection
-    const collisionResult = checkAdvancedCollision(root, newPos, scene)
+    // === COLLISION DETECTION ===
+    // Skip collision blocking when snap is applied - snapped positions are valid
+    // Only check for stacking opportunities
+    const collisionResult = snapAppliedDuringDrag 
+      ? { hasCollision: false, severity: 'none' as const, canStack: false, stackTargetY: null, collidingModelId: null, overlapDepth: 0, pushOutVector: null }
+      : checkAdvancedCollision(root, newPos, scene)
 
-    // Visual feedback for collision
+    // Visual feedback for collision or snap
     const meshes = scene.meshes.filter(
       m =>
         (m.parent === root || m.parent?.parent === root) &&
@@ -1862,7 +2314,15 @@ export default function Page() {
         !m.name?.includes('_bbox')
     )
 
-    if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
+    // Show green tint when snapped (models are touching correctly)
+    if (snapAppliedDuringDrag) {
+      const feedbackColor = new Color3(0, 0.4, 0.2) // Green tint for valid snap
+      meshes.forEach(mesh => {
+        if (mesh.material) {
+          ;(mesh.material as any).emissiveColor = feedbackColor
+        }
+      })
+    } else if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
       // For accessories, blocking collisions should push to top of target instead
       if (isAccessory && collisionResult.collidingModelId) {
         const targetModel = placedModelsRef.current.find(m => m.id === collisionResult.collidingModelId)
@@ -1940,6 +2400,51 @@ export default function Page() {
     if (rotateDragRef.current) {
       const { root } = rotateDragRef.current
 
+      // Apply final rotation snap
+      if (settingsRef.current.snapItems) {
+        const currentRotationDeg = (root.rotation.y * 180) / Math.PI
+        const snapResult = getBestSnapRotation(root, currentRotationDeg, scene)
+        
+        if (snapResult.source !== 'none') {
+          const snappedRotationRad = (snapResult.angleDeg * Math.PI) / 180
+          const rotationDiff = snappedRotationRad - root.rotation.y
+          
+          if (Math.abs(rotationDiff) > 0.001) {
+            // Apply the rotation difference to properly rotate around center
+            const model = placedModelsRef.current.find(m => m.rootNode === root)
+            if (model) {
+              const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
+              const oldRootPos = root.position.clone()
+
+              root.rotation.y = snappedRotationRad
+              root.computeWorldMatrix(true)
+              
+              const meshes = scene.meshes.filter(
+                m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
+              )
+              meshes.forEach(m => m.computeWorldMatrix(true))
+
+              if (meshes.length > 0 && meshes[0] && meshes[0].getBoundingInfo()) {
+                let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+                let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+                for (let i = 1; i < meshes.length; i++) {
+                  if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
+                  const bb = meshes[i].getBoundingInfo().boundingBox
+                  newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+                  newMax = Vector3.Maximize(newMax, bb.maximumWorld)
+                }
+
+                const newCenter = Vector3.Center(newMin, newMax)
+                const centerDiff = currentCenter.subtract(newCenter)
+                root.position = oldRootPos.add(centerDiff)
+              }
+              
+              triggerHapticFeedback('snap')
+            }
+          }
+        }
+      }
+
       // Force update all matrices after rotation
       root.computeWorldMatrix(true)
       scene.meshes
@@ -1955,7 +2460,7 @@ export default function Page() {
       // Update placed model bounds after rotation
       updatePlacedModelBounds(root)
 
-      // Apply snap if enabled
+      // Apply position snap if enabled (after rotation is finalized)
       applyFinalSnap(root, scene)
 
       rotateDragRef.current = null
@@ -1969,25 +2474,42 @@ export default function Page() {
     }
 
     if (draggingRef.current) {
-      const { root, originalColor } = draggingRef.current
+      const { root, originalColor, isAccessory } = draggingRef.current
 
       // Snap to final target position
       if (dragTargetRef.current) {
         root.position = dragTargetRef.current.clone()
       }
 
-      // Apply final exact snap
-      applyFinalSnap(root, scene)
-
-      // === FINAL OBB COLLISION CHECK AND PUSH-OUT ===
-      // Check if model is still in collision and push it out
-      const finalCollision = checkAdvancedCollision(root, root.position, scene)
-      if (finalCollision.hasCollision && finalCollision.pushOutVector) {
-        resolveCollisionWithPushOut(root, finalCollision.pushOutVector, true)
+      // Apply final exact snap (skip for accessories - they stay at fixed height)
+      if (!isAccessory && settingsRef.current.snapItems) {
+        applyFinalSnap(root, scene)
       }
 
-      // Final check: ensure model is on ground (only if not stacked)
-      if (!finalCollision.canStack || finalCollision.stackTargetY === null) {
+      // === COLLISION PUSH-OUT ===
+      // IMPORTANT: When snap is enabled, we SKIP collision push-out entirely
+      // The snap system positions models correctly touching each other
+      // Push-out would undo the snap and separate them
+      if (!settingsRef.current.snapItems) {
+        const finalCollision = checkAdvancedCollision(root, root.position, scene)
+        if (finalCollision.hasCollision && finalCollision.pushOutVector) {
+          const pushMagnitude = finalCollision.pushOutVector.length()
+          if (pushMagnitude > 0.1) { // Only push if overlap > 10cm
+            if (isAccessory) {
+              const pushOut = finalCollision.pushOutVector.clone()
+              pushOut.y = 0
+              if (pushOut.lengthSquared() > 0.01) {
+                resolveCollisionWithPushOut(root, pushOut, true)
+              }
+            } else {
+              resolveCollisionWithPushOut(root, finalCollision.pushOutVector, true)
+            }
+          }
+        }
+      }
+
+      // Final check: ensure model is on ground
+      if (!isAccessory) {
         ensureModelOnGround(root, scene)
       }
 
@@ -2139,8 +2661,8 @@ export default function Page() {
     }
 
     const baseSnapDist = getSnapToleranceMeters()
-    // Use larger snap distance for easier snapping - 3x during drag release, 6x for auto placement
-    const minSnapDist = opts?.auto ? baseSnapDist * 6 : baseSnapDist * 3
+    // Use larger snap distance for easier snapping - 5x during drag release, 8x for auto placement
+    const minSnapDist = opts?.auto ? baseSnapDist * 8 : baseSnapDist * 5
     if (minSnapDist <= 0) {
       ensureModelOnGround(root, scene)
       return
@@ -2152,6 +2674,8 @@ export default function Page() {
       root.position.z += snapVec.z
       // Update bounds after snapping
       updatePlacedModelBounds(root)
+      // Trigger haptic feedback for snap
+      triggerHapticFeedback('snap')
     }
 
     // Ensure model stays on ground after snap
@@ -3541,6 +4065,8 @@ export default function Page() {
       const product = catalogProductsRef.current.find(p => p.id === modelId)
                     || allProductsRef.current.find(p => p.id === modelId)
       const isAccessory = product?.accessory ?? false
+      
+      console.log(`Adding model ${modelId}: isAccessory=${isAccessory}, product=`, product?.name)
 
       const template = await loadModelTemplate(modelId)
       const { meshes: templateMeshes } = template
@@ -3622,37 +4148,79 @@ export default function Page() {
       const sceneBounds = calculateSceneBounds()
       const gap = 0.1 // Small gap between models to prevent overlap
 
-      // ACCESSORY PLACEMENT: If this is an accessory, place it on top of the selected model
-      // or the nearest suitable model (seats, tables, etc.) using bounding-box alignment
+      // ACCESSORY PLACEMENT: If this is an accessory, place it on top of a SEAT model
+      // (not consoles, partitions, etc.) using bounding-box alignment
       if (isAccessory && placedModelsRef.current.length > 0) {
-        // Find target model to place accessory on top of
-        // Priority: 1) Currently selected model, 2) Last placed model with sufficient height
+        // Find target SEAT model to place accessory on top of
         let targetModel: PlacedModel | null = null
         
-        // First, try the currently selected model
-        if (selectedInstanceId) {
-          targetModel = placedModelsRef.current.find(m => m.id === selectedInstanceId) || null
+        // Helper to check if a model is a SEAT (not console, partition, screen, etc.)
+        const isSeatModel = (modelId: number): boolean => {
+          const prod = catalogProductsRef.current.find(p => p.id === modelId)
+                     || allProductsRef.current.find(p => p.id === modelId)
+          if (!prod) return false
+          const name = prod.name?.toUpperCase() || ''
+          // Only target SEAT models, not CONSOLE, PARTITION, SCREEN, TABLE, POWER, etc.
+          return name.includes('SEAT')
         }
         
-        // If no selected model or it's too small, find the best target
+        // First, try the currently selected model if it's a SEAT
+        if (selectedInstanceId) {
+          const selected = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+          if (selected && isSeatModel(selected.modelId)) {
+            targetModel = selected
+          }
+        }
+        
+        // If no selected seat, find the best SEAT target
         if (!targetModel) {
-          // Find models that are suitable for stacking (seats, tables - at least 30cm tall)
-          const stackableTargets = placedModelsRef.current.filter(m => {
-            const height = m.boundingBox.max.y - m.boundingBox.min.y
-            return height > 0.3 // At least 30cm tall
-          })
+          // Find SEAT models only (exclude consoles, partitions, accessories, etc.)
+          const seatTargets = placedModelsRef.current.filter(m => isSeatModel(m.modelId))
           
-          // Use the last placed stackable model
-          if (stackableTargets.length > 0) {
-            targetModel = stackableTargets[stackableTargets.length - 1]
+          // Use the last placed seat model
+          if (seatTargets.length > 0) {
+            targetModel = seatTargets[seatTargets.length - 1]
+          }
+        }
+
+        // If still no target, place on the highest non-accessory surface available
+        if (!targetModel) {
+          const candidates = placedModelsRef.current.filter(m => !m.isAccessory)
+          if (candidates.length > 0) {
+            targetModel = candidates.reduce((highest, m) => {
+              const hMax = highest.boundingBox.max.y
+              const mMax = m.boundingBox.max.y
+              return mMax > hMax ? m : highest
+            })
           }
         }
         
         if (targetModel) {
-          // Place accessory on top of target model using bounding boxes
-          const targetMin = targetModel.boundingBox.min
-          const targetMax = targetModel.boundingBox.max
-          const targetTopY = targetMax.y
+          // Get LIVE world-space bounding box from the target model's meshes
+          const targetMeshes = scene.meshes.filter(
+            m => (m.parent === targetModel.rootNode || m.parent?.parent === targetModel.rootNode) &&
+                 m.isVisible && !m.name?.includes('_bbox')
+          )
+          
+          let targetMin = targetModel.boundingBox.min.clone()
+          let targetMax = targetModel.boundingBox.max.clone()
+          
+          if (targetMeshes.length > 0) {
+            targetMeshes.forEach(m => m.computeWorldMatrix(true))
+            targetMin = targetMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+            targetMax = targetMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+            for (let i = 1; i < targetMeshes.length; i++) {
+              const bb = targetMeshes[i].getBoundingInfo().boundingBox
+              targetMin = Vector3.Minimize(targetMin, bb.minimumWorld)
+              targetMax = Vector3.Maximize(targetMax, bb.maximumWorld)
+            }
+          }
+
+          const targetTopY = getSeatSurfaceHeight(
+            targetModel.modelId,
+            targetMin.y,
+            targetMax.y
+          )
 
           // Accessory size in world space (after centering at origin)
           const accessoryHalfW = (instMax.x - instMin.x) / 2
@@ -3681,10 +4249,24 @@ export default function Page() {
           // Position so accessory's center aligns to desired center
           instanceRoot.position.x = desiredCenterX - (instMin.x + instMax.x) / 2
           instanceRoot.position.z = desiredCenterZ - (instMin.z + instMax.z) / 2
-          // Place bottom of accessory on top of target model
+          // Place bottom of accessory on the seat cushion surface
+          // After centering, instMin.y should be ~0, so we just set Y to targetTopY
+          // But we subtract instMin.y in case there's any offset left
           instanceRoot.position.y = targetTopY - instMin.y
 
-          console.log(`Placing accessory on top of ${targetModel.id} at Y=${targetTopY}`)
+          console.log(`Placing accessory on seat cushion: targetTopY=${targetTopY}, instMin.y=${instMin.y}, final position.y=${instanceRoot.position.y}`)
+          console.log(`Target model bounds: min.y=${targetMin.y}, max.y=${targetMax.y}`)
+        } else {
+          // No SEAT found - place accessory on the ground at origin or near scene
+          // User can drag it to desired location (ground or on top of models)
+          if (sceneBounds) {
+            // Place near the scene center
+            instanceRoot.position.x = (sceneBounds.min.x + sceneBounds.max.x) / 2
+            instanceRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
+          }
+          // Y = 0 means on ground (already set during initial positioning)
+          instanceRoot.position.y = -instMin.y // Ensure bottom is at ground level
+          console.log('No SEAT found - placing accessory on ground. Drag to move.')
         }
       } else if (sceneBounds && placedModelsRef.current.length > 0) {
         // We have existing models - snap edge to edge with small gap
@@ -4007,6 +4589,14 @@ export default function Page() {
         m.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
         updateBoundingBoxPosition(m.rootNode, scene)
         updatePlacedModelBounds(m.rootNode)
+      })
+    }
+
+    // Apply position snapping after rotation (if not being called during drag)
+    // Only apply snap for button-triggered rotations (exact 90° increments)
+    if (Math.abs(degrees) === 90 || Math.abs(degrees) === 180 || Math.abs(degrees) === 270) {
+      modelsToRotate.forEach(m => {
+        applyFinalSnap(m.rootNode, scene)
       })
     }
 

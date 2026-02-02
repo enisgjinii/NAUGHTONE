@@ -2,11 +2,22 @@ import fs from 'fs'
 import path from 'path'
 import { NextResponse } from 'next/server'
 import summaryData from '@/data/models-summary.json'
+import productsData from '@/data/products.json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
+
+// Type for products.json entries
+type ProductEntry = {
+  name: string
+  dimensions: string
+  line: string
+  file: string
+  accessory?: boolean
+  stackable?: boolean
+}
 
 const getThumbnailPath = (file: string): string | undefined => {
   if (!file) return undefined
@@ -47,27 +58,38 @@ export async function GET() {
       .filter(file => file.startsWith('P3/') && file.endsWith('.glb'))
       .sort((a, b) => a.localeCompare(b))
 
+    // Cast products.json to typed record
+    const productsRecord = productsData as Record<string, ProductEntry>
+
     const product1Files = p4Files.map((file, index) => {
+      const id = index + 1
       const filename = file.replace('P4/', '')
+      const productMeta = productsRecord[String(id)]
       return {
-        id: index + 1,
+        id,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
-        dimensions: '',
+        dimensions: productMeta?.dimensions || '',
         line: 'product1',
         file: `${MODELS_BASE_DIR}/${file}`,
         thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
+        accessory: productMeta?.accessory ?? false,
+        stackable: productMeta?.stackable ?? false,
       }
     })
 
     const product2Files = p3Files.map((file, index) => {
+      const id = 101 + index
       const filename = file.replace('P3/', '')
+      const productMeta = productsRecord[String(id)]
       return {
-        id: 101 + index,
+        id,
         name: filename.replace('.glb', '').replace(/-/g, ' '),
-        dimensions: '',
+        dimensions: productMeta?.dimensions || '',
         line: 'product2',
         file: `${MODELS_BASE_DIR}/${file}`,
         thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
+        accessory: productMeta?.accessory ?? false,
+        stackable: productMeta?.stackable ?? false,
       }
     })
 
