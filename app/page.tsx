@@ -3391,6 +3391,8 @@ export default function Page() {
       if (mesh.name === '__root__') return
       if (mesh instanceof Mesh) {
         mesh.bakeCurrentTransformIntoVertices()
+        // Refresh bounding info after baking transforms
+        mesh.refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
       }
     })
 
