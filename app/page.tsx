@@ -505,15 +505,40 @@ export default function Page() {
       return { bottomY: root.position.y, bottomOffset: 0 }
     }
 
-    meshes.forEach(m => m.computeWorldMatrix(true))
+    // Ensure root's world matrix is up-to-date first
+    root.computeWorldMatrix(true)
+    
+    // Then update all mesh world matrices and refresh their bounding info
+    meshes.forEach(m => {
+      m.computeWorldMatrix(true)
+      // Refresh bounding info to ensure minimumWorld/maximumWorld are accurate
+      if ('refreshBoundingInfo' in m) {
+        (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+      }
+    })
 
-    let bottomY = meshes[0].getBoundingInfo().boundingBox.minimumWorld.y
-    for (let i = 1; i < meshes.length; i++) {
-      const bb = meshes[i].getBoundingInfo().boundingBox
-      bottomY = Math.min(bottomY, bb.minimumWorld.y)
+    // Get the actual minimum Y from mesh bounding boxes
+    let bottomY = Infinity
+    meshes.forEach(m => {
+      const bb = m.getBoundingInfo().boundingBox
+      const minY = bb.minimumWorld.y
+      if (minY < bottomY) {
+        bottomY = minY
+      }
+    })
+    
+    if (bottomY === Infinity) {
+      return { bottomY: root.position.y, bottomOffset: 0 }
     }
 
-    return { bottomY, bottomOffset: bottomY - root.position.y }
+    // bottomOffset is how far below the root's Y position the mesh bottom is
+    // If bottomOffset is negative, the mesh bottom is ABOVE the root position
+    // If bottomOffset is positive, the mesh bottom is BELOW the root position  
+    const bottomOffset = bottomY - root.position.y
+    
+    console.log(`getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${bottomY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`)
+    
+    return { bottomY, bottomOffset }
   }
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
@@ -4485,14 +4510,60 @@ export default function Page() {
             findTopUpFacingSurfaceYAtXZ(scene, targetModel.rootNode, desiredCenterX, desiredCenterZ) ??
             fallbackSeatTopY
 
-          // Position so accessory's center aligns to desired center
-          instanceRoot.position.x = desiredCenterX - (instMin.x + instMax.x) / 2
-          instanceRoot.position.z = desiredCenterZ - (instMin.z + instMax.z) / 2
+          // Calculate current accessory center in world space
+          const currentCenterX = (instMin.x + instMax.x) / 2
+          const currentCenterZ = (instMin.z + instMax.z) / 2
+          
+          console.log(`Accessory placement debug:`)
+          console.log(`  Current center: (${currentCenterX.toFixed(3)}, ${currentCenterZ.toFixed(3)})`)
+          console.log(`  Desired center: (${desiredCenterX.toFixed(3)}, ${desiredCenterZ.toFixed(3)})`)
+          console.log(`  Current root pos: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`)
+          
+          // Move the root so that the accessory center ends up at the desired position
+          // The accessory center in world space is: root.position + (center offset from root)
+          // So: desiredCenter = root.position + centerOffset
+          // Therefore: root.position = desiredCenter - centerOffset
+          // But centerOffset = currentCenter - root.position (since currentCenter = root.position + centerOffset)
+          // So we need: root.position += (desiredCenter - currentCenter)
+          instanceRoot.position.x += (desiredCenterX - currentCenterX)
+          instanceRoot.position.z += (desiredCenterZ - currentCenterZ)
+          
+          console.log(`  New root pos after XZ: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`)
+          
+          // CRITICAL: Update world matrices BEFORE calculating bottom offset
+          // This ensures we get accurate world-space bounding box data
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
+          })
+          
           // Place bottom of accessory on the seat cushion surface.
-          // NOTE: Accessories often have a pivot above/below their visible geometry (e.g. QUL POWER),
-          // so we must align using the accessory's computed bottom offset, not the instance bbox min Y.
-          const { bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
+          // Get the current bottom Y and calculate offset needed
+          const { bottomY, bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
+          
+          console.log(`  Target surface Y: ${targetTopY.toFixed(3)}`)
+          console.log(`  Current bottom Y: ${bottomY.toFixed(3)}`)
+          console.log(`  Bottom offset: ${bottomOffset.toFixed(3)}`)
+          
+          // We want bottomY to equal targetTopY
+          // bottomY = root.position.y + bottomOffset
+          // targetTopY = new_root.position.y + bottomOffset
+          // new_root.position.y = targetTopY - bottomOffset
           instanceRoot.position.y = targetTopY - bottomOffset
+          
+          console.log(`  Final root Y: ${instanceRoot.position.y.toFixed(3)}`)
+          
+          // Update world matrices again after Y positioning
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
+          })
 
           console.log(
             `Placing accessory on seat surface: targetTopY=${targetTopY}, bottomOffset=${bottomOffset}, finalRootY=${instanceRoot.position.y}`
@@ -4501,13 +4572,47 @@ export default function Page() {
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
           // User can drag it to desired location (ground or on top of models)
+          
+          // Calculate current accessory center in world space
+          const currentCenterX = (instMin.x + instMax.x) / 2
+          const currentCenterZ = (instMin.z + instMax.z) / 2
+          
+          let desiredX = 0
+          let desiredZ = 0
+          
           if (sceneBounds) {
             // Place near the scene center
-            instanceRoot.position.x = (sceneBounds.min.x + sceneBounds.max.x) / 2
-            instanceRoot.position.z = (sceneBounds.min.z + sceneBounds.max.z) / 2
+            desiredX = (sceneBounds.min.x + sceneBounds.max.x) / 2
+            desiredZ = (sceneBounds.min.z + sceneBounds.max.z) / 2
           }
-          // Y = 0 means on ground (already set during initial positioning)
-          instanceRoot.position.y = -instMin.y // Ensure bottom is at ground level
+          
+          // Move the root so accessory center ends up at desired position
+          instanceRoot.position.x += (desiredX - currentCenterX)
+          instanceRoot.position.z += (desiredZ - currentCenterZ)
+          
+          // CRITICAL: Update world matrices BEFORE calculating ground position
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
+          })
+          
+          // Calculate the actual bottom offset using getAccessoryBottomData for consistency
+          const { bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
+          // Place bottom at ground level (Y = 0)
+          instanceRoot.position.y = 0 - bottomOffset
+          
+          // Update world matrices after Y positioning
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
+          })
+          
           console.log('No SEAT found - placing accessory on ground. Drag to move.')
         }
       } else if (sceneBounds && placedModelsRef.current.length > 0) {
@@ -4545,7 +4650,12 @@ export default function Page() {
 
       // Recompute bounds after positioning
       instanceRoot.computeWorldMatrix(true)
-      clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+      clonedMeshes.forEach(m => {
+        m.computeWorldMatrix(true)
+        if ('refreshBoundingInfo' in m) {
+          (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+        }
+      })
 
       if (clonedMeshes.length === 0) {
         console.error('No meshes available after positioning')
@@ -4574,7 +4684,9 @@ export default function Page() {
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
-            m.refreshBoundingInfo({})
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
           })
 
           // Recalculate bounds after ground adjustment
@@ -4598,7 +4710,9 @@ export default function Page() {
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
-            m.refreshBoundingInfo({})
+            if ('refreshBoundingInfo' in m) {
+              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
           })
 
           newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
