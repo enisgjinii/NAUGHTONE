@@ -20,6 +20,7 @@ import {
   PointerEventTypes,
   Plane,
   Matrix,
+  Ray,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
@@ -81,6 +82,12 @@ interface ModelGroup {
   id: string
   modelIds: string[] // Array of PlacedModel IDs in this group
   createdAt: number
+}
+
+interface SurfaceHit {
+  y: number
+  root: TransformNode
+  modelId?: number
 }
 
 // Store model templates
@@ -283,6 +290,8 @@ export default function Page() {
     originalColor: Map<AbstractMesh, any>
     isAccessory?: boolean // Accessories can move freely in Y
     modelId?: number
+    lastSurfaceY?: number
+    lastSurfaceModelId?: number
     groupedModels?: { // Track positions of other models in the group relative to the dragged model
       instanceId: string
       root: TransformNode
@@ -409,7 +418,11 @@ export default function Page() {
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([])
   const catalogProductsRef = useRef<Product[]>([])
   const allProductsRef = useRef<Product[]>([]) // All products from both lines for shared design loading
-  const SEAT_CUSHION_HEIGHT = 0.9 // 1 meter from ground for accessory placement
+  const SEAT_CUSHION_HEIGHT = 0.45 // 45cm from ground for accessory placement (seat cushion height)
+  // Keep this very small (or 0) so accessories don't visibly "float" above upholstery.
+  const ACCESSORY_SURFACE_OFFSET = 0
+  // Require a fairly horizontal surface to avoid snapping to sloped backrests.
+  const ACCESSORY_UP_NORMAL_THRESHOLD = 0.75
 
   const getProductById = (id: number) =>
     catalogProductsRef.current.find(p => p.id === id) ||
@@ -425,6 +438,82 @@ export default function Page() {
       return (minY + maxY) / 2
     }
     return cushionY
+  }
+
+  const getPlacedRootForMesh = (mesh: AbstractMesh, excludeRoot?: TransformNode) => {
+    let node: any = mesh
+    while (node) {
+      if (excludeRoot && node === excludeRoot) return null
+      if (node.metadata?.isPlacedRoot) {
+        return node as TransformNode
+      }
+      node = node.parent
+    }
+    return null
+  }
+
+  const isMeshUnderRoot = (mesh: AbstractMesh, root: TransformNode) => {
+    let node: any = mesh
+    while (node) {
+      if (node === root) return true
+      if (node.metadata?.isPlacedRoot) return false
+      node = node.parent
+    }
+    return false
+  }
+
+  // Casts a vertical ray down through a specific X/Z and returns the first upward-facing surface Y.
+  // This is more reliable than using the initial pick point (which may hit sloped backs/edges).
+  const findTopUpFacingSurfaceYAtXZ = (
+    scene: Scene,
+    placedRoot: TransformNode,
+    x: number,
+    z: number
+  ): number | null => {
+    const bounds = placedRoot.getHierarchyBoundingVectors()
+    const rayOrigin = new Vector3(x, bounds.max.y + 0.5, z)
+    const ray = new Ray(rayOrigin, new Vector3(0, -1, 0))
+
+    const verticalPicks = scene.multiPickWithRay(ray, mesh => {
+      if (!mesh.isVisible || mesh.name?.includes('_bbox') || mesh.name === 'ground') return false
+      return isMeshUnderRoot(mesh, placedRoot)
+    })
+
+    if (!verticalPicks || verticalPicks.length === 0) return null
+
+    for (const vPick of verticalPicks) {
+      if (!vPick?.hit || !vPick.pickedPoint) continue
+      const vNormal = vPick.getNormal(true)
+      if (!vNormal) continue
+      const upDot = Vector3.Dot(vNormal.normalize(), Vector3.Up())
+      if (upDot >= ACCESSORY_UP_NORMAL_THRESHOLD) {
+        return vPick.pickedPoint.y + ACCESSORY_SURFACE_OFFSET
+      }
+    }
+
+    return null
+  }
+
+  const getAccessoryBottomData = (root: TransformNode, scene: Scene) => {
+    const meshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
+    )
+    if (meshes.length === 0) {
+      return { bottomY: root.position.y, bottomOffset: 0 }
+    }
+
+    meshes.forEach(m => m.computeWorldMatrix(true))
+
+    let bottomY = meshes[0].getBoundingInfo().boundingBox.minimumWorld.y
+    for (let i = 1; i < meshes.length; i++) {
+      const bb = meshes[i].getBoundingInfo().boundingBox
+      bottomY = Math.min(bottomY, bb.minimumWorld.y)
+    }
+
+    return { bottomY, bottomOffset: bottomY - root.position.y }
   }
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
@@ -1062,6 +1151,13 @@ export default function Page() {
     const isAccessory = clickedModel?.isAccessory ?? false
     const modelId = clickedModel?.modelId
 
+    let lastSurfaceY: number | undefined
+    let lastSurfaceModelId: number | undefined
+    if (isAccessory) {
+      const { bottomY } = getAccessoryBottomData(foundRoot, scene)
+      lastSurfaceY = bottomY
+    }
+
     draggingRef.current = {
       root: foundRoot,
       offset: foundRoot.position.subtract(pickPoint),
@@ -1070,6 +1166,8 @@ export default function Page() {
       originalColor: originalColors,
       isAccessory,
       modelId,
+      lastSurfaceY,
+      lastSurfaceModelId,
       groupedModels: groupedModels.length > 0 ? groupedModels : undefined,
     }
     dragTargetRef.current = foundRoot.position.clone()
@@ -1409,64 +1507,123 @@ export default function Page() {
     return Math.max(5, snapCm) / 100 // Minimum 5cm snap tolerance
   }
 
-  // Find the surface height under the cursor for accessory placement
-  // Returns the surface Y height if cursor is over a model, null otherwise
-  const findSurfaceUnderCursor = (scene: Scene, excludeRoot: TransformNode): number | null => {
+  // Find the surface under the cursor for accessory placement
+  // Returns detailed surface info if cursor is over a model, null otherwise
+  const findSurfaceUnderCursor = (
+    scene: Scene,
+    excludeRoot: TransformNode
+  ): SurfaceHit | null => {
     const pointerX = scene.pointerX
     const pointerY = scene.pointerY
     const camera = cameraRef.current
     if (!camera) return null
-    
-    // Use Babylon's built-in picking to find what mesh is under the cursor
-    const pick = scene.pick(pointerX, pointerY, (mesh) => {
-      // Only pick visible meshes that are part of placed models (not the dragged one)
+
+    const picks = scene.multiPick(pointerX, pointerY, mesh => {
       if (!mesh.isVisible || mesh.name?.includes('_bbox') || mesh.name === 'ground') return false
-      
-      // Check if mesh belongs to a placed model (not the one being dragged)
-      let node: any = mesh
-      while (node) {
-        if (node === excludeRoot) return false // Skip the model being dragged
-        if (node.metadata?.isPlacedRoot) {
-          // Found a placed model - check if it's an accessory (skip accessories)
-          const model = placedModelsRef.current.find(m => m.rootNode === node)
-          if (model?.isAccessory) return false
-          return true
-        }
-        node = node.parent
-      }
-      return false
+
+      const placedRoot = getPlacedRootForMesh(mesh, excludeRoot)
+      if (!placedRoot) return false
+
+      const model = placedModelsRef.current.find(m => m.rootNode === placedRoot)
+      if (model?.isAccessory) return false
+      return true
     })
-    
-    if (pick?.hit && pick.pickedPoint) {
-      // For QUL POWER and similar accessories, we want to detect armrest surfaces
-      // Use the actual picked point Y instead of calculating seat surface
-      // This allows accessories to snap to armrests, backs, and other surfaces
-      
-      // Get the picked mesh's bounding box to find the local top surface
-      const pickedMesh = pick.pickedMesh
-      if (pickedMesh) {
-        pickedMesh.computeWorldMatrix(true)
-        const bb = pickedMesh.getBoundingInfo().boundingBox
-        const meshTopY = bb.maximumWorld.y
-        const meshBottomY = bb.minimumWorld.y
-        const meshCenterY = (meshTopY + meshBottomY) / 2
-        
-        // If we hit above the center of the mesh, snap to top surface
-        // Otherwise, snap to the picked point
-        if (pick.pickedPoint.y > meshCenterY) {
-          return meshTopY
-        }
-        
-        // For lower hits, find the closest horizontal surface
-        // Use the picked point Y with a small offset to place on surface
-        return pick.pickedPoint.y + 0.01
-      }
-      
-      // Fallback: use the picked point Y
-      return pick.pickedPoint.y
+
+    if (!picks || picks.length === 0) return null
+
+    type Candidate = {
+      pick: any
+      placedRoot: TransformNode
+      model?: PlacedModel
+      upDot: number | null
+      distance: number
     }
-    
-    return null
+
+    let best: Candidate | null = null
+    let fallback: Candidate | null = null
+
+    for (const pick of picks) {
+      if (!pick?.hit || !pick.pickedPoint || !pick.pickedMesh) continue
+      const placedRoot = getPlacedRootForMesh(pick.pickedMesh, excludeRoot)
+      if (!placedRoot) continue
+
+      const model = placedModelsRef.current.find(m => m.rootNode === placedRoot)
+      if (model?.isAccessory) continue
+
+      const distance =
+        typeof pick.distance === 'number'
+          ? pick.distance
+          : Vector3.Distance(camera.position, pick.pickedPoint)
+
+      const normal = pick.getNormal(true)
+      const upDot = normal ? Vector3.Dot(normal.normalize(), Vector3.Up()) : null
+
+      const candidate: Candidate = { pick, placedRoot, model, upDot, distance }
+
+      // Closest valid pick as a general fallback.
+      if (!fallback || candidate.distance < fallback.distance) {
+        fallback = candidate
+      }
+
+      // Prefer the "flattest" (most upward-facing) surface along the ray, even if it's not the closest.
+      if (candidate.upDot !== null) {
+        if (!best) {
+          best = candidate
+          continue
+        }
+        const bestUpDot = best.upDot ?? -1
+        if (
+          candidate.upDot > bestUpDot + 0.01 ||
+          (Math.abs(candidate.upDot - bestUpDot) <= 0.01 && candidate.distance < best.distance)
+        ) {
+          best = candidate
+        }
+      }
+    }
+
+    const chosen = best ?? fallback
+    if (!chosen) return null
+
+    const { pick, placedRoot, model: placedModel } = chosen
+    if (!pick?.pickedPoint) return null
+
+    // Refine with a vertical ray at the picked X/Z so we land on the true top surface.
+    const refinedY = findTopUpFacingSurfaceYAtXZ(scene, placedRoot, pick.pickedPoint.x, pick.pickedPoint.z)
+    if (refinedY !== null) {
+      return { y: refinedY, root: placedRoot, modelId: placedModel?.modelId }
+    }
+
+    const bounds = placedRoot.getHierarchyBoundingVectors()
+    const rayOrigin = new Vector3(pick.pickedPoint.x, bounds.max.y + 0.3, pick.pickedPoint.z)
+    const ray = new Ray(rayOrigin, new Vector3(0, -1, 0))
+    const verticalPicks = scene.multiPickWithRay(ray, mesh => {
+      if (!mesh.isVisible || mesh.name?.includes('_bbox') || mesh.name === 'ground') return false
+      return isMeshUnderRoot(mesh, placedRoot)
+    })
+
+    if (verticalPicks && verticalPicks.length > 0) {
+      const bestVertical =
+        verticalPicks.find(vPick => {
+          const vNormal = vPick.getNormal(true)
+          if (!vNormal) return false
+          const upDot = Vector3.Dot(vNormal.normalize(), Vector3.Up())
+          return upDot >= ACCESSORY_UP_NORMAL_THRESHOLD
+        }) ?? verticalPicks[0]
+
+      if (bestVertical?.pickedPoint) {
+        return {
+          y: bestVertical.pickedPoint.y + ACCESSORY_SURFACE_OFFSET,
+          root: placedRoot,
+          modelId: placedModel?.modelId,
+        }
+      }
+    }
+
+    const fallbackY = placedModel
+      ? getSeatSurfaceHeight(placedModel.modelId, bounds.min.y, bounds.max.y)
+      : bounds.max.y
+
+    return { y: fallbackY + ACCESSORY_SURFACE_OFFSET, root: placedRoot, modelId: placedModel?.modelId }
   }
 
   // Get the 4 floor-level edges of an OBB as line segments (rotation-aware)
@@ -2197,9 +2354,10 @@ export default function Page() {
       return
     }
 
-    if (!draggingRef.current) return
+    const dragState = draggingRef.current
+    if (!dragState) return
 
-    const { root, offset, planeY, originalColor, isAccessory } = draggingRef.current
+    const { root, offset, planeY, originalColor, isAccessory } = dragState
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
     
     // Check if Shift key is held for free 3D movement (accessories only)
@@ -2207,6 +2365,9 @@ export default function Page() {
     
     // For accessories, allow picking on any surface; for regular models, use floor plane
     let newPos: Vector3
+    let accessoryBottomOffset: number | null = null
+    let accessorySurfaceY: number | null = null
+    let accessorySurfaceModelId: number | undefined
     
     if (isAccessory && shiftHeld) {
       // FREE 3D MOVEMENT MODE (Shift held): Move on a plane facing the camera
@@ -2227,38 +2388,35 @@ export default function Page() {
     } else if (isAccessory) {
       // SMART ACCESSORY MODE: Detect surface under cursor and snap to it
       // This allows QUL POWER to snap to armrests, seat backs, or seat cushions
-      
-      // Get the accessory's current bottom Y in world space
-      const meshes = scene.meshes.filter(
-        m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
-      )
-      let accessoryBottomY = 0
-      if (meshes.length > 0) {
-        meshes.forEach(m => m.computeWorldMatrix(true))
-        accessoryBottomY = meshes[0].getBoundingInfo().boundingBox.minimumWorld.y
-        for (let i = 1; i < meshes.length; i++) {
-          const bb = meshes[i].getBoundingInfo().boundingBox
-          accessoryBottomY = Math.min(accessoryBottomY, bb.minimumWorld.y)
-        }
-      }
-      // The offset from root position to bottom of accessory
-      const bottomOffset = accessoryBottomY - root.position.y
-      
+
+      const bottomData = getAccessoryBottomData(root, scene)
+      accessoryBottomOffset = bottomData.bottomOffset
+
       // Try to find a surface under the cursor to snap to
-      const surfaceY = findSurfaceUnderCursor(scene, root)
-      
-      // Use detected surface height if found, otherwise use default
-      const targetHeight = surfaceY ?? SEAT_CUSHION_HEIGHT
-      
+      const surfaceHit = findSurfaceUnderCursor(scene, root)
+      if (surfaceHit) {
+        dragState.lastSurfaceY = surfaceHit.y
+        dragState.lastSurfaceModelId = surfaceHit.modelId
+        accessorySurfaceModelId = surfaceHit.modelId
+      }
+
+      // Use detected surface height if found, otherwise reuse last good surface height
+      const targetHeight =
+        surfaceHit?.y ??
+        dragState.lastSurfaceY ??
+        SEAT_CUSHION_HEIGHT
+
+      accessorySurfaceY = targetHeight
+
       // Calculate XZ position on the surface plane
       const plane = Plane.FromPositionAndNormal(new Vector3(0, targetHeight, 0), Vector3.Up())
       const distance = ray.intersectsPlane(plane)
       if (!distance) return
-      
+
       const pickPoint = ray.origin.add(ray.direction.scale(distance))
       newPos = pickPoint.add(offset)
       // Position the ROOT so that the BOTTOM of the accessory sits on the surface
-      newPos.y = targetHeight - bottomOffset
+      newPos.y = targetHeight - bottomData.bottomOffset
     } else {
       // Regular models: constrain to floor plane
       const plane = Plane.FromPositionAndNormal(new Vector3(0, planeY, 0), Vector3.Up())
@@ -2317,12 +2475,32 @@ export default function Page() {
         }
       })
     } else if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
-      // For accessories, blocking collisions should push to top of target instead
-      if (isAccessory && collisionResult.collidingModelId) {
+      // For accessories, blocking collisions should snap to the best available surface
+      if (isAccessory && collisionResult.collidingModelId && !shiftHeld) {
         const targetModel = placedModelsRef.current.find(m => m.id === collisionResult.collidingModelId)
         if (targetModel) {
-          const targetTop = targetModel.boundingBox.max.y
-          newPos.y = targetTop
+          let targetSurfaceY: number | null = null
+
+          if (accessorySurfaceY !== null && accessorySurfaceModelId === targetModel.modelId) {
+            targetSurfaceY = accessorySurfaceY
+          } else if (
+            dragState.lastSurfaceModelId === targetModel.modelId &&
+            dragState.lastSurfaceY !== undefined
+          ) {
+            targetSurfaceY = dragState.lastSurfaceY
+          } else {
+            targetSurfaceY = getSeatSurfaceHeight(
+              targetModel.modelId,
+              targetModel.boundingBox.min.y,
+              targetModel.boundingBox.max.y
+            )
+          }
+
+          const bottomOffset =
+            accessoryBottomOffset ?? getAccessoryBottomData(root, scene).bottomOffset
+
+          newPos.y = targetSurfaceY - bottomOffset
+
           // Apply green tint for valid stacking
           const feedbackColor = new Color3(0, 0.5, 0.3)
           meshes.forEach(mesh => {
@@ -2353,7 +2531,15 @@ export default function Page() {
         }
       })
       // Set Y position to stack on top of the target
-      newPos.y = collisionResult.stackTargetY
+      if (!isAccessory || !shiftHeld) {
+        if (isAccessory) {
+          const bottomOffset =
+            accessoryBottomOffset ?? getAccessoryBottomData(root, scene).bottomOffset
+          newPos.y = collisionResult.stackTargetY - bottomOffset
+        } else {
+          newPos.y = collisionResult.stackTargetY
+        }
+      }
       triggerHapticFeedback('snap')
     } else {
       // No collision - restore original colors and allow movement
@@ -2377,8 +2563,8 @@ export default function Page() {
     updateBoundingBoxPosition(root, scene)
 
     // Move grouped models along with the main model
-    if (draggingRef.current.groupedModels) {
-      draggingRef.current.groupedModels.forEach(grouped => {
+    if (dragState.groupedModels) {
+      dragState.groupedModels.forEach(grouped => {
         const groupedNewPos = root.position.add(grouped.relativePosition)
         grouped.root.position = groupedNewPos
         updateBoundingBoxPosition(grouped.root, scene)
@@ -4213,7 +4399,7 @@ export default function Page() {
             }
           }
 
-          const targetTopY = getSeatSurfaceHeight(
+          const fallbackSeatTopY = getSeatSurfaceHeight(
             targetModel.modelId,
             targetMin.y,
             targetMax.y
@@ -4232,26 +4418,85 @@ export default function Page() {
           const targetCenterX = (targetMin.x + targetMax.x) / 2
           const targetCenterZ = (targetMin.z + targetMax.z) / 2
 
-          const desiredCenterX = clamp(
-            targetCenterX,
-            targetMin.x + accessoryHalfW,
-            targetMax.x - accessoryHalfW
-          )
-          const desiredCenterZ = clamp(
-            targetCenterZ,
-            targetMin.z + accessoryHalfD,
-            targetMax.z - accessoryHalfD
-          )
+          // ADVANCED: Pick an initial placement point by sampling a grid of vertical rays over the target.
+          // Seat models include tall backrests; a naive bbox center can land on the back instead of the cushion.
+          const safeMinX = targetMin.x + accessoryHalfW
+          const safeMaxX = targetMax.x - accessoryHalfW
+          const safeMinZ = targetMin.z + accessoryHalfD
+          const safeMaxZ = targetMax.z - accessoryHalfD
+
+          const gridCount: number = 5
+          const expectedSurfaceY = fallbackSeatTopY
+          // Only consider hits reasonably close to the expected cushion/armrest height,
+          // to avoid selecting the backrest top (too high) or base geometry (too low).
+          const minSurfaceY = Math.max(targetMin.y + 0.1, expectedSurfaceY - 0.35)
+          const maxSurfaceY = Math.min(targetMax.y - 0.1, expectedSurfaceY + 0.35)
+
+          const axisSample = (min: number, max: number, idx: number) =>
+            gridCount === 1 ? (min + max) / 2 : min + (max - min) * (idx / (gridCount - 1))
+
+          let bestCushionSample: { x: number; z: number; y: number } | null = null
+
+          if (safeMaxX >= safeMinX && safeMaxZ >= safeMinZ) {
+            for (let xi = 0; xi < gridCount; xi++) {
+              const sampleX = axisSample(safeMinX, safeMaxX, xi)
+              for (let zi = 0; zi < gridCount; zi++) {
+                const sampleZ = axisSample(safeMinZ, safeMaxZ, zi)
+                const sampleY = findTopUpFacingSurfaceYAtXZ(
+                  scene,
+                  targetModel.rootNode,
+                  sampleX,
+                  sampleZ
+                )
+                if (sampleY === null) continue
+                if (sampleY < minSurfaceY || sampleY > maxSurfaceY) continue
+
+                if (!bestCushionSample) {
+                  bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
+                  continue
+                }
+
+                const bestScore = Math.abs(bestCushionSample.y - expectedSurfaceY)
+                const score = Math.abs(sampleY - expectedSurfaceY)
+
+                // Prefer the hit closest to the expected surface height (cushion/armrest),
+                // then prefer closer to the model's bbox center to avoid edge cases.
+                if (score < bestScore - 0.01) {
+                  bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
+                } else if (Math.abs(score - bestScore) <= 0.02) {
+                  const d =
+                    Math.abs(sampleX - targetCenterX) + Math.abs(sampleZ - targetCenterZ)
+                  const bestD =
+                    Math.abs(bestCushionSample.x - targetCenterX) +
+                    Math.abs(bestCushionSample.z - targetCenterZ)
+                  if (d < bestD) {
+                    bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
+                  }
+                }
+              }
+            }
+          }
+
+          const desiredCenterX = bestCushionSample?.x ?? clamp(targetCenterX, safeMinX, safeMaxX)
+          const desiredCenterZ = bestCushionSample?.z ?? clamp(targetCenterZ, safeMinZ, safeMaxZ)
+
+          const targetTopY =
+            bestCushionSample?.y ??
+            findTopUpFacingSurfaceYAtXZ(scene, targetModel.rootNode, desiredCenterX, desiredCenterZ) ??
+            fallbackSeatTopY
 
           // Position so accessory's center aligns to desired center
           instanceRoot.position.x = desiredCenterX - (instMin.x + instMax.x) / 2
           instanceRoot.position.z = desiredCenterZ - (instMin.z + instMax.z) / 2
-          // Place bottom of accessory on the seat cushion surface
-          // After centering, instMin.y should be ~0, so we just set Y to targetTopY
-          // But we subtract instMin.y in case there's any offset left
-          instanceRoot.position.y = targetTopY - instMin.y
+          // Place bottom of accessory on the seat cushion surface.
+          // NOTE: Accessories often have a pivot above/below their visible geometry (e.g. QUL POWER),
+          // so we must align using the accessory's computed bottom offset, not the instance bbox min Y.
+          const { bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
+          instanceRoot.position.y = targetTopY - bottomOffset
 
-          console.log(`Placing accessory on seat cushion: targetTopY=${targetTopY}, instMin.y=${instMin.y}, final position.y=${instanceRoot.position.y}`)
+          console.log(
+            `Placing accessory on seat surface: targetTopY=${targetTopY}, bottomOffset=${bottomOffset}, finalRootY=${instanceRoot.position.y}`
+          )
           console.log(`Target model bounds: min.y=${targetMin.y}, max.y=${targetMax.y}`)
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
@@ -4397,7 +4642,9 @@ export default function Page() {
       updateBoundingBoxColors(scene, instanceId, [])
 
       // Auto snap newly added model to nearest neighbor
-      applyFinalSnap(instanceRoot, scene, { auto: true })
+      if (!isAccessory) {
+        applyFinalSnap(instanceRoot, scene, { auto: true })
+      }
 
       // Add all meshes to shadow generator - creates unified shadow for entire model
       const shadowGen = shadowGeneratorRef.current
