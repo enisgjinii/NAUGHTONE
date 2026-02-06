@@ -1,10 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
+import fs from 'fs'
+import path from 'path'
 
 interface Attachment {
   filename: string
   content: string
   encoding?: string
+}
+
+// Load SMTP settings from admin-configured settings.json, falling back to env vars
+function getSmtpConfig() {
+  try {
+    const settingsPath = path.join(process.cwd(), 'data', 'settings.json')
+    if (fs.existsSync(settingsPath)) {
+      const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+      if (settings.smtpHost && settings.smtpUser && settings.smtpPass) {
+        return {
+          host: settings.smtpHost,
+          port: settings.smtpPort || 587,
+          user: settings.smtpUser,
+          pass: settings.smtpPass,
+          from: settings.smtpFrom || settings.smtpUser,
+          fromName: settings.smtpFromName || '',
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Error reading SMTP settings from settings.json:', err)
+  }
+  // Fallback to environment variables
+  return {
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: parseInt(process.env.SMTP_PORT || '587'),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
+    fromName: '',
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -21,21 +54,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email and subject are required' }, { status: 400 })
     }
 
-    // Create transporter - Configure with your email service
-    // For production, use environment variables
+    const smtpConfig = getSmtpConfig()
+
+    if (!smtpConfig.user || !smtpConfig.pass) {
+      return NextResponse.json(
+        { error: 'Email not configured. Please set up SMTP settings in the admin panel.' },
+        { status: 500 }
+      )
+    }
+
+    // Create transporter using admin-configured or env settings
     const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: parseInt(process.env.SMTP_PORT || '587'),
+      host: smtpConfig.host,
+      port: smtpConfig.port,
       secure: false,
       auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
+        user: smtpConfig.user,
+        pass: smtpConfig.pass,
       },
     })
 
+    // Format the from address with optional display name
+    const fromAddress = smtpConfig.fromName
+      ? `"${smtpConfig.fromName}" <${smtpConfig.from}>`
+      : smtpConfig.from
+
     // Prepare email options
     const mailOptions: nodemailer.SendMailOptions = {
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      from: fromAddress,
       to,
       subject,
       html: `

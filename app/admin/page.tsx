@@ -50,6 +50,9 @@ import {
   FileSpreadsheet,
   ArrowUpDown,
   Download,
+  Mail,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 import { Checkbox } from '@radix-ui/themes'
 import {
@@ -98,6 +101,12 @@ interface ConfigSettings {
   showMeasurements?: boolean
   showShadows?: boolean
   environmentIntensity?: number
+  smtpHost?: string
+  smtpPort?: number
+  smtpUser?: string
+  smtpPass?: string
+  smtpFrom?: string
+  smtpFromName?: string
   [key: string]: unknown
 }
 
@@ -136,6 +145,9 @@ export default function AdminPage() {
   const [activityLog, setActivityLog] = useState<{ action: string; time: Date; details: string }[]>(
     [{ action: 'System Started', time: new Date(), details: 'Admin panel initialized' }]
   )
+
+  // SMTP password visibility
+  const [showSmtpPass, setShowSmtpPass] = useState(false)
 
   // Sync Dimensions State
   const [isSyncingDimensions, setIsSyncingDimensions] = useState(false)
@@ -1458,6 +1470,136 @@ export default function AdminPage() {
                         </Card>
                       </Flex>
                     </Box>
+                  </Grid>
+
+                  <Separator my="6" size="4" />
+
+                  {/* EMAIL / SMTP SETTINGS */}
+                  <Flex align="center" gap="3" mb="6">
+                    <Box p="2" style={{ background: '#EFF6FF', borderRadius: '12px' }}>
+                      <Mail size={24} color="#3B82F6" />
+                    </Box>
+                    <Box>
+                      <Text size="4" weight="bold" as="div">
+                        Email Configuration
+                      </Text>
+                      <Text size="2" color="gray">
+                        Configure the SMTP server used to send configuration emails
+                      </Text>
+                    </Box>
+                  </Flex>
+
+                  <Grid columns="2" gap="6">
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        SMTP Host
+                      </Text>
+                      <TextField.Root
+                        size="3"
+                        placeholder="smtp.gmail.com"
+                        value={(configSettings.smtpHost as string) || ''}
+                        onChange={e =>
+                          setConfigSettings({ ...configSettings, smtpHost: e.target.value })
+                        }
+                      />
+                      <Text size="1" color="gray" mt="1">
+                        e.g. smtp.gmail.com, smtp.outlook.com
+                      </Text>
+                    </label>
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        SMTP Port
+                      </Text>
+                      <TextField.Root
+                        type="number"
+                        size="3"
+                        placeholder="587"
+                        value={(configSettings.smtpPort as number) || ''}
+                        onChange={e =>
+                          setConfigSettings({
+                            ...configSettings,
+                            smtpPort: parseInt(e.target.value) || 587,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        SMTP Username
+                      </Text>
+                      <TextField.Root
+                        size="3"
+                        placeholder="your-email@company.com"
+                        value={(configSettings.smtpUser as string) || ''}
+                        onChange={e =>
+                          setConfigSettings({ ...configSettings, smtpUser: e.target.value })
+                        }
+                      />
+                      <Text size="1" color="gray" mt="1">
+                        Usually your email address
+                      </Text>
+                    </label>
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        SMTP Password
+                      </Text>
+                      <Flex gap="2" align="center">
+                        <Box style={{ flex: 1 }}>
+                          <TextField.Root
+                            type={showSmtpPass ? 'text' : 'password'}
+                            size="3"
+                            placeholder="App password or SMTP password"
+                            value={(configSettings.smtpPass as string) || ''}
+                            onChange={e =>
+                              setConfigSettings({ ...configSettings, smtpPass: e.target.value })
+                            }
+                          />
+                        </Box>
+                        <IconButton
+                          size="3"
+                          variant="ghost"
+                          onClick={() => setShowSmtpPass(!showSmtpPass)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          {showSmtpPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </IconButton>
+                      </Flex>
+                      <Text size="1" color="gray" mt="1">
+                        For Gmail, use an App Password
+                      </Text>
+                    </label>
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        From Email Address
+                      </Text>
+                      <TextField.Root
+                        size="3"
+                        placeholder="noreply@company.com"
+                        value={(configSettings.smtpFrom as string) || ''}
+                        onChange={e =>
+                          setConfigSettings({ ...configSettings, smtpFrom: e.target.value })
+                        }
+                      />
+                      <Text size="1" color="gray" mt="1">
+                        The sender address shown to recipients
+                      </Text>
+                    </label>
+                    <label>
+                      <Text as="div" size="2" mb="2" weight="medium">
+                        From Name
+                      </Text>
+                      <TextField.Root
+                        size="3"
+                        placeholder="Naughtone Configurator"
+                        value={(configSettings.smtpFromName as string) || ''}
+                        onChange={e =>
+                          setConfigSettings({ ...configSettings, smtpFromName: e.target.value })
+                        }
+                      />
+                      <Text size="1" color="gray" mt="1">
+                        Display name shown alongside the email address
+                      </Text>
+                    </label>
                   </Grid>
 
                   <Box

@@ -63,6 +63,7 @@ import {
 
 import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
+import { SceneErrorBoundary } from '@/components/error-boundary'
 import modelsSummary from '@/data/models-summary.json'
 
 interface PlacedModel {
@@ -777,12 +778,25 @@ export default function Page() {
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
       stencil: true,
-      doNotHandleContextLost: true, // Faster - skip context lost handling
+      doNotHandleContextLost: false, // Enable context loss recovery to prevent white screen
     })
     engineRef.current = engine
 
     // Performance optimizations
     engine.enableOfflineSupport = false
+
+    // Handle WebGL context loss & restore to prevent white screen
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+    if (gl) {
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault()
+        console.warn('WebGL context lost - will attempt recovery')
+      })
+      canvas.addEventListener('webglcontextrestored', () => {
+        console.log('WebGL context restored - resuming render')
+        // Babylon handles the restore internally when doNotHandleContextLost is false
+      })
+    }
 
     const scene = new Scene(engine)
     sceneRef.current = scene
@@ -5982,7 +5996,7 @@ export default function Page() {
   const isBootstrapping = !sceneReady || catalogLoading
 
   return (
-    <>
+    <SceneErrorBoundary>
       <ToastNotification
         open={toast.open}
         onOpenChange={open => setToast({ ...toast, open })}
@@ -7398,6 +7412,6 @@ export default function Page() {
           </Box>
         )}
       </Box>
-    </>
+    </SceneErrorBoundary>
   )
 }

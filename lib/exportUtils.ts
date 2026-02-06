@@ -190,10 +190,15 @@ export async function generatePDF(
   // Reset text color
   pdf.setTextColor(0, 0, 0)
 
-  // Capture scene screenshot with specified quality
-  const { width, height } = qualityPresets[quality]
-  const imageBlob = await generateHighResImage(scene, width, height)
-  const imageUrl = URL.createObjectURL(imageBlob)
+  // Capture scene screenshot - use print-optimized resolution (2K for good print quality)
+  // Using 2560x1440 gives excellent print quality while keeping PDF size manageable (~3-8MB)
+  const pdfImageWidth = Math.min(qualityPresets[quality].width, 2560)
+  const pdfImageHeight = Math.min(qualityPresets[quality].height, 1440)
+  const rawImageBlob = await generateHighResImage(scene, pdfImageWidth, pdfImageHeight)
+  
+  // Compress to JPEG for dramatically smaller PDF (PNG ~30MB -> JPEG ~2-5MB)
+  const compressedBlob = await compressImageToJpeg(rawImageBlob, 0.85, 2560, 1440)
+  const imageUrl = URL.createObjectURL(compressedBlob)
 
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -218,8 +223,8 @@ export async function generatePDF(
         pdf.setFillColor(220, 220, 220)
         pdf.roundedRect(imgX + 2, imgY + 2, imgWidth, imgHeight, 2, 2, 'F')
         
-        // Add image with border
-        pdf.addImage(img, 'PNG', imgX, imgY, imgWidth, imgHeight)
+        // Add image with border - use JPEG format for smaller file size
+        pdf.addImage(img, 'JPEG', imgX, imgY, imgWidth, imgHeight, undefined, 'MEDIUM')
         pdf.setDrawColor(200, 200, 200)
         pdf.setLineWidth(0.5)
         pdf.roundedRect(imgX, imgY, imgWidth, imgHeight, 2, 2, 'S')
