@@ -831,19 +831,21 @@ export default function Page() {
 
     const scene = new Scene(engine)
     sceneRef.current = scene
-    scene.clearColor = new Color4(0.88, 0.88, 0.88, 1) // Grey background
+
+    // Clean light-grey background matching the ground for a seamless studio look
+    scene.clearColor = new Color4(0.92, 0.92, 0.93, 1)
 
     // Scene optimizations for faster loading
     scene.skipPointerMovePicking = true
-    scene.autoClear = false
+    scene.autoClear = true          // Must be true to properly clear every frame
     scene.autoClearDepthAndStencil = true
     scene.blockMaterialDirtyMechanism = true
-    scene.clearColor = new Color4(0.91, 0.91, 0.91, 1) // #E8E8E8 background
-    scene.fogMode = Scene.FOGMODE_EXP2
-    scene.fogColor = new Color3(0.8, 0.8, 0.8)
-    scene.fogDensity = 0.02
-    scene.fogColor = new Color3(0.91, 0.91, 0.91)
-    scene.fogDensity = 0.015 // Slightly reduced fog for clarity
+
+    // Subtle linear fog to softly blend the ground edges into the background
+    scene.fogMode = Scene.FOGMODE_LINEAR
+    scene.fogColor = new Color3(0.92, 0.92, 0.93)
+    scene.fogStart = 30   // Fog begins 30 units from camera
+    scene.fogEnd   = 80   // Fully fogged at 80 units
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -905,9 +907,6 @@ export default function Page() {
     shadowGeneratorRef.current = shadowGenerator
     scene.shadowsEnabled = true
 
-    // Grey background like reference
-    scene.clearColor = new Color4(0.88, 0.88, 0.88, 1)
-
     // Environment intensity
     scene.environmentIntensity = Math.max(1.0, settings.environmentIntensity)
 
@@ -921,8 +920,9 @@ export default function Page() {
     // Grey ground material matching background
     const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
-    groundMat.diffuseColor = new Color3(0.88, 0.88, 0.88)
+    groundMat.diffuseColor = new Color3(0.92, 0.92, 0.93)
     groundMat.specularColor = new Color3(0, 0, 0)
+    groundMat.emissiveColor = new Color3(0.08, 0.08, 0.08) // Slight self-illumination so ground never goes pitch dark
     groundMat.backFaceCulling = false
     ground.material = groundMat
 
