@@ -323,6 +323,7 @@ export default function Page() {
   const [placementMode] = useState<'right' | 'left' | 'alternate'>('right')
   const [showMaterialPicker, setShowMaterialPicker] = useState(false)
   const [modelMaterials, setModelMaterials] = useState<Record<string, string>>({})
+  const lastSelectedFabricRef = useRef<string | null>(null) // Remember last chosen fabric for new modules
   const [showDocs, setShowDocs] = useState(false)
 
   // Keep modelGroupsRef in sync with modelGroups state
@@ -4816,6 +4817,11 @@ export default function Page() {
       placedModelsRef.current = [...placedModelsRef.current, placedModel]
       setPlacedCounts(prev => ({ ...prev, [modelId]: count }))
 
+      // Auto-apply last selected fabric to the new model
+      if (lastSelectedFabricRef.current) {
+        await applyMaterial(lastSelectedFabricRef.current, { instanceId, silent: true })
+      }
+
       // Clear preview
       clearPreview()
 
@@ -5199,13 +5205,17 @@ export default function Page() {
     return Math.round(degrees / step) * step
   }
 
-  // Apply material to selected model
-  const applyMaterial = async (texturePath: string) => {
+  // Apply material to a model (defaults to selected model, can target any instance)
+  const applyMaterial = async (texturePath: string, options?: { instanceId?: string; silent?: boolean }) => {
     const scene = sceneRef.current
-    if (!scene || !selectedInstanceId) return
+    const targetInstanceId = options?.instanceId || selectedInstanceId
+    if (!scene || !targetInstanceId) return
 
-    const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+    const model = placedModelsRef.current.find(m => m.id === targetInstanceId)
     if (!model) return
+
+    // Remember the last chosen fabric so new modules get the same one
+    lastSelectedFabricRef.current = texturePath
 
     const { Texture, StandardMaterial } = await import('@babylonjs/core')
 
@@ -5242,7 +5252,7 @@ export default function Page() {
     })
 
     targetMeshes.forEach((mesh, index) => {
-      const matName = `${selectedInstanceId}_fabric_${index}`
+      const matName = `${targetInstanceId}_fabric_${index}`
 
       // Check if mesh has UV coordinates
       const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
@@ -5412,16 +5422,18 @@ export default function Page() {
     const fabricName = texturePath.replace('_TILE.jpg', '').replace('.jpg', '')
     setModelMaterials(prev => ({
       ...prev,
-      [selectedInstanceId]: fabricName,
+      [targetInstanceId]: fabricName,
     }))
 
-    setShowMaterialPicker(false)
-    setToast({
-      open: true,
-      title: 'Fabric Applied',
-      description: `Applied ${fabricName} texture`,
-      type: 'success',
-    })
+    if (!options?.silent) {
+      setShowMaterialPicker(false)
+      setToast({
+        open: true,
+        title: 'Fabric Applied',
+        description: `Applied ${fabricName} texture`,
+        type: 'success',
+      })
+    }
   }
 
   // Clear all
