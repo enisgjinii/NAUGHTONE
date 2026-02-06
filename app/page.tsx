@@ -108,6 +108,9 @@ const preloadTexture = (src: string) => {
   preloadedTextures.add(src)
 }
 
+// Toggle verbose console logging for debugging (off in production for performance)
+const enableDebugLogging = false
+
 // Lazy Material Card with skeleton loading
 const LazyMaterialCard = memo(function LazyMaterialCard({
   texture,
@@ -310,6 +313,28 @@ export default function Page() {
   const isDraggingRef = useRef(false)
   const shadowGeneratorRef = useRef<any>(null)
   const directionalLightRef = useRef<DirectionalLight | null>(null)
+  const measurementRef = useRef<{
+    root: TransformNode | null
+    labels: Record<string, { plane: Mesh; texture: any; lastText?: string }>
+  }>({ root: null, labels: {} })
+  const measurementRafRef = useRef<number | null>(null)
+
+  const disposeMeasurementHelpers = () => {
+    const measurement = measurementRef.current
+    if (measurement.root) {
+      measurement.root.getChildMeshes().forEach(m => m.dispose())
+      measurement.root.dispose()
+    }
+    measurementRef.current = { root: null, labels: {} }
+  }
+
+  const requestMeasurementUpdate = () => {
+    if (measurementRafRef.current !== null) return
+    measurementRafRef.current = window.requestAnimationFrame(() => {
+      measurementRafRef.current = null
+      updateTotalDimensions()
+    })
+  }
 
   const [activeTab, setActiveTab] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
@@ -538,7 +563,11 @@ export default function Page() {
     // If bottomOffset is positive, the mesh bottom is BELOW the root position  
     const bottomOffset = bottomY - root.position.y
     
-    console.log(`getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${bottomY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`)
+    if (enableDebugLogging) {
+      console.log(
+        `getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${bottomY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`
+      )
+    }
     
     return { bottomY, bottomOffset }
   }
@@ -2612,7 +2641,7 @@ export default function Page() {
     }
 
     // Update measurements during drag
-    updateTotalDimensions()
+    requestMeasurementUpdate()
   }
 
   // Handle pointer up
@@ -3091,139 +3120,152 @@ export default function Page() {
     const scene = sceneRef.current
     if (!scene) return
 
-    // Remove existing total dimension displays
-    const existingTotal = scene.getTransformNodeByName('__totalDimensions')
-    if (existingTotal) {
-      existingTotal.getChildMeshes().forEach(m => m.dispose())
-      existingTotal.dispose()
+    const legacyRoot = scene.getTransformNodeByName('__totalDimensions')
+    if (legacyRoot && legacyRoot !== measurementRef.current.root) {
+      legacyRoot.getChildMeshes().forEach(m => m.dispose())
+      legacyRoot.dispose()
     }
 
-    if (placedModelsRef.current.length === 0 || !settings.showMeasurements) return
+    if (placedModelsRef.current.length === 0 || !settings.showMeasurements) {
+      disposeMeasurementHelpers()
+      return
+    }
 
-    // Calculate total bounds
     const bounds = calculateSceneBounds()
-    if (!bounds) return
+    if (!bounds) {
+      disposeMeasurementHelpers()
+      return
+    }
 
     const { min, max } = bounds
     const width = max.x - min.x
     const height = max.y - min.y
     const depth = max.z - min.z
 
-    const { DynamicTexture } = require('@babylonjs/core')
-    const { StandardMaterial } = require('@babylonjs/core')
+    const { DynamicTexture, StandardMaterial } = require('@babylonjs/core')
+
+    let totalRoot = measurementRef.current.root
+    if (!totalRoot || (totalRoot as any).isDisposed?.()) {
+      totalRoot = new TransformNode('__totalDimensions', scene)
+      measurementRef.current.root = totalRoot
+    }
 
     const center = Vector3.Center(min, max)
     const camera = cameraRef.current
     const isFront = camera ? camera.position.z >= center.z : true
     const isRight = camera ? camera.position.x >= center.x : true
     const baseOffset = Math.max(0.25, Math.min(0.8, Math.max(width, depth) * 0.12))
-    const offset = baseOffset // Distance from the model to avoid overlap
+    const offset = baseOffset
     const labelOffset = baseOffset + 0.1
-    const tickSize = 0.05 // Size of the end ticks
-    const lineColor = new Color3(0, 0, 0) // Black
-    const totalRoot = new TransformNode('__totalDimensions', scene)
+    const tickSize = 0.05
+    const lineColor = new Color3(0, 0, 0)
 
-    // Helper to create persistent line
-    const createLine = (name: string, points: Vector3[]) => {
+    const ensureLine = (name: string, points: Vector3[]) => {
+      const existing = scene.getMeshByName(name) as Mesh | null
+      if (existing) {
+        MeshBuilder.CreateLines(name, { points, instance: existing as any })
+        existing.parent = totalRoot
+        ;(existing as any).color = lineColor
+        existing.isPickable = false
+        existing.renderingGroupId = 2
+        return existing
+      }
+
       const mesh = MeshBuilder.CreateLines(name, { points, updatable: true }, scene)
-      mesh.color = lineColor
+      ;(mesh as any).color = lineColor
       mesh.parent = totalRoot
+      mesh.isPickable = false
+      mesh.renderingGroupId = 2
       return mesh
     }
 
-    // Helper to create text label
-    const createLabel = (
+    const getLabel = (key: string) => {
+      const cached = measurementRef.current.labels[key]
+      if (cached && !cached.plane.isDisposed()) {
+        cached.plane.parent = totalRoot
+        return cached
+      }
+
+      const plane = MeshBuilder.CreatePlane(`label_${key}`, { width: 0.85, height: 0.24 }, scene)
+      plane.renderingGroupId = 2
+      plane.isPickable = false
+      plane.parent = totalRoot
+
+      const texture = new DynamicTexture(`label_tex_${key}`, { width: 256, height: 96 }, scene)
+      texture.hasAlpha = true
+      const mat = new StandardMaterial(`label_mat_${key}`, scene)
+      mat.diffuseTexture = texture
+      ;(mat as any).useAlphaFromDiffuseTexture = true
+      mat.emissiveColor = new Color3(0, 0, 0)
+      mat.disableLighting = true
+      mat.backFaceCulling = false
+      ;(mat as any).disableDepthWrite = true
+      plane.material = mat
+
+      measurementRef.current.labels[key] = { plane, texture, lastText: '' }
+      return measurementRef.current.labels[key]
+    }
+
+    const updateLabel = (
+      key: string,
       text: string,
       position: Vector3,
       opts?: { flat?: boolean; rotationY?: number }
     ) => {
-      const uid = Math.floor(Math.random() * 1000000)
-      const labelPlane = MeshBuilder.CreatePlane(
-        `label_${uid}`,
-        { width: 0.85, height: 0.24 },
-        scene
-      )
-      labelPlane.position = position.clone()
+      const label = getLabel(key)
+      const { plane, texture } = label
 
-      // Ensure labels render on top of geometry so they don't get occluded
-      labelPlane.renderingGroupId = 2
-      labelPlane.isPickable = false
-      labelPlane.parent = totalRoot
+      plane.parent = totalRoot
+      plane.position.copyFrom(position)
+      plane.renderingGroupId = 2
+      plane.isPickable = false
 
-      // Use a larger dynamic texture for crisp text
-      const texture = new DynamicTexture(`label_tex_${uid}`, { width: 256, height: 96 }, scene)
-      texture.hasAlpha = true
-      const ctx = texture.getContext()
-      ctx.clearRect(0, 0, 256, 96)
-
-      // Use the project's UI font but much smaller and lighter for a subtle, non-overlapping look
-      ctx.font = '300 24px "Montserrat", sans-serif'
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-
-      // Add a small whitespace buffer or shadow for readability if needed (optional)
-      // ctx.shadowColor = "rgba(255, 255, 255, 0.8)";
-      // ctx.shadowBlur = 4;
-
-      ctx.fillText(text, 128, 48)
-      texture.update()
-
-      const mat = new StandardMaterial(`label_mat_${uid}`, scene)
-      mat.diffuseTexture = texture
-      // Use the alpha channel of the diffuse texture for transparency
-      ;(mat as any).useAlphaFromDiffuseTexture = true
-      mat.emissiveColor = new Color3(0.0, 0.0, 0.0) // Self-illuminated to be visible regardless of lighting
-      mat.disableLighting = true
-      mat.backFaceCulling = false
-      // Draw labels on top of the scene by disabling depth write
-      ;(mat as any).disableDepthWrite = true
-      labelPlane.material = mat
-
-      // Orientation Logic
       if (opts?.flat) {
-        // Flat on ground (X-Z plane).
-        // rotation.x = Math.PI/2 makes it flat.
-        // rotation.y controls orientation on the ground.
-        labelPlane.rotation.x = Math.PI / 2
-        labelPlane.rotation.y = opts.rotationY ?? 0
-
-        // Small lift to avoid z-fighting
-        labelPlane.position.y = Math.max(position.y, min.y + 0.02)
+        plane.billboardMode = 0
+        plane.rotation.x = Math.PI / 2
+        plane.rotation.y = opts.rotationY ?? 0
+        plane.rotation.z = 0
+        plane.position.y = Math.max(position.y, min.y + 0.02)
       } else {
-        // Upright (Billboard usually, but we want fixed orientation for cleaner look if aligned)
-        // For height, we usually want it facing the camera or fixed side.
-        // Let's use BillboardMode.Y for Height so it's always readable but upright.
-        labelPlane.billboardMode = 2 // BillboardMode.Y
+        plane.billboardMode = 2
+        plane.rotation.x = 0
+        plane.rotation.y = 0
+        plane.rotation.z = 0
       }
 
-      return labelPlane
+      if (label.lastText !== text) {
+        const ctx = texture.getContext()
+        ctx.clearRect(0, 0, 256, 96)
+        ctx.font = '300 24px "Montserrat", sans-serif'
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(text, 128, 48)
+        texture.update()
+        label.lastText = text
+      }
     }
 
-    // --- WIDTH (Along X axis, static position at front) ---
-    // Line along X axis, always at the front (max Z) regardless of camera rotation
     const widthY = min.y
     const widthZ = isFront ? max.z + offset : min.z - offset
 
-    createLine('totalDim_width', [
+    ensureLine('totalDim_width', [
       new Vector3(min.x, widthY, widthZ),
       new Vector3(max.x, widthY, widthZ),
     ])
 
-    // Ticks for Width (Vertical)
-    createLine('totalDim_width_tick1', [
+    ensureLine('totalDim_width_tick1', [
       new Vector3(min.x, widthY - tickSize, widthZ),
       new Vector3(min.x, widthY + tickSize, widthZ),
     ])
 
-    createLine('totalDim_width_tick2', [
+    ensureLine('totalDim_width_tick2', [
       new Vector3(max.x, widthY - tickSize, widthZ),
       new Vector3(max.x, widthY + tickSize, widthZ),
     ])
 
-    // Width Label - Aligned with X axis, positioned further away
-    // Text should run left-to-right along the line.
-    createLabel(
+    updateLabel(
+      'width',
       formatMeasurement(width),
       new Vector3((min.x + max.x) / 2, min.y, widthZ + (isFront ? labelOffset : -labelOffset)),
       {
@@ -3232,57 +3274,50 @@ export default function Page() {
       }
     )
 
-    // --- HEIGHT (Along Y axis, static position at left-front corner) ---
-    // Line along Y axis, always at the left-front corner regardless of camera rotation
     const heightX = isRight ? min.x - offset : max.x + offset
     const heightZ = isFront ? max.z + offset : min.z - offset
 
-    createLine('totalDim_height', [
+    ensureLine('totalDim_height', [
       new Vector3(heightX, min.y, heightZ),
       new Vector3(heightX, max.y, heightZ),
     ])
 
-    // Ticks for Height (Horizontal along X)
-    createLine('totalDim_height_tick1', [
+    ensureLine('totalDim_height_tick1', [
       new Vector3(heightX - tickSize, min.y, heightZ),
       new Vector3(heightX + tickSize, min.y, heightZ),
     ])
 
-    createLine('totalDim_height_tick2', [
+    ensureLine('totalDim_height_tick2', [
       new Vector3(heightX - tickSize, max.y, heightZ),
       new Vector3(heightX + tickSize, max.y, heightZ),
     ])
 
-    // Height Label - Upright, next to line, positioned further away
-    createLabel(
+    updateLabel(
+      'height',
       formatMeasurement(height),
       new Vector3(heightX + (isRight ? -labelOffset : labelOffset), (min.y + max.y) / 2, heightZ)
     )
 
-    // --- DEPTH (Along Z axis, static position at right side) ---
-    // Line along Z axis, always at the right (max X) regardless of camera rotation
     const depthX = isRight ? max.x + offset : min.x - offset
     const depthY = min.y
 
-    createLine('totalDim_depth', [
+    ensureLine('totalDim_depth', [
       new Vector3(depthX, depthY, min.z),
       new Vector3(depthX, depthY, max.z),
     ])
 
-    // Ticks for Depth (Horizontal along X)
-    createLine('totalDim_depth_tick1', [
+    ensureLine('totalDim_depth_tick1', [
       new Vector3(depthX - tickSize, depthY, min.z),
       new Vector3(depthX + tickSize, depthY, min.z),
     ])
 
-    createLine('totalDim_depth_tick2', [
+    ensureLine('totalDim_depth_tick2', [
       new Vector3(depthX - tickSize, depthY, max.z),
       new Vector3(depthX + tickSize, depthY, max.z),
     ])
 
-    // Depth Label - Aligned with Z axis, positioned further away
-    // Text should run along Z axis.
-    createLabel(
+    updateLabel(
+      'depth',
       formatMeasurement(depth),
       new Vector3(depthX + (isRight ? labelOffset : -labelOffset), depthY, (min.z + max.z) / 2),
       {
@@ -3297,19 +3332,13 @@ export default function Page() {
     const camera = cameraRef.current
     if (!camera) return
 
-    let rafId = 0
     const handle = camera.onViewMatrixChangedObservable.add(() => {
       if (!settingsRef.current.showMeasurements) return
-      if (rafId) return
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0
-        updateTotalDimensions()
-      })
+      requestMeasurementUpdate()
     })
 
     return () => {
       camera.onViewMatrixChangedObservable.remove(handle)
-      if (rafId) window.cancelAnimationFrame(rafId)
     }
   }, [sceneReady])
 
@@ -3346,7 +3375,11 @@ export default function Page() {
 
   // Measurement visibility effect
   useEffect(() => {
-    updateTotalDimensions()
+    if (!settings.showMeasurements) {
+      disposeMeasurementHelpers()
+      return
+    }
+    requestMeasurementUpdate()
   }, [settings.showMeasurements, settings.useImperialUnits])
 
   // Load model template
@@ -3369,7 +3402,9 @@ export default function Page() {
     if (!product && allProductsRef.current.length > 0) {
       product = allProductsRef.current.find(p => p.id === modelId)
       if (product) {
-        console.log(`Model ${modelId} found in different product line: ${product.line}`)
+        if (enableDebugLogging) {
+          console.log(`Model ${modelId} found in different product line: ${product.line}`)
+        }
       }
     }
     
@@ -3378,7 +3413,9 @@ export default function Page() {
     let modelPath: string
     if (productFile) {
       modelPath = productFile.startsWith('/') ? productFile : `/${productFile}`
-      console.log(`Loading model ${modelId} from catalog: ${modelPath}`)
+      if (enableDebugLogging) {
+        console.log(`Loading model ${modelId} from catalog: ${modelPath}`)
+      }
     } else {
       // Fallback if catalog entry is missing
       const modelNum = modelId > 100 ? modelId - 100 : modelId
@@ -3413,11 +3450,12 @@ export default function Page() {
 
     const meshes = result.meshes.filter(m => m.name !== '__root__') as AbstractMesh[]
 
-    // Log all mesh names for debugging
-    console.log('🔍 === MESH NAMES IN MODEL ===')
-    meshes.forEach(mesh => {
-      console.log(`  Mesh: "${mesh.name}" | Material: "${mesh.material?.name || 'none'}"`)
-    })
+    if (enableDebugLogging) {
+      console.log('🔍 === MESH NAMES IN MODEL ===')
+      meshes.forEach(mesh => {
+        console.log(`  Mesh: "${mesh.name}" | Material: "${mesh.material?.name || 'none'}"`)
+      })
+    }
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
@@ -3426,7 +3464,9 @@ export default function Page() {
       targetMeshes.forEach(mesh => {
         if (!mesh?.name?.includes('Solid6')) return
 
-        console.log(`    🎨 Applying Kvadrat-Moss texture to Solid6 mesh: "${mesh.name}"`)
+        if (enableDebugLogging) {
+          console.log(`    🎨 Applying Kvadrat-Moss texture to Solid6 mesh: "${mesh.name}"`)
+        }
 
         const fabricMat = new StandardMaterial(`solid6Fabric_${mesh.name}`, scene)
         const texture = new Texture(
@@ -3539,7 +3579,9 @@ export default function Page() {
       targetMeshes.forEach(mesh => {
         if (!mesh?.name?.includes('Solid4')) return
 
-        console.log(`    🪵 Applying Oak Wood texture to Solid4 mesh: "${mesh.name}"`)
+        if (enableDebugLogging) {
+          console.log(`    🪵 Applying Oak Wood texture to Solid4 mesh: "${mesh.name}"`)
+        }
 
         const woodMat = new StandardMaterial(`solid4Wood_${mesh.name}`, scene)
         const texture = new Texture(
@@ -3672,21 +3714,27 @@ export default function Page() {
     const applyNamedMaterials = async (targetMeshes: AbstractMesh[]) => {
       const { StandardMaterial, Texture } = require('@babylonjs/core')
 
-      console.log('🎨 === APPLYING NAMED MATERIALS ===')
-      console.log(`Processing ${targetMeshes.length} meshes`)
+      if (enableDebugLogging) {
+        console.log('🎨 === APPLYING NAMED MATERIALS ===')
+        console.log(`Processing ${targetMeshes.length} meshes`)
+      }
 
       for (const mesh of targetMeshes) {
         const originalMaterialName = mesh.material?.name || ''
         const matName = originalMaterialName.toLowerCase()
         let materialKind: 'fabric' | 'wood' | 'plastic' | 'default' = 'default'
 
-        console.log(
-          `  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`
-        )
+        if (enableDebugLogging) {
+          console.log(
+            `  Mesh: "${mesh.name}" | Material: "${originalMaterialName}" | matName: "${matName}"`
+          )
+        }
 
         // Plastic - Black material OR just "Black" material
         if (matName.includes('plastic') && matName.includes('black') || matName === 'black') {
-          console.log(`    ✅ Matched: Black / Plastic - Black`)
+          if (enableDebugLogging) {
+            console.log(`    ✅ Matched: Black / Plastic - Black`)
+          }
           const blackMat = new StandardMaterial(`plasticBlack_${mesh.name}`, scene)
           blackMat.diffuseColor = new Color3(0.02, 0.02, 0.02)
           blackMat.specularColor = new Color3(0.3, 0.3, 0.3)
@@ -3696,7 +3744,9 @@ export default function Page() {
           materialKind = 'plastic'
         } else if (matName.includes('kvadrat') && matName.includes('moss') || matName === 'fabric') {
           // Kvadrat - Moss 0012 material OR Fabric material
-          console.log(`    ✅ Matched: Fabric (Kvadrat-Moss)`)
+          if (enableDebugLogging) {
+            console.log(`    ✅ Matched: Fabric (Kvadrat-Moss)`)
+          }
           const fabricMat = new StandardMaterial(`kvadratMoss_${mesh.name}`, scene)
           const texture = new Texture(
             '/textures/Kvadrat-Moss-0012-Diffuse-01.jpg',
@@ -3813,7 +3863,9 @@ export default function Page() {
           materialKind = 'fabric'
         } else if (matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')) {
           // P4- Oak material - Oak Wood texture (same approach as applyMaterial)
-          console.log(`    ✅ Matched: P4- Oak (wood)`)
+          if (enableDebugLogging) {
+            console.log(`    ✅ Matched: P4- Oak (wood)`)
+          }
           
           const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
           const woodTexture = new Texture(
@@ -3834,7 +3886,9 @@ export default function Page() {
           })
 
           // Always regenerate UVs for Oak material (the original UVs were for embedded texture)
-          console.log(`    Regenerating UVs for Oak material on "${mesh.name}"`)
+          if (enableDebugLogging) {
+            console.log(`    Regenerating UVs for Oak material on "${mesh.name}"`)
+          }
           if (mesh.geometry) {
             try {
               const positions = mesh.getVerticesData('position')
@@ -3893,10 +3947,14 @@ export default function Page() {
                   uvs.push(u, v)
                 }
                 mesh.setVerticesData('uv', uvs, true) // true = updateable
-                console.log(`    ✅ Generated new UVs for "${mesh.name}"`)
+                if (enableDebugLogging) {
+                  console.log(`    ✅ Generated new UVs for "${mesh.name}"`)
+                }
               }
             } catch (e) {
-              console.log(`    ⚠️ Failed to generate UVs for "${mesh.name}":`, e)
+              if (enableDebugLogging) {
+                console.log(`    ⚠️ Failed to generate UVs for "${mesh.name}":`, e)
+              }
             }
           }
 
@@ -3914,7 +3972,9 @@ export default function Page() {
           }
           finalScale = Math.max(finalScale, 2.0)
 
-          console.log(`    Texture scale for "${mesh.name}": ${finalScale} (maxDim: ${maxDim})`)
+          if (enableDebugLogging) {
+            console.log(`    Texture scale for "${mesh.name}": ${finalScale} (maxDim: ${maxDim})`)
+          }
 
           woodTexture.uScale = finalScale
           woodTexture.vScale = finalScale
@@ -3931,9 +3991,13 @@ export default function Page() {
           woodMat.twoSidedLighting = true
           mesh.material = woodMat
           materialKind = 'wood'
-          console.log(`    🪵 Applied Oak wood texture to mesh: "${mesh.name}"`)
+          if (enableDebugLogging) {
+            console.log(`    🪵 Applied Oak wood texture to mesh: "${mesh.name}"`)
+          }
         } else {
-          console.log(`    ❌ No match for material: "${originalMaterialName}"`)
+          if (enableDebugLogging) {
+            console.log(`    ❌ No match for material: "${originalMaterialName}"`)
+          }
         }
 
         // Preserve original material information for later fabric swapping
@@ -3944,7 +4008,9 @@ export default function Page() {
         }
       }
 
-      console.log('🎨 === MATERIAL APPLICATION COMPLETE ===')
+      if (enableDebugLogging) {
+        console.log('🎨 === MATERIAL APPLICATION COMPLETE ===')
+      }
     }
 
     await applyNamedMaterials(meshes)
@@ -4291,7 +4357,9 @@ export default function Page() {
                     || allProductsRef.current.find(p => p.id === modelId)
       const isAccessory = product?.accessory ?? false
       
-      console.log(`Adding model ${modelId}: isAccessory=${isAccessory}, product=`, product?.name)
+      if (enableDebugLogging) {
+        console.log(`Adding model ${modelId}: isAccessory=${isAccessory}, product=`, product?.name)
+      }
 
       const template = await loadModelTemplate(modelId)
       const { meshes: templateMeshes } = template
@@ -4531,10 +4599,18 @@ export default function Page() {
           const currentCenterX = (instMin.x + instMax.x) / 2
           const currentCenterZ = (instMin.z + instMax.z) / 2
           
-          console.log(`Accessory placement debug:`)
-          console.log(`  Current center: (${currentCenterX.toFixed(3)}, ${currentCenterZ.toFixed(3)})`)
-          console.log(`  Desired center: (${desiredCenterX.toFixed(3)}, ${desiredCenterZ.toFixed(3)})`)
-          console.log(`  Current root pos: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`)
+          if (enableDebugLogging) {
+            console.log('Accessory placement debug:')
+            console.log(
+              `  Current center: (${currentCenterX.toFixed(3)}, ${currentCenterZ.toFixed(3)})`
+            )
+            console.log(
+              `  Desired center: (${desiredCenterX.toFixed(3)}, ${desiredCenterZ.toFixed(3)})`
+            )
+            console.log(
+              `  Current root pos: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
+            )
+          }
           
           // Move the root so that the accessory center ends up at the desired position
           // The accessory center in world space is: root.position + (center offset from root)
@@ -4545,7 +4621,11 @@ export default function Page() {
           instanceRoot.position.x += (desiredCenterX - currentCenterX)
           instanceRoot.position.z += (desiredCenterZ - currentCenterZ)
           
-          console.log(`  New root pos after XZ: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`)
+          if (enableDebugLogging) {
+            console.log(
+              `  New root pos after XZ: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
+            )
+          }
           
           // CRITICAL: Update world matrices BEFORE calculating bottom offset
           // This ensures we get accurate world-space bounding box data
@@ -4561,9 +4641,11 @@ export default function Page() {
           // Get the current bottom Y and calculate offset needed
           const { bottomY, bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
           
-          console.log(`  Target surface Y: ${targetTopY.toFixed(3)}`)
-          console.log(`  Current bottom Y: ${bottomY.toFixed(3)}`)
-          console.log(`  Bottom offset: ${bottomOffset.toFixed(3)}`)
+          if (enableDebugLogging) {
+            console.log(`  Target surface Y: ${targetTopY.toFixed(3)}`)
+            console.log(`  Current bottom Y: ${bottomY.toFixed(3)}`)
+            console.log(`  Bottom offset: ${bottomOffset.toFixed(3)}`)
+          }
           
           // We want bottomY to equal targetTopY
           // bottomY = root.position.y + bottomOffset
@@ -4571,7 +4653,9 @@ export default function Page() {
           // new_root.position.y = targetTopY - bottomOffset
           instanceRoot.position.y = targetTopY - bottomOffset
           
-          console.log(`  Final root Y: ${instanceRoot.position.y.toFixed(3)}`)
+          if (enableDebugLogging) {
+            console.log(`  Final root Y: ${instanceRoot.position.y.toFixed(3)}`)
+          }
           
           // Update world matrices again after Y positioning
           instanceRoot.computeWorldMatrix(true)
@@ -4582,10 +4666,12 @@ export default function Page() {
             }
           })
 
-          console.log(
-            `Placing accessory on seat surface: targetTopY=${targetTopY}, bottomOffset=${bottomOffset}, finalRootY=${instanceRoot.position.y}`
-          )
-          console.log(`Target model bounds: min.y=${targetMin.y}, max.y=${targetMax.y}`)
+          if (enableDebugLogging) {
+            console.log(
+              `Placing accessory on seat surface: targetTopY=${targetTopY}, bottomOffset=${bottomOffset}, finalRootY=${instanceRoot.position.y}`
+            )
+            console.log(`Target model bounds: min.y=${targetMin.y}, max.y=${targetMax.y}`)
+          }
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
           // User can drag it to desired location (ground or on top of models)
@@ -4630,7 +4716,9 @@ export default function Page() {
             }
           })
           
-          console.log('No SEAT found - placing accessory on ground. Drag to move.')
+          if (enableDebugLogging) {
+            console.log('No SEAT found - placing accessory on ground. Drag to move.')
+          }
         }
       } else if (sceneBounds && placedModelsRef.current.length > 0) {
         // We have existing models - snap edge to edge with small gap
@@ -4783,7 +4871,9 @@ export default function Page() {
         const shadowMap = shadowGen.getShadowMap()
         const renderList = shadowMap?.renderList
 
-        console.log('🌑 Adding shadow casters for model:', modelId, 'meshes:', clonedMeshes.length)
+        if (enableDebugLogging) {
+          console.log('🌑 Adding shadow casters for model:', modelId, 'meshes:', clonedMeshes.length)
+        }
 
         // Add each mesh as shadow caster (not TransformNode - it doesn't have getBoundingInfo)
         clonedMeshes.forEach(mesh => {
@@ -4791,14 +4881,18 @@ export default function Page() {
             mesh.isVisible = true
             mesh.receiveShadows = false // Only ground receives shadows
             shadowGen.addShadowCaster(mesh)
-            console.log('  ✓ Added shadow caster:', mesh.name)
+            if (enableDebugLogging) {
+              console.log('  ✓ Added shadow caster:', mesh.name)
+            }
             if (renderList && !renderList.includes(mesh)) {
               renderList.push(mesh)
             }
           }
         })
 
-        console.log('🌑 Shadow render list size:', renderList?.length || 0)
+        if (enableDebugLogging) {
+          console.log('🌑 Shadow render list size:', renderList?.length || 0)
+        }
         if (shadowMap) shadowMap.refreshRate = 1
       } else {
         console.warn('⚠️ Shadow generator not available!')
@@ -4830,7 +4924,7 @@ export default function Page() {
       }
 
       // Update total dimensions
-      updateTotalDimensions()
+      requestMeasurementUpdate()
     } catch (err) {
       console.error('Error adding model:', err)
     } finally {
@@ -4890,7 +4984,7 @@ export default function Page() {
       frameCameraToFit()
     }
 
-    updateTotalDimensions()
+    requestMeasurementUpdate()
   }
 
   // Rotate model (or entire group if model is grouped)
@@ -4980,7 +5074,7 @@ export default function Page() {
       })
     }
 
-    updateTotalDimensions()
+    requestMeasurementUpdate()
   }
 
   // Duplicate model (or entire group if model is grouped)
@@ -5457,7 +5551,7 @@ export default function Page() {
     frameCameraToFit()
 
     // Update total dimensions (will remove them since no models)
-    updateTotalDimensions()
+    disposeMeasurementHelpers()
   }
 
   // Handle catalog selection - show bounding box briefly then auto-place
@@ -5854,7 +5948,9 @@ export default function Page() {
 
       // Wait for catalog to be loaded (critical for model file paths)
       if (catalogProducts.length === 0 || allProductsRef.current.length === 0) {
-        console.log('Waiting for catalog products to load before restoring design...')
+        if (enableDebugLogging) {
+          console.log('Waiting for catalog products to load before restoring design...')
+        }
         return // Will re-run when catalogProducts changes
       }
 
@@ -5922,14 +6018,20 @@ export default function Page() {
 
         // Switch product line if design is from a different line
         if (designProductLine && designProductLine !== productLine) {
-          console.log(`Switching product line from ${productLine} to ${designProductLine} for shared design`)
+          if (enableDebugLogging) {
+            console.log(
+              `Switching product line from ${productLine} to ${designProductLine} for shared design`
+            )
+          }
           // Update catalog to include models from the design's product line
           const designLineProducts = allProductsRef.current.filter(p => p.line === designProductLine)
           catalogProductsRef.current = designLineProducts
           setProductLine(designProductLine)
         }
 
-        console.log(`Loading shared design with ${modelsToLoad.length} models...`)
+        if (enableDebugLogging) {
+          console.log(`Loading shared design with ${modelsToLoad.length} models...`)
+        }
 
         // Clear existing models
         clearAll()
@@ -5937,7 +6039,9 @@ export default function Page() {
         // Load each model from the saved state
         for (let i = 0; i < modelsToLoad.length; i++) {
           const savedModel = modelsToLoad[i]
-          console.log(`  Loading model ${savedModel.modelId} (${i + 1}/${modelsToLoad.length})`)
+          if (enableDebugLogging) {
+            console.log(`  Loading model ${savedModel.modelId} (${i + 1}/${modelsToLoad.length})`)
+          }
           await addModel(savedModel.modelId)
 
           // Wait a bit for the model to be added
@@ -5974,7 +6078,7 @@ export default function Page() {
 
         // Frame the camera to show loaded design
         frameCameraToFit()
-        updateTotalDimensions()
+        requestMeasurementUpdate()
 
         setToast({
           open: true,
