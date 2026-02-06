@@ -5350,7 +5350,9 @@ export default function Page() {
 
       // Check if mesh has UV coordinates
       const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-      console.log(`Mesh ${index} has UVs: ${hasUVs}`)
+      if (enableDebugLogging) {
+        console.log(`Mesh ${index} has UVs: ${hasUVs}`)
+      }
 
       // If no UVs, try to generate box projection UVs
       if (!hasUVs && mesh.geometry) {
