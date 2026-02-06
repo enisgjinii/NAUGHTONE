@@ -4,12 +4,10 @@ import fs from 'fs'
 import path from 'path'
 import { revalidatePath } from 'next/cache'
 import summaryData from '@/data/models-summary.json'
+import { readJSON, writeJSON } from '@/lib/storage'
 
-const PRODUCTS_JSON_PATH = path.join(process.cwd(), 'data', 'products.json')
-const SETTINGS_JSON_PATH = path.join(process.cwd(), 'data', 'settings.json')
 const MODELS_BASE_DIR = process.env.MODELS_BASE_DIR || 'models-compressed'
 const THUMBNAILS_DIR = path.join(process.cwd(), 'public', 'thumbnails')
-const SUMMARY_JSON_PATH = path.join(process.cwd(), 'reports', 'models', 'summary.json')
 
 type SummaryEntry = {
   output?: string
@@ -19,6 +17,7 @@ type SummaryEntry = {
 
 function getSummary(): SummaryEntry[] {
   try {
+    const SUMMARY_JSON_PATH = path.join(process.cwd(), 'reports', 'models', 'summary.json')
     if (fs.existsSync(SUMMARY_JSON_PATH)) {
       return JSON.parse(fs.readFileSync(SUMMARY_JSON_PATH, 'utf8'))
     }
@@ -37,10 +36,7 @@ export async function verifyAdmin(password: string) {
 
 export async function getProducts() {
   try {
-    let productMetadata: Record<string, { name: string; dimensions: string; line: string }> = {}
-    if (fs.existsSync(PRODUCTS_JSON_PATH)) {
-      productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
-    }
+    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
 
     const allProducts: {
       id: number
@@ -119,7 +115,6 @@ export async function getProducts() {
       })
     }
 
-    // Sort by ID
     allProducts.sort((a, b) => a.id - b.id)
 
     return { success: true, products: allProducts }
@@ -136,13 +131,14 @@ export async function updateProductMetadata(
   line: string = 'product1'
 ) {
   try {
-    let productMetadata: Record<string, { name: string; dimensions: string; line: string }> = {}
-    if (fs.existsSync(PRODUCTS_JSON_PATH)) {
-      productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
-    }
+    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
 
     productMetadata[id] = { name, dimensions, line }
-    fs.writeFileSync(PRODUCTS_JSON_PATH, JSON.stringify(productMetadata, null, 2))
+
+    const result = await writeJSON('products', productMetadata)
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to save metadata' }
+    }
 
     revalidatePath('/api/models')
     return { success: true }
@@ -154,22 +150,15 @@ export async function updateProductMetadata(
 
 export async function updateProductDimensionsBatch(updates: Record<string, string>) {
   try {
-    let productMetadata: Record<string, { name: string; dimensions: string; line: string }> = {}
-    if (fs.existsSync(PRODUCTS_JSON_PATH)) {
-      productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
-    }
+    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
 
     let updatedCount = 0
-    // Update only dimensions for existing products
     Object.keys(updates).forEach(id => {
       const dim = updates[id]
       if (productMetadata[id]) {
         productMetadata[id].dimensions = dim
         updatedCount++
       } else {
-        // If product doesn't exist in metadata (e.g. implicitly standard), create it
-        // Default to product1 as fallback, or try to infer?
-        // For safety, we only update existing or create minimal entries
         productMetadata[id] = {
           name: `Model ${id}`,
           dimensions: dim,
@@ -179,7 +168,11 @@ export async function updateProductDimensionsBatch(updates: Record<string, strin
       }
     })
 
-    fs.writeFileSync(PRODUCTS_JSON_PATH, JSON.stringify(productMetadata, null, 2))
+    const result = await writeJSON('products', productMetadata)
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to save dimensions' }
+    }
+
     revalidatePath('/api/models')
     return { success: true, count: updatedCount }
   } catch (err) {
@@ -190,14 +183,23 @@ export async function updateProductDimensionsBatch(updates: Record<string, strin
 
 export async function uploadModel(id: number, file: File) {
   try {
-    const arrayBuffer = await file.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-    const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
-    const filePath = path.join(modelsDir, `Model_${id}.glb`)
-
-    if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true })
-
-    fs.writeFileSync(filePath, buffer)
+    if (process.env.VERCEL) {
+      const { put } = await import('@vercel/blob')
+      const arrayBuffer = await file.arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      await put(`models/Model_${id}.glb`, buffer, {
+        access: 'public',
+        contentType: 'model/gltf-binary',
+        addRandomSuffix: false,
+      })
+    } else {
+      const arrayBuffer = await file.arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+      const filePath = path.join(modelsDir, `Model_${id}.glb`)
+      if (!fs.existsSync(modelsDir)) fs.mkdirSync(modelsDir, { recursive: true })
+      fs.writeFileSync(filePath, buffer)
+    }
 
     revalidatePath('/api/models')
     return { success: true }
@@ -209,13 +211,22 @@ export async function uploadModel(id: number, file: File) {
 
 export async function uploadThumbnail(id: number, file: File) {
   try {
-    const arrayBuffer = await file.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-    const filePath = path.join(THUMBNAILS_DIR, `MODEL_${id}.png`)
-
-    if (!fs.existsSync(THUMBNAILS_DIR)) fs.mkdirSync(THUMBNAILS_DIR, { recursive: true })
-
-    fs.writeFileSync(filePath, buffer)
+    if (process.env.VERCEL) {
+      const { put } = await import('@vercel/blob')
+      const arrayBuffer = await file.arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      await put(`thumbnails/MODEL_${id}.png`, buffer, {
+        access: 'public',
+        contentType: 'image/png',
+        addRandomSuffix: false,
+      })
+    } else {
+      const arrayBuffer = await file.arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      const filePath = path.join(THUMBNAILS_DIR, `MODEL_${id}.png`)
+      if (!fs.existsSync(THUMBNAILS_DIR)) fs.mkdirSync(THUMBNAILS_DIR, { recursive: true })
+      fs.writeFileSync(filePath, buffer)
+    }
     return { success: true }
   } catch (err) {
     console.error('Failed to upload thumbnail:', err)
@@ -225,41 +236,55 @@ export async function uploadThumbnail(id: number, file: File) {
 
 export async function getSettings() {
   try {
-    if (fs.existsSync(SETTINGS_JSON_PATH)) {
-      const settings = JSON.parse(fs.readFileSync(SETTINGS_JSON_PATH, 'utf8'))
-      return { success: true, settings }
-    }
-    return { success: true, settings: {} }
+    const settings = await readJSON<Record<string, unknown>>('settings', {})
+    return { success: true as const, settings }
   } catch {
-    return { success: false, error: 'Failed to read settings' }
+    return { success: false as const, error: 'Failed to read settings' }
   }
 }
 
 export async function updateSettings(settings: Record<string, unknown>) {
   try {
-    fs.writeFileSync(SETTINGS_JSON_PATH, JSON.stringify(settings, null, 2))
+    const result = await writeJSON('settings', settings)
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to save settings' }
+    }
     revalidatePath('/')
     return { success: true }
-  } catch {
+  } catch (err) {
+    console.error('Failed to save settings:', err)
     return { success: false, error: 'Failed to save settings' }
   }
 }
 
 export async function deleteModel(id: number) {
   try {
-    const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
-    const filePath = path.join(modelsDir, `Model_${id}.glb`)
-    const thumbPath = path.join(THUMBNAILS_DIR, `MODEL_${id}.png`)
-
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-    if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath)
-
-    // Also remove from metadata
-    if (fs.existsSync(PRODUCTS_JSON_PATH)) {
-      const productMetadata = JSON.parse(fs.readFileSync(PRODUCTS_JSON_PATH, 'utf8'))
-      delete productMetadata[id]
-      fs.writeFileSync(PRODUCTS_JSON_PATH, JSON.stringify(productMetadata, null, 2))
+    if (process.env.VERCEL) {
+      try {
+        const { list, del } = await import('@vercel/blob')
+        const modelBlobs = await list({ prefix: `models/Model_${id}.glb`, limit: 10 })
+        if (modelBlobs.blobs.length > 0) {
+          await del(modelBlobs.blobs.map(b => b.url))
+        }
+        const thumbBlobs = await list({ prefix: `thumbnails/MODEL_${id}.png`, limit: 10 })
+        if (thumbBlobs.blobs.length > 0) {
+          await del(thumbBlobs.blobs.map(b => b.url))
+        }
+      } catch (e) {
+        console.warn('Blob delete failed (may not exist):', e)
+      }
+    } else {
+      const modelsDir = path.join(process.cwd(), 'public', MODELS_BASE_DIR)
+      const filePath = path.join(modelsDir, `Model_${id}.glb`)
+      const thumbPath = path.join(THUMBNAILS_DIR, `MODEL_${id}.png`)
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
+      if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath)
     }
+
+    // Remove from metadata
+    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
+    delete productMetadata[id]
+    await writeJSON('products', productMetadata)
 
     revalidatePath('/api/models')
     return { success: true }

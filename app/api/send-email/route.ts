@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
-import fs from 'fs'
-import path from 'path'
+import { readJSON } from '@/lib/storage'
 
 interface Attachment {
   filename: string
@@ -10,7 +9,7 @@ interface Attachment {
 }
 
 // Load SMTP settings giving priority to admin-managed settings.json, with env fallback for any missing fields
-function getSmtpConfig() {
+async function getSmtpConfig() {
   const envDefaults = {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: parseInt(process.env.SMTP_PORT || '587'),
@@ -21,21 +20,20 @@ function getSmtpConfig() {
   }
 
   try {
-    const settingsPath = path.join(process.cwd(), 'data', 'settings.json')
-    if (fs.existsSync(settingsPath)) {
-      const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+    const settings = await readJSON<Record<string, string | number>>('settings', {})
+    if (Object.keys(settings).length > 0) {
       // Merge: admin settings override env, env fills gaps
       return {
-        host: settings.smtpHost || envDefaults.host,
-        port: settings.smtpPort || envDefaults.port,
-        user: settings.smtpUser || envDefaults.user,
-        pass: settings.smtpPass || envDefaults.pass,
-        from: settings.smtpFrom || settings.smtpUser || envDefaults.from,
-        fromName: settings.smtpFromName || envDefaults.fromName,
+        host: (settings.smtpHost as string) || envDefaults.host,
+        port: (settings.smtpPort as number) || envDefaults.port,
+        user: (settings.smtpUser as string) || envDefaults.user,
+        pass: (settings.smtpPass as string) || envDefaults.pass,
+        from: (settings.smtpFrom as string) || (settings.smtpUser as string) || envDefaults.from,
+        fromName: (settings.smtpFromName as string) || envDefaults.fromName,
       }
     }
   } catch (err) {
-    console.error('Error reading SMTP settings from settings.json:', err)
+    console.error('Error reading SMTP settings:', err)
   }
 
   return envDefaults
@@ -55,7 +53,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email and subject are required' }, { status: 400 })
     }
 
-    const smtpConfig = getSmtpConfig()
+    const smtpConfig = await getSmtpConfig()
 
     if (!smtpConfig.user || !smtpConfig.pass) {
       return NextResponse.json(

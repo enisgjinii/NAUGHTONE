@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { NextResponse } from 'next/server'
 import summaryData from '@/data/models-summary.json'
-import productsData from '@/data/products.json'
+import { readJSON } from '@/lib/storage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,8 +58,8 @@ export async function GET() {
       .filter(file => file.startsWith('P3/') && file.endsWith('.glb'))
       .sort((a, b) => a.localeCompare(b))
 
-    // Cast products.json to typed record
-    const productsRecord = productsData as Record<string, ProductEntry>
+    // Load product metadata dynamically from storage (Vercel Blob or local fs)
+    const productsRecord = await readJSON<Record<string, ProductEntry>>('products', {})
 
     const product1Files = p4Files.map((file, index) => {
       const id = index + 1
