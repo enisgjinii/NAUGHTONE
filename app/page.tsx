@@ -318,6 +318,7 @@ export default function Page() {
     labels: Record<string, { plane: Mesh; texture: any; lastText?: string }>
   }>({ root: null, labels: {} })
   const measurementRafRef = useRef<number | null>(null)
+  const measurementDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const disposeMeasurementHelpers = () => {
     const measurement = measurementRef.current
@@ -3334,11 +3335,21 @@ export default function Page() {
 
     const handle = camera.onViewMatrixChangedObservable.add(() => {
       if (!settingsRef.current.showMeasurements) return
-      requestMeasurementUpdate()
+      if (measurementDebounceRef.current) {
+        clearTimeout(measurementDebounceRef.current)
+      }
+      measurementDebounceRef.current = setTimeout(() => {
+        requestMeasurementUpdate()
+        measurementDebounceRef.current = null
+      }, 120)
     })
 
     return () => {
       camera.onViewMatrixChangedObservable.remove(handle)
+      if (measurementDebounceRef.current) {
+        clearTimeout(measurementDebounceRef.current)
+        measurementDebounceRef.current = null
+      }
     }
   }, [sceneReady])
 
