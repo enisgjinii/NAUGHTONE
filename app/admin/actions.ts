@@ -181,9 +181,11 @@ export async function updateProductDimensionsBatch(updates: Record<string, strin
   }
 }
 
+const useBlob = !!process.env.VERCEL && !!process.env.BLOB_READ_WRITE_TOKEN
+
 export async function uploadModel(id: number, file: File) {
   try {
-    if (process.env.VERCEL) {
+    if (useBlob) {
       const { put } = await import('@vercel/blob')
       const arrayBuffer = await file.arrayBuffer()
       const buffer = Buffer.from(arrayBuffer)
@@ -211,7 +213,7 @@ export async function uploadModel(id: number, file: File) {
 
 export async function uploadThumbnail(id: number, file: File) {
   try {
-    if (process.env.VERCEL) {
+    if (useBlob) {
       const { put } = await import('@vercel/blob')
       const arrayBuffer = await file.arrayBuffer()
       const buffer = Buffer.from(arrayBuffer)
@@ -259,7 +261,7 @@ export async function updateSettings(settings: Record<string, unknown>) {
 
 export async function deleteModel(id: number) {
   try {
-    if (process.env.VERCEL) {
+    if (useBlob) {
       try {
         const { list, del } = await import('@vercel/blob')
         const modelBlobs = await list({ prefix: `models/Model_${id}.glb`, limit: 10 })

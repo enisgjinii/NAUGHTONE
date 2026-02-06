@@ -16,7 +16,8 @@ import path from 'path'
 
 // ── helpers ────────────────────────────────────────────────────────
 
-const isVercel = !!process.env.VERCEL
+/** Use Vercel Blob only when we're on Vercel AND the token is present. */
+const useBlob = !!process.env.VERCEL && !!process.env.BLOB_READ_WRITE_TOKEN
 
 /** Canonical blob paths (used as Vercel Blob pathnames). */
 const BLOB_PATHS = {
@@ -36,7 +37,7 @@ export async function readJSON<T = Record<string, unknown>>(
   key: BlobKey,
   fallback: T = {} as T
 ): Promise<T> {
-  if (isVercel) {
+  if (useBlob) {
     try {
       const { list } = await import('@vercel/blob')
       const { blobs } = await list({ prefix: BLOB_PATHS[key], limit: 1 })
@@ -47,7 +48,6 @@ export async function readJSON<T = Record<string, unknown>>(
       return (await res.json()) as T
     } catch (err) {
       console.error(`[storage] Failed to read blob ${key}:`, err)
-      // Try local file as last resort
       return readLocal(key, fallback)
     }
   }
@@ -75,11 +75,11 @@ export async function writeJSON(
 ): Promise<{ success: boolean; error?: string }> {
   const json = JSON.stringify(data, null, 2)
 
-  if (isVercel) {
+  if (useBlob) {
     try {
       const { put, list, del } = await import('@vercel/blob')
 
-      // Delete previous blob at this path (Blob store doesn't overwrite by pathname automatically)
+      // Delete previous blob at this path
       try {
         const { blobs } = await list({ prefix: BLOB_PATHS[key], limit: 10 })
         if (blobs.length > 0) {
