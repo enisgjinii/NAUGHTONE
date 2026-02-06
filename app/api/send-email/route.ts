@@ -9,35 +9,36 @@ interface Attachment {
   encoding?: string
 }
 
-// Load SMTP settings from admin-configured settings.json, falling back to env vars
+// Load SMTP settings giving priority to admin-managed settings.json, with env fallback for any missing fields
 function getSmtpConfig() {
-  try {
-    const settingsPath = path.join(process.cwd(), 'data', 'settings.json')
-    if (fs.existsSync(settingsPath)) {
-      const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
-      if (settings.smtpHost && settings.smtpUser && settings.smtpPass) {
-        return {
-          host: settings.smtpHost,
-          port: settings.smtpPort || 587,
-          user: settings.smtpUser,
-          pass: settings.smtpPass,
-          from: settings.smtpFrom || settings.smtpUser,
-          fromName: settings.smtpFromName || '',
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Error reading SMTP settings from settings.json:', err)
-  }
-  // Fallback to environment variables
-  return {
+  const envDefaults = {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: parseInt(process.env.SMTP_PORT || '587'),
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
     from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
-    fromName: '',
+    fromName: process.env.SMTP_FROM_NAME || '',
   }
+
+  try {
+    const settingsPath = path.join(process.cwd(), 'data', 'settings.json')
+    if (fs.existsSync(settingsPath)) {
+      const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+      // Merge: admin settings override env, env fills gaps
+      return {
+        host: settings.smtpHost || envDefaults.host,
+        port: settings.smtpPort || envDefaults.port,
+        user: settings.smtpUser || envDefaults.user,
+        pass: settings.smtpPass || envDefaults.pass,
+        from: settings.smtpFrom || settings.smtpUser || envDefaults.from,
+        fromName: settings.smtpFromName || envDefaults.fromName,
+      }
+    }
+  } catch (err) {
+    console.error('Error reading SMTP settings from settings.json:', err)
+  }
+
+  return envDefaults
 }
 
 export async function POST(request: NextRequest) {
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest) {
     const transporter = nodemailer.createTransport({
       host: smtpConfig.host,
       port: smtpConfig.port,
-      secure: false,
+      secure: smtpConfig.port === 465, // auto-toggle TLS on standard secure port
       auth: {
         user: smtpConfig.user,
         pass: smtpConfig.pass,

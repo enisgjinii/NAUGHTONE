@@ -148,6 +148,8 @@ export default function AdminPage() {
 
   // SMTP password visibility
   const [showSmtpPass, setShowSmtpPass] = useState(false)
+  const [testEmail, setTestEmail] = useState('')
+  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false)
 
   // Sync Dimensions State
   const [isSyncingDimensions, setIsSyncingDimensions] = useState(false)
@@ -275,6 +277,46 @@ export default function AdminPage() {
       toast.error(result.error)
     }
     setLoading(false)
+  }
+
+  const handleSendTestEmail = async () => {
+    if (!configSettings.smtpHost || !configSettings.smtpUser || !configSettings.smtpPass || !configSettings.smtpFrom) {
+      toast.error('Fill SMTP host, user, password, and from email, then deploy configuration first.')
+      return
+    }
+
+    if (!testEmail) {
+      toast.error('Enter a test recipient email address')
+      return
+    }
+
+    setIsSendingTestEmail(true)
+    try {
+      const res = await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: testEmail,
+          subject: 'SMTP test from NaughtOne Configurator',
+          message:
+            'This is a test message to confirm your SMTP configuration is using your organization credentials.',
+        }),
+      })
+
+      const data = await res.json()
+      if (res.ok) {
+        toast.success('Test email sent', { description: `Sent to ${testEmail}` })
+        addActivity('SMTP Test Email', `Test email sent to ${testEmail}`)
+      } else {
+        toast.error(data.error || 'Failed to send test email')
+        addActivity('SMTP Test Email Failed', data.error || res.statusText)
+      }
+    } catch (err) {
+      toast.error('Unexpected error while sending test email')
+      addActivity('SMTP Test Email Failed', err instanceof Error ? err.message : 'Unknown error')
+    } finally {
+      setIsSendingTestEmail(false)
+    }
   }
 
   const handleDelete = async () => {
@@ -1486,6 +1528,9 @@ export default function AdminPage() {
                       <Text size="2" color="gray">
                         Configure the SMTP server used to send configuration emails
                       </Text>
+                      <Text size="1" color="gray" mt="1">
+                        Use your organization SMTP credentials; save changes, then send a test email below.
+                      </Text>
                     </Box>
                   </Flex>
 
@@ -1601,6 +1646,45 @@ export default function AdminPage() {
                       </Text>
                     </label>
                   </Grid>
+
+                  <Card
+                    variant="ghost"
+                    style={{
+                      marginTop: '16px',
+                      padding: '16px',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '16px',
+                      backgroundColor: '#F8FAFC',
+                    }}
+                  >
+                    <Flex justify="between" align="center" gap="4" wrap="wrap">
+                      <Box>
+                        <Text size="2" weight="medium">
+                          Send a test email
+                        </Text>
+                        <Text size="1" color="gray">
+                          Confirms the credentials above are active; we use the configured SMTP sender.
+                        </Text>
+                      </Box>
+                      <Flex gap="2" align="center" style={{ minWidth: '360px' }}>
+                        <TextField.Root
+                          size="3"
+                          placeholder="recipient@yourcompany.com"
+                          value={testEmail}
+                          onChange={e => setTestEmail(e.target.value)}
+                          style={{ flex: 1 }}
+                        />
+                        <Button
+                          size="3"
+                          onClick={handleSendTestEmail}
+                          disabled={isSendingTestEmail || loading}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          {isSendingTestEmail ? <Spinner /> : 'Send Test'}
+                        </Button>
+                      </Flex>
+                    </Flex>
+                  </Card>
 
                   <Box
                     mt="8"

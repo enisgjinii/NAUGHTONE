@@ -142,6 +142,26 @@ Configure the 3D configurator experience:
 
 Click **"Deploy Configuration"** to save changes.
 
+### Email & Sharing (SMTP)
+
+Use your own SMTP credentials to send share/export emails. Admin settings override `.env`; if you leave any field blank, the backend falls back to `.env` values for that field.
+
+1) Gather SMTP details: host, port (587 or 465), username, password, from email, optional from name.
+2) In the admin panel settings, fill:
+	- **SMTP Host**
+	- **SMTP Port** (use 465 for SSL, 587 for STARTTLS)
+	- **SMTP User** (email/login)
+	- **SMTP Pass** (app password where required)
+	- **SMTP From** (sender address; defaults to user if blank)
+	- **SMTP From Name** (optional display name)
+3) Click **Deploy Configuration**.
+4) Send a test share email to confirm delivery.
+
+Notes
+- Admin values replace `.env` per field; blanks fall back to `.env` so you keep control of credentials.
+- Do not reuse developer credentials—enter an account owned by your organization.
+- If email fails, verify the SMTP user/pass and that the port matches your provider’s TLS mode (465 secure, 587 STARTTLS).
+
 ---
 
 ## Keyboard Shortcuts
