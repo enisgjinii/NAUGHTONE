@@ -9,17 +9,17 @@ importers:
   .:
     dependencies:
       '@babylonjs/core':
-        specifier: ^8.42.0
-        version: 8.42.0
+        specifier: ^8.50.2
+        version: 8.50.2
       '@babylonjs/loaders':
         specifier: ^8.42.0
-        version: 8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)
+        version: 8.42.0(@babylonjs/core@8.50.2)(babylonjs-gltf2interface@8.39.0)
       '@babylonjs/materials':
         specifier: ^8.49.3
-        version: 8.49.3(@babylonjs/core@8.42.0)
+        version: 8.49.3(@babylonjs/core@8.50.2)
       '@babylonjs/serializers':
         specifier: ^8.42.0
-        version: 8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)
+        version: 8.42.0(@babylonjs/core@8.50.2)(babylonjs-gltf2interface@8.39.0)
       '@hookform/resolvers':
         specifier: ^5.2.2
         version: 5.2.2(react-hook-form@7.69.0(react@19.2.3))
@@ -425,8 +425,8 @@ packages:
     resolution: {integrity: sha512-Q/N6JNWvIvPnLDvjlE1OUBLPQHH6l3CltCEsHIujp45zQUSSh8K+gHnaEX45yAT1nyngnINhvWtzN+Nb9D8RAQ==}
     engines: {node: '>=6.9.0'}
 
-  '@babylonjs/core@8.42.0':
-    resolution: {integrity: sha512-Jg8bJrTW4XgcB8tssIkvW8/M2uoVcbH662cYSn2/e5jim5SVbeS3hdbtk9t56s5MJnfJoOQgkz3+hFtWjM3Tmg==}
+  '@babylonjs/core@8.50.2':
+    resolution: {integrity: sha512-3NaQ2zRhO0n2kDhtN2VtRnp09PzJT13+plAZwfnXYWekrgthgjuwhcNvuGLU/D7xft+/tKAljo92k4O4SuX7Jw==}
 
   '@babylonjs/loaders@8.42.0':
     resolution: {integrity: sha512-sDthqDlgU7Nn4J/TcWFwsh8+ZJqp/tQtexLYlyDxs0VXInSwu9Hm1oCCCuKAdU/e9t4Qr5+ZpfnTDa4s0PcqBA==}
@@ -4322,20 +4322,20 @@ snapshots:
 
   '@babel/runtime@7.28.4': {}
 
-  '@babylonjs/core@8.42.0': {}
+  '@babylonjs/core@8.50.2': {}
 
-  '@babylonjs/loaders@8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)':
+  '@babylonjs/loaders@8.42.0(@babylonjs/core@8.50.2)(babylonjs-gltf2interface@8.39.0)':
     dependencies:
-      '@babylonjs/core': 8.42.0
+      '@babylonjs/core': 8.50.2
       babylonjs-gltf2interface: 8.39.0
 
-  '@babylonjs/materials@8.49.3(@babylonjs/core@8.42.0)':
+  '@babylonjs/materials@8.49.3(@babylonjs/core@8.50.2)':
     dependencies:
-      '@babylonjs/core': 8.42.0
+      '@babylonjs/core': 8.50.2
 
-  '@babylonjs/serializers@8.42.0(@babylonjs/core@8.42.0)(babylonjs-gltf2interface@8.39.0)':
+  '@babylonjs/serializers@8.42.0(@babylonjs/core@8.50.2)(babylonjs-gltf2interface@8.39.0)':
     dependencies:
-      '@babylonjs/core': 8.42.0
+      '@babylonjs/core': 8.50.2
       babylonjs-gltf2interface: 8.39.0
 
   '@colors/colors@1.5.0': {}
