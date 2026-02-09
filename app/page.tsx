@@ -5917,7 +5917,7 @@ export default function Page() {
   // Generate shareable design link - encodes design data in URL for cross-device sharing
   const handleGenerateShare = async (): Promise<string> => {
     try {
-      // Collect current design state (compact format for URL)
+      // Collect current design state (compact format)
       const compactModels = placedModelsRef.current.map(model => {
         // Get the fabric texture name for this model instance
         const fabricName = modelMaterials[model.id]
@@ -5937,9 +5937,17 @@ export default function Page() {
         }
       })
 
-      // Encode design state as base64 for URL - include product line for cross-line sharing
-      const designData = JSON.stringify({ v: 2, pl: productLine, d: compactModels })
-      const encodedData = btoa(encodeURIComponent(designData))
+      const designPayload = { v: 2, pl: productLine, d: compactModels }
+
+      // Save to server API and get a short ID back
+      const res = await fetch('/api/designs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ design: designPayload }),
+      })
+
+      if (!res.ok) throw new Error('Server save failed')
+      const { id } = await res.json()
 
       // Also save to localStorage as backup
       const models: StoredPlacedModel[] = placedModelsRef.current.map(model => ({
@@ -5971,8 +5979,8 @@ export default function Page() {
 
       saveDesign(designState)
 
-      // Return the encoded design data for URL
-      return encodedData
+      // Return the short ID (produces a clean URL like ?design=ab12xy34)
+      return id
     } catch (error) {
       console.error('Error generating share link:', error)
       throw new Error('Failed to generate share link')
@@ -6019,31 +6027,63 @@ export default function Page() {
         let designProductLine: 'product1' | 'product2' | null = null
 
         // Try to decode as base64 URL-encoded design data (new format)
-        try {
-          const decodedData = decodeURIComponent(atob(designParam))
-          const parsed = JSON.parse(decodedData)
-          
-          if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
-            // Compact format v1 or v2
-            modelsToLoad = parsed.d.map((m: any) => ({
-              modelId: m.m,
-              position: { x: m.p[0], y: m.p[1], z: m.p[2] },
-              rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
-              scale: { x: 1, y: 1, z: 1 },
-              fabric: m.f || null, // Restore fabric/colour if saved
-            }))
-            
-            // v2 includes product line
-            if (parsed.v === 2 && parsed.pl) {
-              designProductLine = parsed.pl
-            } else {
-              // v1: Infer product line from model IDs (101+ = product1, 1-99 = product2)
-              const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
-              designProductLine = hasProduct1Models ? 'product1' : 'product2'
+        // First, try short ID from server API (new clean URLs)
+        const isShortId = /^[a-z0-9]{6,16}$/.test(designParam)
+        if (isShortId) {
+          try {
+            const res = await fetch(`/api/designs/${designParam}`)
+            if (res.ok) {
+              const { design: parsed } = await res.json()
+              if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
+                modelsToLoad = parsed.d.map((m: any) => ({
+                  modelId: m.m,
+                  position: { x: m.p[0], y: m.p[1], z: m.p[2] },
+                  rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
+                  scale: { x: 1, y: 1, z: 1 },
+                  fabric: m.f || null,
+                }))
+                if (parsed.v === 2 && parsed.pl) {
+                  designProductLine = parsed.pl
+                } else {
+                  const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
+                  designProductLine = hasProduct1Models ? 'product1' : 'product2'
+                }
+              }
             }
+          } catch {
+            // Server fetch failed, fall through to other methods
           }
-        } catch {
-          // Not base64 encoded, try as localStorage design ID (legacy format)
+        }
+
+        // Fallback: try base64 URL-encoded design data (legacy long URLs)
+        if (modelsToLoad.length === 0) {
+          try {
+            const decodedData = decodeURIComponent(atob(designParam))
+            const parsed = JSON.parse(decodedData)
+            
+            if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
+              modelsToLoad = parsed.d.map((m: any) => ({
+                modelId: m.m,
+                position: { x: m.p[0], y: m.p[1], z: m.p[2] },
+                rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
+                scale: { x: 1, y: 1, z: 1 },
+                fabric: m.f || null,
+              }))
+              
+              if (parsed.v === 2 && parsed.pl) {
+                designProductLine = parsed.pl
+              } else {
+                const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
+                designProductLine = hasProduct1Models ? 'product1' : 'product2'
+              }
+            }
+          } catch {
+            // Not base64 encoded, fall through
+          }
+        }
+
+        // Fallback: try as localStorage design ID (legacy format)
+        if (modelsToLoad.length === 0) {
           const designState = loadDesign(designParam)
           if (designState) {
             modelsToLoad = designState.models.map(m => ({
@@ -6052,7 +6092,6 @@ export default function Page() {
               rotation: m.rotation,
               scale: m.scale,
             }))
-            // Infer product line
             const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
             designProductLine = hasProduct1Models ? 'product1' : 'product2'
           }
