@@ -16,7 +16,7 @@ async function getSmtpConfig() {
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
     from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
-    fromName: process.env.SMTP_FROM_NAME || '',
+    fromName: process.env.SMTP_FROM_NAME || 'Naughtone Design Tool',
   }
 
   try {
@@ -84,13 +84,28 @@ export async function POST(request: NextRequest) {
       to,
       subject,
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #333;">3D Design Shared</h2>
-          <p>${message || 'Please find your 3D design attached.'}</p>
-          <hr style="border: 1px solid #eee; margin: 20px 0;" />
-          <p style="color: #666; font-size: 12px;">
-            This email was sent from the 3D Design Tool.
-          </p>
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff;">
+          <div style="background-color: #000000; padding: 24px 32px; text-align: center;">
+            <h1 style="color: #ffffff; margin: 0; font-size: 20px; letter-spacing: 0.1em; font-weight: 600;">NAUGHTONE</h1>
+          </div>
+          <div style="padding: 32px;">
+            <h2 style="color: #333333; margin: 0 0 16px 0; font-size: 18px;">3D Design Shared With You</h2>
+            <p style="color: #555555; font-size: 14px; line-height: 1.6; margin: 0 0 24px 0;">
+              ${message || 'Please find the 3D design specification attached to this email.'}
+            </p>
+            <div style="background-color: #f8f9fa; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
+              <p style="color: #666666; font-size: 13px; margin: 0;">
+                ${attachments && attachments.length > 0 
+                  ? `📎 ${attachments.length} attachment${attachments.length > 1 ? 's' : ''} included`
+                  : 'No attachments'}
+              </p>
+            </div>
+          </div>
+          <div style="border-top: 1px solid #eeeeee; padding: 20px 32px; text-align: center;">
+            <p style="color: #999999; font-size: 11px; margin: 0;">
+              Sent from the Naughtone 3D Design Configurator
+            </p>
+          </div>
         </div>
       `,
     }
