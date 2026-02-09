@@ -363,6 +363,21 @@ export default function Page() {
   const [freeRotateMode, setFreeRotateMode] = useState(false)
   const freeRotateModeRef = useRef(false)
   // const [showControls, setShowControls] = useState(false) // Removed controls modal state
+
+  // Undo history stack
+  interface UndoAction {
+    type: 'add' | 'rotate'
+    instanceId: string
+    modelId: number
+    // For rotate undo:
+    previousRotationY?: number
+    previousPositionX?: number
+    previousPositionZ?: number
+  }
+  const undoStackRef = useRef<UndoAction[]>([])
+  // Unique ID counter ref to prevent duplicate instance IDs when adding models in quick succession
+  const instanceIdCounterRef = useRef(0)
+
   const [toast, setToast] = useState<{
     open: boolean
     title: string
@@ -4377,7 +4392,9 @@ export default function Page() {
 
       // Create instance
       const count = (placedCounts[modelId] || 0) + 1
-      const instanceId = `placedModel_${modelId}_${count}`
+      // Use a globally incrementing counter + timestamp to guarantee unique IDs even when adding models in quick succession
+      instanceIdCounterRef.current += 1
+      const instanceId = `model_${modelId}_${instanceIdCounterRef.current}_${Date.now()}`
       const instanceRoot = new TransformNode(instanceId, scene)
       ;(instanceRoot as any).metadata = { isPlacedRoot: true, modelId, instanceId }
 
@@ -4927,6 +4944,9 @@ export default function Page() {
         await applyMaterial(lastSelectedFabricRef.current, { instanceId, silent: true })
       }
 
+      // Push to undo stack
+      undoStackRef.current.push({ type: 'add', instanceId, modelId })
+
       // Clear preview
       clearPreview()
 
@@ -4999,12 +5019,24 @@ export default function Page() {
   }
 
   // Rotate model (or entire group if model is grouped)
-  const rotateModel = (instanceId: string, degrees: number, rotateEntireGroup: boolean = true) => {
+  const rotateModel = (instanceId: string, degrees: number, rotateEntireGroup: boolean = true, skipUndo: boolean = false) => {
     const scene = sceneRef.current
     if (!scene) return
 
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
+
+    // Push to undo stack before rotating (unless this is an undo operation itself)
+    if (!skipUndo) {
+      undoStackRef.current.push({
+        type: 'rotate',
+        instanceId,
+        modelId: model.modelId,
+        previousRotationY: model.rootNode.rotation.y,
+        previousPositionX: model.rootNode.position.x,
+        previousPositionZ: model.rootNode.position.z,
+      })
+    }
 
     // Get all models to rotate (either just this one or the entire group)
     let modelsToRotate: PlacedModel[] = [model]
@@ -5078,8 +5110,9 @@ export default function Page() {
     }
 
     // Apply position snapping after rotation (if not being called during drag)
-    // Only apply snap for button-triggered rotations (exact 90° increments)
-    if (Math.abs(degrees) === 90 || Math.abs(degrees) === 180 || Math.abs(degrees) === 270) {
+    // Apply snap for button-triggered rotations (45° increments)
+    const absDeg = Math.abs(degrees)
+    if (absDeg === 45 || absDeg === 90 || absDeg === 135 || absDeg === 180 || absDeg === 225 || absDeg === 270 || absDeg === 315) {
       modelsToRotate.forEach(m => {
         applyFinalSnap(m.rootNode, scene)
       })
@@ -6278,7 +6311,7 @@ export default function Page() {
                   </>
                 )}
                 <IconButton
-                  onClick={() => rotateModel(selectedInstanceId, -90)}
+                  onClick={() => rotateModel(selectedInstanceId, -45)}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -6295,7 +6328,7 @@ export default function Page() {
                   <RotateCcw size={16} />
                 </IconButton>
                 <IconButton
-                  onClick={() => rotateModel(selectedInstanceId, 90)}
+                  onClick={() => rotateModel(selectedInstanceId, 45)}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -6311,28 +6344,7 @@ export default function Page() {
                 >
                   <RotateCw size={16} />
                 </IconButton>
-                <IconButton
-                  onClick={() => {
-                    const newMode = !freeRotateMode
-                    setFreeRotateMode(newMode)
-                    freeRotateModeRef.current = newMode
-                  }}
-                  style={{
-                    backgroundColor: freeRotateMode ? '#2d6cdf' : 'black',
-                    color: 'white',
-                    border: freeRotateMode ? '1px solid #2d6cdf' : '1px solid white',
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    flexShrink: 0,
-                    boxShadow: freeRotateMode ? '0 0 12px rgba(45, 108, 223, 0.5)' : 'none',
-                  }}
-                  title={freeRotateMode ? 'Exit Free Rotate (click or ESC)' : 'Free Rotate'}
-                >
-                  <Rotate3d size={16} />
-                </IconButton>
+                {/* Free Rotate button removed - rotation is now 45° increments only */}
                 <Box
                   className="divider"
                   style={{
@@ -6343,7 +6355,20 @@ export default function Page() {
                   }}
                 />
                 <IconButton
-                  onClick={() => duplicateModel(selectedInstanceId)}
+                  onClick={() => {
+                    // If multiple models are selected (multi-select or group), duplicate all of them
+                    if (selectedInstanceIds.length > 1) {
+                      const idsToDuplicate = [...selectedInstanceIds]
+                      ;(async () => {
+                        for (const id of idsToDuplicate) {
+                          await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
+                        }
+                        setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
+                      })()
+                    } else {
+                      duplicateModel(selectedInstanceId)
+                    }
+                  }}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -6360,7 +6385,17 @@ export default function Page() {
                   <Copy size={16} />
                 </IconButton>
                 <IconButton
-                  onClick={() => removeModelByInstanceId(selectedInstanceId)}
+                  onClick={() => {
+                    // If multiple models are selected, remove all of them
+                    if (selectedInstanceIds.length > 1) {
+                      const idsToRemove = [...selectedInstanceIds]
+                      idsToRemove.forEach(id => removeModelByInstanceId(id, false))
+                      setSelectedInstanceId(null)
+                      setSelectedInstanceIds([])
+                    } else {
+                      removeModelByInstanceId(selectedInstanceId)
+                    }
+                  }}
                   style={{
                     backgroundColor: '#d32f2f',
                     color: 'white',
@@ -6496,7 +6531,19 @@ export default function Page() {
                     <LazyMaterialCard
                       key={texture}
                       texture={texture}
-                      onClick={() => applyMaterial(texture)}
+                      onClick={() => {
+                        // Apply material to all selected models if multi-selected
+                        if (selectedInstanceIds.length > 1) {
+                          selectedInstanceIds.forEach(id => {
+                            applyMaterial(texture, { instanceId: id, silent: true })
+                          })
+                          setShowMaterialPicker(false)
+                          const fabricName = texture.replace('_TILE.jpg', '').replace('.jpg', '')
+                          setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} to ${selectedInstanceIds.length} models`, type: 'success' })
+                        } else {
+                          applyMaterial(texture)
+                        }
+                      }}
                     />
                   ))}
                 </Box>
@@ -6653,9 +6700,54 @@ export default function Page() {
               backgroundColor: 'black',
               color: 'white',
               border: '1px solid white',
+              opacity: undoStackRef.current.length > 0 ? 1 : 0.5,
             }}
             variant="solid"
             title="Undo"
+            onClick={() => {
+              const action = undoStackRef.current.pop()
+              if (!action) {
+                setToast({ open: true, title: 'Nothing to undo', type: 'info' })
+                return
+              }
+              if (action.type === 'add') {
+                // Undo an add → remove that model (without pushing to undo stack)
+                const scene = sceneRef.current
+                if (!scene) return
+                const model = placedModelsRef.current.find(m => m.id === action.instanceId)
+                if (model) {
+                  const bboxMesh = scene.getMeshByName(`${model.id}_bbox`)
+                  if (bboxMesh) bboxMesh.dispose()
+                  model.rootNode.dispose()
+                  placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== action.instanceId)
+                  setPlacedCounts(prev => ({
+                    ...prev,
+                    [action.modelId]: Math.max(0, (prev[action.modelId] || 0) - 1),
+                  }))
+                  if (selectedInstanceId === action.instanceId) {
+                    setSelectedInstanceId(null)
+                    setSelectedInstanceIds([])
+                  }
+                  requestMeasurementUpdate()
+                  setToast({ open: true, title: 'Undo: model removed', type: 'success' })
+                }
+              } else if (action.type === 'rotate') {
+                // Undo a rotation → restore previous rotation and position
+                const model = placedModelsRef.current.find(m => m.id === action.instanceId)
+                const scene = sceneRef.current
+                if (model && scene && action.previousRotationY !== undefined) {
+                  model.rootNode.rotation.y = action.previousRotationY
+                  if (action.previousPositionX !== undefined) model.rootNode.position.x = action.previousPositionX
+                  if (action.previousPositionZ !== undefined) model.rootNode.position.z = action.previousPositionZ
+                  model.rootNode.computeWorldMatrix(true)
+                  model.meshes.forEach(m => m.computeWorldMatrix(true))
+                  updateBoundingBoxPosition(model.rootNode, scene)
+                  updatePlacedModelBounds(model.rootNode)
+                  requestMeasurementUpdate()
+                  setToast({ open: true, title: 'Undo: rotation reverted', type: 'success' })
+                }
+              }
+            }}
           >
             <RotateCcw size={16} />
           </IconButton>
