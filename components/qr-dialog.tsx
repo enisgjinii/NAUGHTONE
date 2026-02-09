@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box, Tabs } from '@radix-ui/themes'
-import { QrCode, Download, Copy, Check, Share2, Smartphone, Monitor, Palette, Settings2 } from 'lucide-react'
+import { QrCode, Download, Copy, Check, Share2, Monitor, Palette, Settings2 } from 'lucide-react'
 import { generateQRCode, downloadDataUrl } from '@/lib/exportUtils'
 import { QRCodeSkeleton } from '@/components/ui/skeleton'
 
@@ -461,18 +461,6 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
                       </Flex>
                     </Button>
                   )}
-                  
-                  <Button 
-                    onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent('Check out my 3D design: ' + shareUrl)}`, '_blank')}
-                    variant="outline" 
-                    style={{ justifyContent: 'flex-start', height: 48, backgroundColor: '#25D366', color: 'white', border: 'none' }}
-                  >
-                    <Smartphone size={18} style={{ marginRight: 12 }} />
-                    <Flex direction="column" align="start">
-                      <Text size="2" weight="medium">WhatsApp</Text>
-                      <Text size="1" style={{ opacity: 0.7 }}>Share via WhatsApp</Text>
-                    </Flex>
-                  </Button>
 
                   <Button 
                     onClick={() => window.open(`mailto:?subject=Check out my 3D design&body=${encodeURIComponent('View my design: ' + shareUrl)}`, '_blank')}

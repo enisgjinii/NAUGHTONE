@@ -5918,19 +5918,24 @@ export default function Page() {
   const handleGenerateShare = async (): Promise<string> => {
     try {
       // Collect current design state (compact format for URL)
-      const compactModels = placedModelsRef.current.map(model => ({
-        m: model.modelId,
-        p: [
-          parseFloat(model.rootNode.position.x.toFixed(3)),
-          parseFloat(model.rootNode.position.y.toFixed(3)),
-          parseFloat(model.rootNode.position.z.toFixed(3)),
-        ],
-        r: [
-          parseFloat(model.rootNode.rotation.x.toFixed(3)),
-          parseFloat(model.rootNode.rotation.y.toFixed(3)),
-          parseFloat(model.rootNode.rotation.z.toFixed(3)),
-        ],
-      }))
+      const compactModels = placedModelsRef.current.map(model => {
+        // Get the fabric texture name for this model instance
+        const fabricName = modelMaterials[model.id]
+        return {
+          m: model.modelId,
+          p: [
+            parseFloat(model.rootNode.position.x.toFixed(3)),
+            parseFloat(model.rootNode.position.y.toFixed(3)),
+            parseFloat(model.rootNode.position.z.toFixed(3)),
+          ],
+          r: [
+            parseFloat(model.rootNode.rotation.x.toFixed(3)),
+            parseFloat(model.rootNode.rotation.y.toFixed(3)),
+            parseFloat(model.rootNode.rotation.z.toFixed(3)),
+          ],
+          ...(fabricName ? { f: fabricName } : {}),
+        }
+      })
 
       // Encode design state as base64 for URL - include product line for cross-line sharing
       const designData = JSON.stringify({ v: 2, pl: productLine, d: compactModels })
@@ -6009,6 +6014,7 @@ export default function Page() {
           position: { x: number; y: number; z: number }
           rotation: { x: number; y: number; z: number }
           scale?: { x: number; y: number; z: number }
+          fabric?: string | null
         }> = []
         let designProductLine: 'product1' | 'product2' | null = null
 
@@ -6024,6 +6030,7 @@ export default function Page() {
               position: { x: m.p[0], y: m.p[1], z: m.p[2] },
               rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
               scale: { x: 1, y: 1, z: 1 },
+              fabric: m.f || null, // Restore fabric/colour if saved
             }))
             
             // v2 includes product line
@@ -6119,6 +6126,12 @@ export default function Page() {
             placedModel.meshes.forEach(m => m.computeWorldMatrix(true))
             updateBoundingBoxPosition(placedModel.rootNode, scene)
             updatePlacedModelBounds(placedModel.rootNode)
+
+            // Re-apply fabric/colour if it was saved in the share link
+            if (savedModel.fabric) {
+              const texturePath = `${savedModel.fabric}_TILE.jpg`
+              await applyMaterial(texturePath, { instanceId: placedModel.id, silent: true })
+            }
           }
         }
 
