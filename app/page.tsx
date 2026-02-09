@@ -61,7 +61,7 @@ import {
 } from 'lucide-react'
 // ViewerContextMenu removed - using default camera controls
 
-import { generatePDF, generateHighResImage, exportGLB, downloadBlob } from '@/lib/exportUtils'
+import { generatePDF, generateHighResImage, exportSTL, downloadBlob } from '@/lib/exportUtils'
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 import { SceneErrorBoundary } from '@/components/error-boundary'
 import modelsSummary from '@/data/models-summary.json'
@@ -5706,7 +5706,7 @@ export default function Page() {
     }
   }
 
-  const handleExportGLB = async () => {
+  const handleExportSTL = async () => {
     const scene = sceneRef.current
     if (!scene) return
 
@@ -5722,22 +5722,22 @@ export default function Page() {
 
     setIsExporting(true)
     try {
-      const glbBlob = await exportGLB(scene, { includeTextures: true })
+      const stlBlob = await exportSTL(scene)
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
-      downloadBlob(glbBlob, `design-${timestamp}.glb`)
+      downloadBlob(stlBlob, `design-${timestamp}.stl`)
       
       // Calculate file size for user feedback
-      const fileSizeKB = Math.round(glbBlob.size / 1024)
+      const fileSizeKB = Math.round(stlBlob.size / 1024)
       const fileSizeStr = fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
       
       setToast({
         open: true,
         title: '3D Model Exported!',
-        description: `GLB file (${fileSizeStr}) downloaded successfully. Open in any 3D viewer.`,
+        description: `STL file (${fileSizeStr}) downloaded successfully. Open in any CAD software.`,
         type: 'success',
       })
     } catch (error) {
-      console.error('Error exporting GLB:', error)
+      console.error('Error exporting STL:', error)
       setToast({
         open: true,
         title: 'Export Failed',
@@ -6224,7 +6224,7 @@ export default function Page() {
         onOpenChange={setShowDocs}
         onExportPDF={handleGeneratePDF}
         onExportImage={handleExportImage}
-        onExportGLB={handleExportGLB}
+        onExportGLB={handleExportSTL}
       />
 
       <Box className="app-container" ref={appContainerRef}>
@@ -7197,24 +7197,7 @@ export default function Page() {
                                 {dimensionStr}
                               </Text>
 
-                              <Flex direction="column" gap="1">
-                                <Flex justify="between">
-                                  <Text size="2" weight="medium" style={{ color: '#666' }}>
-                                    Seat:
-                                  </Text>
-                                  <Text size="2" style={{ color: '#1a1a1a' }}>
-                                    {materialName}
-                                  </Text>
-                                </Flex>
-                                <Flex justify="between">
-                                  <Text size="2" weight="medium" style={{ color: '#666' }}>
-                                    Plinth:
-                                  </Text>
-                                  <Text size="2" style={{ color: '#1a1a1a' }}>
-                                    Black Steel
-                                  </Text>
-                                </Flex>
-                              </Flex>
+                
                             </Box>
                           )
                         })}
@@ -7341,11 +7324,11 @@ export default function Page() {
                         justifyContent: 'flex-start',
                         paddingLeft: '16px',
                       }}
-                      onClick={handleExportGLB}
+                      onClick={handleExportSTL}
                       disabled={isExporting || placedModelsRef.current.length === 0}
                     >
                       <BoxIcon size={16} style={{ marginRight: 8 }} />
-                      {isExporting ? 'Exporting...' : 'GLB 3D Model'}
+                      {isExporting ? 'Exporting...' : 'Export 3D STEP File'}
                     </Button>
                   </Flex>
 

@@ -1,4 +1,4 @@
-import { Scene, Tools, Vector3, ArcRotateCamera } from '@babylonjs/core'
+import { Scene, Tools, Vector3, ArcRotateCamera, AbstractMesh, VertexBuffer, Matrix } from '@babylonjs/core'
 import '@babylonjs/core/Misc/screenshotTools'
 import { GLTF2Export } from '@babylonjs/serializers'
 import jsPDF from 'jspdf'
@@ -319,86 +319,137 @@ export async function generatePDF(
 }
 
 /**
- * Export scene as GLB file with options
+ * Export scene as binary STL file
+ * STL is a simple triangle mesh format widely supported by CAD software
  */
-export async function exportGLB(
-  scene: Scene,
-  options: GLBExportOptions = {}
-): Promise<Blob> {
-  const { includeTextures = true } = options
-  
-  return new Promise((resolve, reject) => {
-    try {
-      // Get only visible meshes (exclude templates and helpers)
-      const meshesToExport = scene.meshes.filter(mesh => {
-        const name = mesh.name.toLowerCase()
-        return (
-          mesh.isVisible &&
-          !name.includes('_bbox') &&
-          !name.includes('ground') &&
-          !name.includes('skybox') &&
-          !name.includes('environment') &&
-          !name.includes('snap') &&
-          !name.includes('guide') &&
-          !name.includes('totaldimensions') &&
-          !name.includes('label') &&
-          !name.includes('grid')
-        )
-      })
+export async function exportSTL(scene: Scene): Promise<Blob> {
+  // Filter visible meshes (exclude system/helper objects)
+  const meshesToExport = scene.meshes.filter(mesh => {
+    const name = mesh.name.toLowerCase()
+    return (
+      mesh.isVisible &&
+      mesh.isEnabled() &&
+      mesh.getTotalVertices() > 0 &&
+      !name.includes('_bbox') &&
+      !name.includes('ground') &&
+      !name.includes('skybox') &&
+      !name.includes('environment') &&
+      !name.includes('snap') &&
+      !name.includes('guide') &&
+      !name.includes('totaldimensions') &&
+      !name.includes('label') &&
+      !name.includes('grid') &&
+      !name.includes('camera') &&
+      !name.includes('light')
+    )
+  })
 
-      if (meshesToExport.length === 0) {
-        reject(new Error('No models to export'))
-        return
+  if (meshesToExport.length === 0) {
+    throw new Error('No models to export')
+  }
+
+  // Pre-collect mesh data so counting and writing use the exact same data
+  const meshData: Array<{
+    positions: Float32Array | number[]
+    normals: Float32Array | number[] | null
+    indices: number[] | Int32Array | Uint32Array | Uint16Array
+    worldMatrix: Matrix
+  }> = []
+
+  let totalTriangles = 0
+  for (const mesh of meshesToExport) {
+    const positions = mesh.getVerticesData(VertexBuffer.PositionKind)
+    const indices = mesh.getIndices()
+    if (!positions || !indices || indices.length === 0) continue
+
+    const normals = mesh.getVerticesData(VertexBuffer.NormalKind)
+    const worldMatrix = mesh.computeWorldMatrix(true)
+    totalTriangles += Math.floor(indices.length / 3)
+    meshData.push({ positions, normals, indices, worldMatrix })
+  }
+
+  if (totalTriangles === 0) {
+    throw new Error('No geometry data to export')
+  }
+
+  // Binary STL format:
+  // 80 bytes header + 4 bytes triangle count + (50 bytes per triangle)
+  const bufferSize = 80 + 4 + totalTriangles * 50
+  const buffer = new ArrayBuffer(bufferSize)
+  const dataView = new DataView(buffer)
+
+  // Write 80-byte header
+  const header = 'STL exported from 3D Furniture Configurator'
+  for (let i = 0; i < 80; i++) {
+    dataView.setUint8(i, i < header.length ? header.charCodeAt(i) : 0)
+  }
+
+  // Write triangle count
+  dataView.setUint32(80, totalTriangles, true) // little-endian
+
+  let offset = 84
+
+  for (const { positions, normals, indices, worldMatrix } of meshData) {
+    for (let i = 0; i + 2 < indices.length; i += 3) {
+      const i0 = indices[i]
+      const i1 = indices[i + 1]
+      const i2 = indices[i + 2]
+
+      // Bounds check vertex indices against positions array
+      const maxIdx = Math.max(i0, i1, i2)
+      if (maxIdx * 3 + 2 >= positions.length) continue
+
+      // Get vertices in local space
+      const v0 = new Vector3(positions[i0 * 3], positions[i0 * 3 + 1], positions[i0 * 3 + 2])
+      const v1 = new Vector3(positions[i1 * 3], positions[i1 * 3 + 1], positions[i1 * 3 + 2])
+      const v2 = new Vector3(positions[i2 * 3], positions[i2 * 3 + 1], positions[i2 * 3 + 2])
+
+      // Transform to world space
+      const wv0 = Vector3.TransformCoordinates(v0, worldMatrix)
+      const wv1 = Vector3.TransformCoordinates(v1, worldMatrix)
+      const wv2 = Vector3.TransformCoordinates(v2, worldMatrix)
+
+      // Compute face normal
+      let normal: Vector3
+      if (normals && maxIdx * 3 + 2 < normals.length) {
+        const n0 = new Vector3(normals[i0 * 3], normals[i0 * 3 + 1], normals[i0 * 3 + 2])
+        normal = Vector3.TransformNormal(n0, worldMatrix).normalize()
+      } else {
+        const edge1 = wv1.subtract(wv0)
+        const edge2 = wv2.subtract(wv0)
+        normal = Vector3.Cross(edge1, edge2).normalize()
       }
 
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
-      const filename = `design-${timestamp}`
+      // Ensure we don't write past the buffer
+      if (offset + 50 > bufferSize) break
 
-      GLTF2Export.GLBAsync(scene, filename, {
-        shouldExportNode: node => {
-          // Exclude specific system nodes and helpers
-          const name = node.name.toLowerCase()
-          if (
-            name.includes('camera') ||
-            name.includes('light') ||
-            name.includes('ground') ||
-            name.includes('skybox') ||
-            name.includes('environment') ||
-            name.includes('_bbox') ||
-            name.includes('snap') ||
-            name.includes('guide') ||
-            name.includes('totaldimensions') ||
-            name.includes('label') ||
-            name.includes('grid')
-          ) {
-            return false
-          }
+      // Write normal (3 floats)
+      dataView.setFloat32(offset, normal.x, true); offset += 4
+      dataView.setFloat32(offset, normal.y, true); offset += 4
+      dataView.setFloat32(offset, normal.z, true); offset += 4
 
-          // If it's a mesh, strictly check visibility
-          // Note: We check 'isVisible' which handles the mesh's own visibility property.
-          // We also explicitly check `isEnabled()` for the node hierarchy.
-          if (!node.isEnabled()) return false
+      // Write vertex 0
+      dataView.setFloat32(offset, wv0.x, true); offset += 4
+      dataView.setFloat32(offset, wv0.y, true); offset += 4
+      dataView.setFloat32(offset, wv0.z, true); offset += 4
 
-          // @ts-ignore - Check if it's a mesh and hidden
-          if (node.isVisible === false) return false
+      // Write vertex 1
+      dataView.setFloat32(offset, wv1.x, true); offset += 4
+      dataView.setFloat32(offset, wv1.y, true); offset += 4
+      dataView.setFloat32(offset, wv1.z, true); offset += 4
 
-          return true
-        },
-        exportWithoutWaitingForScene: false,
-        shouldExportAnimation: () => false,
-      })
-        .then(glb => {
-          const glbFile = glb.glTFFiles[`${filename}.glb`]
-          const blob = new Blob([glbFile], {
-            type: 'model/gltf-binary',
-          })
-          resolve(blob)
-        })
-        .catch(reject)
-    } catch (error) {
-      reject(error)
+      // Write vertex 2
+      dataView.setFloat32(offset, wv2.x, true); offset += 4
+      dataView.setFloat32(offset, wv2.y, true); offset += 4
+      dataView.setFloat32(offset, wv2.z, true); offset += 4
+
+      // Attribute byte count (unused, set to 0)
+      dataView.setUint16(offset, 0, true); offset += 2
     }
-  })
+  }
+
+  // Return only the bytes actually written (in case some triangles were skipped)
+  return new Blob([buffer.slice(0, offset)], { type: 'application/sla' })
 }
 
 /**
