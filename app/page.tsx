@@ -375,8 +375,22 @@ export default function Page() {
     previousPositionZ?: number
   }
   const undoStackRef = useRef<UndoAction[]>([])
+  const [undoStackLength, setUndoStackLength] = useState(0) // State to trigger re-renders when undo stack changes
+  // Helper to push to undo stack and update state
+  const pushUndo = (action: UndoAction) => {
+    undoStackRef.current.push(action)
+    setUndoStackLength(undoStackRef.current.length)
+  }
+  // Helper to pop from undo stack and update state
+  const popUndo = (): UndoAction | undefined => {
+    const action = undoStackRef.current.pop()
+    setUndoStackLength(undoStackRef.current.length)
+    return action
+  }
   // Unique ID counter ref to prevent duplicate instance IDs when adding models in quick succession
   const instanceIdCounterRef = useRef(0)
+  // Mutex to prevent race conditions when adding models in quick succession
+  const addModelMutexRef = useRef<Promise<void>>(Promise.resolve())
 
   const [toast, setToast] = useState<{
     open: boolean
@@ -2426,14 +2440,15 @@ export default function Page() {
       const deltaX = currentX - startX
       const rawTargetDeg = startRotationDeg + deltaX * 0.5
 
-      // Apply rotation snapping during drag
-      const snappedRotationRad = applyRotationSnap(root, rawTargetDeg, scene)
-      const snappedTargetDeg = (snappedRotationRad * 180) / Math.PI
+      // Enforce strict 45-degree snapping - no free rotation allowed
+      const snappedTargetDeg = Math.round(rawTargetDeg / 45) * 45
       
       const currentDeg = (root.rotation.y * 180) / Math.PI
-      const delta = snappedTargetDeg - currentDeg
+      // Normalize both to compare properly
+      const normalizedCurrent = Math.round(currentDeg / 45) * 45
+      const delta = snappedTargetDeg - normalizedCurrent
       
-      if (Math.abs(delta) > 0.01) {
+      if (Math.abs(delta) >= 44) {
         rotateModel(instanceId, delta)
       }
       return
@@ -2665,47 +2680,43 @@ export default function Page() {
     if (rotateDragRef.current) {
       const { root } = rotateDragRef.current
 
-      // Apply final rotation snap
-      if (settingsRef.current.snapItems) {
+      // Apply final 45-degree rotation snap (enforce strict 45° increments)
+      {
         const currentRotationDeg = (root.rotation.y * 180) / Math.PI
-        const snapResult = getBestSnapRotation(root, currentRotationDeg, scene)
+        const snappedDeg = Math.round(currentRotationDeg / 45) * 45
+        const snappedRotationRad = (snappedDeg * Math.PI) / 180
+        const rotationDiff = snappedRotationRad - root.rotation.y
         
-        if (snapResult.source !== 'none') {
-          const snappedRotationRad = (snapResult.angleDeg * Math.PI) / 180
-          const rotationDiff = snappedRotationRad - root.rotation.y
-          
-          if (Math.abs(rotationDiff) > 0.001) {
-            // Apply the rotation difference to properly rotate around center
-            const model = placedModelsRef.current.find(m => m.rootNode === root)
-            if (model) {
-              const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
-              const oldRootPos = root.position.clone()
+        if (Math.abs(rotationDiff) > 0.001) {
+          const model = placedModelsRef.current.find(m => m.rootNode === root)
+          if (model) {
+            const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
+            const oldRootPos = root.position.clone()
 
-              root.rotation.y = snappedRotationRad
-              root.computeWorldMatrix(true)
+            root.rotation.y = snappedRotationRad
+            root.computeWorldMatrix(true)
               
-              const meshes = scene.meshes.filter(
-                m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
-              )
-              meshes.forEach(m => m.computeWorldMatrix(true))
+            const meshes = scene.meshes.filter(
+              m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
+            )
+            meshes.forEach(m => m.computeWorldMatrix(true))
 
-              if (meshes.length > 0 && meshes[0] && meshes[0].getBoundingInfo()) {
-                let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-                let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-                for (let i = 1; i < meshes.length; i++) {
-                  if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
-                  const bb = meshes[i].getBoundingInfo().boundingBox
-                  newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-                  newMax = Vector3.Maximize(newMax, bb.maximumWorld)
-                }
-
-                const newCenter = Vector3.Center(newMin, newMax)
-                const centerDiff = currentCenter.subtract(newCenter)
-                root.position = oldRootPos.add(centerDiff)
+            if (meshes.length > 0 && meshes[0] && meshes[0].getBoundingInfo()) {
+              let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+              let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+              for (let i = 1; i < meshes.length; i++) {
+                if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
+                const bb = meshes[i].getBoundingInfo().boundingBox
+                newMin = Vector3.Minimize(newMin, bb.minimumWorld)
+                newMax = Vector3.Maximize(newMax, bb.maximumWorld)
               }
-              
-              triggerHapticFeedback('snap')
+
+              const newCenter = Vector3.Center(newMin, newMax)
+              const centerDiff = currentCenter.subtract(newCenter)
+              root.position = oldRootPos.add(centerDiff)
             }
+              
+            triggerHapticFeedback('snap')
           }
         }
       }
@@ -2896,7 +2907,7 @@ export default function Page() {
   // Update all bounding box colors
   const updateBoundingBoxColors = (scene: Scene, selectedId: string | null, multiSelectedIds: string[] = []) => {
     placedModelsRef.current.forEach(model => {
-      const bbox = scene.getMeshByName(`${model.id} _bbox`)
+      const bbox = scene.getMeshByName(`${model.id}_bbox`)
       if (bbox) {
         const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
         // Use different color for multi-selection vs single selection
@@ -4369,12 +4380,19 @@ export default function Page() {
   }
 
   // Add model to canvas with proper edge-to-edge snapping
-  const addModel = async (modelId: number) => {
+  // Wrapped with mutex to prevent race conditions when adding models in quick succession
+  const addModel = async (modelId: number): Promise<string | undefined> => {
+    // Serialize concurrent calls to prevent lost updates to placedModelsRef
+    let resolveOuter: () => void
+    const prevMutex = addModelMutexRef.current
+    addModelMutexRef.current = new Promise<void>(resolve => { resolveOuter = resolve })
+    await prevMutex
+
     // Auto-collapse mobile panel
     setPanelExpanded(false)
 
     const scene = sceneRef.current
-    if (!scene) return
+    if (!scene) { resolveOuter!(); return undefined }
 
     setIsLoading(true)
     try {
@@ -4430,7 +4448,8 @@ export default function Page() {
       // Check if we have any cloned meshes
       if (clonedMeshes.length === 0) {
         console.error('No meshes were cloned for model', modelId)
-        return
+        resolveOuter!()
+        return undefined
       }
 
       // Force compute world matrix
@@ -4792,7 +4811,8 @@ export default function Page() {
 
       if (clonedMeshes.length === 0) {
         console.error('No meshes available after positioning')
-        return
+        resolveOuter!()
+        return undefined
       }
 
       let newMin = clonedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -4945,7 +4965,7 @@ export default function Page() {
       }
 
       // Push to undo stack
-      undoStackRef.current.push({ type: 'add', instanceId, modelId })
+      pushUndo({ type: 'add', instanceId, modelId })
 
       // Clear preview
       clearPreview()
@@ -4956,10 +4976,13 @@ export default function Page() {
 
       // Update total dimensions
       requestMeasurementUpdate()
+      return instanceId
     } catch (err) {
       console.error('Error adding model:', err)
+      return undefined
     } finally {
       setIsLoading(false)
+      resolveOuter!()
     }
   }
 
@@ -5028,7 +5051,7 @@ export default function Page() {
 
     // Push to undo stack before rotating (unless this is an undo operation itself)
     if (!skipUndo) {
-      undoStackRef.current.push({
+      pushUndo({
         type: 'rotate',
         instanceId,
         modelId: model.modelId,
@@ -5139,27 +5162,34 @@ export default function Page() {
     const offsetX = 2 // 2 meters to the right
 
     for (const m of modelsToDuplicate) {
-      // Add the model
-      await addModel(m.modelId)
+      // Add the model - addModel now returns the instanceId and is mutex-protected
+      const newInstanceId = await addModel(m.modelId)
       
-      // Get the newly added model (it's the last one in the array with this modelId)
-      const newModel = placedModelsRef.current.filter(pm => pm.modelId === m.modelId).pop()
-      if (newModel) {
-        newModelIds.push(newModel.id)
-        
-        // Position it relative to original but with offset
-        const scene = sceneRef.current
-        if (scene && modelsToDuplicate.length > 1) {
-          // For groups, position relative to the first model's position plus offset
-          const firstOriginalPos = modelsToDuplicate[0].rootNode.position
-          const relativePos = m.rootNode.position.subtract(firstOriginalPos)
-          newModel.rootNode.position = firstOriginalPos.clone().add(relativePos).addInPlaceFromFloats(offsetX, 0, 0)
-          newModel.rootNode.rotation = m.rootNode.rotation.clone()
+      if (newInstanceId) {
+        // Find the newly added model by its exact instanceId
+        const newModel = placedModelsRef.current.find(pm => pm.id === newInstanceId)
+        if (newModel) {
+          newModelIds.push(newModel.id)
           
-          newModel.rootNode.computeWorldMatrix(true)
-          newModel.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
-          updateBoundingBoxPosition(newModel.rootNode, scene)
-          updatePlacedModelBounds(newModel.rootNode)
+          // Position it relative to original but with offset
+          const scene = sceneRef.current
+          if (scene) {
+            if (modelsToDuplicate.length > 1) {
+              // For groups, position relative to the first model's position plus offset
+              const firstOriginalPos = modelsToDuplicate[0].rootNode.position
+              const relativePos = m.rootNode.position.subtract(firstOriginalPos)
+              newModel.rootNode.position = firstOriginalPos.clone().add(relativePos).addInPlaceFromFloats(offsetX, 0, 0)
+            } else {
+              // For single model, position with offset from original
+              newModel.rootNode.position = m.rootNode.position.clone().addInPlaceFromFloats(offsetX, 0, 0)
+            }
+            newModel.rootNode.rotation = m.rootNode.rotation.clone()
+            
+            newModel.rootNode.computeWorldMatrix(true)
+            newModel.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+            updateBoundingBoxPosition(newModel.rootNode, scene)
+            updatePlacedModelBounds(newModel.rootNode)
+          }
         }
       }
     }
@@ -6276,8 +6306,8 @@ export default function Page() {
                 >
                   <IconButton
                     style={{
-                      backgroundColor: 'rgba(255,255,255,0.1)',
-                      color: 'white',
+                      backgroundColor: 'rgba(0,0,0,0.06)',
+                      color: '#222',
                       width: '36px',
                       height: '36px',
                       borderRadius: '8px',
@@ -6363,7 +6393,13 @@ export default function Page() {
                   </>
                 )}
                 <IconButton
-                  onClick={() => rotateModel(selectedInstanceId, -45)}
+                  onClick={() => {
+                    if (selectedInstanceIds.length > 1) {
+                      selectedInstanceIds.forEach(id => rotateModel(id, -45, false))
+                    } else {
+                      rotateModel(selectedInstanceId, -45)
+                    }
+                  }}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -6380,7 +6416,13 @@ export default function Page() {
                   <RotateCcw size={16} />
                 </IconButton>
                 <IconButton
-                  onClick={() => rotateModel(selectedInstanceId, 45)}
+                  onClick={() => {
+                    if (selectedInstanceIds.length > 1) {
+                      selectedInstanceIds.forEach(id => rotateModel(id, 45, false))
+                    } else {
+                      rotateModel(selectedInstanceId, 45)
+                    }
+                  }}
                   style={{
                     backgroundColor: 'black',
                     color: 'white',
@@ -6409,15 +6451,19 @@ export default function Page() {
                 <IconButton
                   onClick={() => {
                     // If multiple models are selected (multi-select or group), duplicate all of them
-                    if (selectedInstanceIds.length > 1) {
-                      const idsToDuplicate = [...selectedInstanceIds]
+                    // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models are duplicated
+                    const allSelectedIds = new Set(selectedInstanceIds)
+                    if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
+                    
+                    if (allSelectedIds.size > 1) {
+                      const idsToDuplicate = [...allSelectedIds]
                       ;(async () => {
                         for (const id of idsToDuplicate) {
                           await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
                         }
                         setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
                       })()
-                    } else {
+                    } else if (selectedInstanceId) {
                       duplicateModel(selectedInstanceId)
                     }
                   }}
@@ -6439,12 +6485,15 @@ export default function Page() {
                 <IconButton
                   onClick={() => {
                     // If multiple models are selected, remove all of them
-                    if (selectedInstanceIds.length > 1) {
-                      const idsToRemove = [...selectedInstanceIds]
+                    const allSelectedIds = new Set(selectedInstanceIds)
+                    if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
+                    
+                    if (allSelectedIds.size > 1) {
+                      const idsToRemove = [...allSelectedIds]
                       idsToRemove.forEach(id => removeModelByInstanceId(id, false))
                       setSelectedInstanceId(null)
                       setSelectedInstanceIds([])
-                    } else {
+                    } else if (selectedInstanceId) {
                       removeModelByInstanceId(selectedInstanceId)
                     }
                   }}
@@ -6585,15 +6634,20 @@ export default function Page() {
                       texture={texture}
                       onClick={() => {
                         // Apply material to all selected models if multi-selected
-                        if (selectedInstanceIds.length > 1) {
-                          selectedInstanceIds.forEach(id => {
+                        // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models get the material
+                        const allSelectedIds = new Set(selectedInstanceIds)
+                        if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
+                        
+                        if (allSelectedIds.size > 1) {
+                          allSelectedIds.forEach(id => {
                             applyMaterial(texture, { instanceId: id, silent: true })
                           })
                           setShowMaterialPicker(false)
                           const fabricName = texture.replace('_TILE.jpg', '').replace('.jpg', '')
-                          setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} to ${selectedInstanceIds.length} models`, type: 'success' })
+                          setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} to ${allSelectedIds.size} models`, type: 'success' })
                         } else {
                           applyMaterial(texture)
+                          setShowMaterialPicker(false)
                         }
                       }}
                     />
@@ -6752,12 +6806,12 @@ export default function Page() {
               backgroundColor: 'black',
               color: 'white',
               border: '1px solid white',
-              opacity: undoStackRef.current.length > 0 ? 1 : 0.5,
+              opacity: undoStackLength > 0 ? 1 : 0.5,
             }}
             variant="solid"
             title="Undo"
             onClick={() => {
-              const action = undoStackRef.current.pop()
+              const action = popUndo()
               if (!action) {
                 setToast({ open: true, title: 'Nothing to undo', type: 'info' })
                 return
@@ -6782,6 +6836,8 @@ export default function Page() {
                   }
                   requestMeasurementUpdate()
                   setToast({ open: true, title: 'Undo: model removed', type: 'success' })
+                } else {
+                  setToast({ open: true, title: 'Undo: model not found (already removed?)', type: 'info' })
                 }
               } else if (action.type === 'rotate') {
                 // Undo a rotation → restore previous rotation and position
