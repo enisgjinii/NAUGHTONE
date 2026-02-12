@@ -210,6 +210,7 @@ export default function Page() {
   const engineRef = useRef<Engine | null>(null)
   const cameraRef = useRef<ArcRotateCamera | null>(null)
   const sharedDesignLoadedRef = useRef<boolean>(false)
+  const textureAnisotropyRef = useRef(8)
 
   // Helper to get current transform Y value
   const getPanelTransformY = () => {
@@ -335,6 +336,18 @@ export default function Page() {
       measurementRafRef.current = null
       updateTotalDimensions()
     })
+  }
+
+  const applyTextureQuality = (texture: any, scene?: Scene | null) => {
+    if (!texture) return
+    const targetScene = scene || sceneRef.current || texture.getScene?.()
+    if (!targetScene) return
+    const caps = targetScene.getEngine().getCaps()
+    const maxAnisotropy = caps.maxAnisotropy || 1
+    texture.anisotropicFilteringLevel = Math.max(
+      1,
+      Math.min(textureAnisotropyRef.current, maxAnisotropy)
+    )
   }
 
   const [activeTab, setActiveTab] = useState(0)
@@ -845,6 +858,32 @@ export default function Page() {
     // Performance optimizations
     engine.enableOfflineSupport = false
 
+    const getRenderingQualityProfile = () => {
+      const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+      const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+      const isMobileDevice = coarsePointer || mobileUa
+      const deviceMemory = Number((navigator as any).deviceMemory || 4)
+      const isLowEndMobile = isMobileDevice && deviceMemory <= 3
+      const devicePixelRatio = Math.max(1, window.devicePixelRatio || 1)
+      const maxDpr = isMobileDevice ? (isLowEndMobile ? 1.5 : 2.0) : 1.0
+
+      return {
+        isMobileDevice,
+        shadowMapSize: isMobileDevice && !isLowEndMobile ? 4096 : 2048,
+        anisotropy: isMobileDevice ? (isLowEndMobile ? 4 : 8) : 4,
+        hardwareScalingLevel: 1 / Math.min(devicePixelRatio, maxDpr),
+      }
+    }
+
+    const applyRenderingQualityProfile = () => {
+      const profile = getRenderingQualityProfile()
+      textureAnisotropyRef.current = profile.anisotropy
+      engine.setHardwareScalingLevel(profile.hardwareScalingLevel)
+      return profile
+    }
+
+    const initialQualityProfile = applyRenderingQualityProfile()
+
     // Handle WebGL context loss & restore to prevent white screen
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
     if (gl) {
@@ -928,7 +967,7 @@ export default function Page() {
 
     // Shadow generator - soft blurred shadow like reference
     const { ShadowGenerator } = require('@babylonjs/core')
-    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    const shadowGenerator = new ShadowGenerator(initialQualityProfile.shadowMapSize, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
     shadowGenerator.blurKernel = 24
     shadowGenerator.blurScale = 1
@@ -976,7 +1015,10 @@ export default function Page() {
     scene.blockMaterialDirtyMechanism = false
     setSceneReady(true)
 
-    const handleResize = () => engine.resize()
+    const handleResize = () => {
+      applyRenderingQualityProfile()
+      engine.resize()
+    }
     window.addEventListener('resize', handleResize)
 
     // Mobile touch rotation support
@@ -3513,6 +3555,7 @@ export default function Page() {
           true,
           Texture.TRILINEAR_SAMPLINGMODE
         )
+        applyTextureQuality(texture, scene)
 
         // Generate UVs if missing
         const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
@@ -3628,6 +3671,7 @@ export default function Page() {
           true,
           Texture.TRILINEAR_SAMPLINGMODE
         )
+        applyTextureQuality(texture, scene)
 
         // Generate UVs if missing
         const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
@@ -3792,6 +3836,7 @@ export default function Page() {
             true,
             Texture.TRILINEAR_SAMPLINGMODE
           )
+          applyTextureQuality(texture, scene)
 
           // Wait for texture to load (same as applyMaterial)
           await new Promise<void>(resolve => {
@@ -3912,6 +3957,7 @@ export default function Page() {
             true,
             Texture.TRILINEAR_SAMPLINGMODE
           )
+          applyTextureQuality(woodTexture, scene)
 
           // Wait for texture to load (same as applyMaterial)
           await new Promise<void>(resolve => {
@@ -5395,6 +5441,7 @@ export default function Page() {
       true,
       Texture.TRILINEAR_SAMPLINGMODE
     )
+    applyTextureQuality(fabricTexture, scene)
 
     // Wait for texture to load
     await new Promise<void>(resolve => {
@@ -5521,6 +5568,7 @@ export default function Page() {
 
       // Clone texture for this mesh
       const meshTexture = fabricTexture.clone()
+      applyTextureQuality(meshTexture, scene)
 
       // Dynamic Scaling:
       // We want the texture to tile based on the physical size of the object
