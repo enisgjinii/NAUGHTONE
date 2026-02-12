@@ -5271,6 +5271,16 @@ export default function Page() {
 
     for (const m of modelsToDuplicate) {
       const sourceFabric = modelMaterials[m.id]
+      let sourceTexturePath: string | null = null
+      if (sourceFabric) {
+        if (sourceFabric.endsWith('.jpg') || sourceFabric.endsWith('.png')) {
+          sourceTexturePath = sourceFabric
+        } else if (fabricTextures.includes(`${sourceFabric}_TILE.jpg`)) {
+          sourceTexturePath = `${sourceFabric}_TILE.jpg`
+        } else if (fabricTextures.includes(sourceFabric)) {
+          sourceTexturePath = sourceFabric
+        }
+      }
 
       // Add the model - addModel now returns the instanceId and is mutex-protected
       const newInstanceId = await addModel(m.modelId, { applyLastFabric: false })
@@ -5282,8 +5292,8 @@ export default function Page() {
           newModelIds.push(newModel.id)
 
           // Preserve source model material/fabric on duplicate.
-          if (sourceFabric) {
-            await applyMaterial(sourceFabric, { instanceId: newModel.id, silent: true })
+          if (sourceTexturePath) {
+            await applyMaterial(sourceTexturePath, { instanceId: newModel.id, silent: true })
           }
           
           // Position it relative to original but with offset
@@ -5330,6 +5340,7 @@ export default function Page() {
       setModelGroups(prev => [...prev, newGroup])
 
       // Select the new group
+      setSelectedInstanceId(newModelIds[0])
       setSelectedInstanceIds(newModelIds)
       const scene = sceneRef.current
       if (scene) {
@@ -6507,17 +6518,18 @@ export default function Page() {
                   onClick={async () => {
                     // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models are duplicated
                     const allSelectedIds = new Set(selectedInstanceIds)
-                    if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
+                    const primarySelectedId = selectedInstanceId || selectedInstanceIds[0] || null
+                    if (primarySelectedId) allSelectedIds.add(primarySelectedId)
 
                     // If the actively selected model belongs to a group,
                     // always duplicate that entire group.
-                    if (selectedInstanceId) {
-                      const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+                    if (primarySelectedId) {
+                      const selectedModel = placedModelsRef.current.find(m => m.id === primarySelectedId)
                       const groupId = selectedModel?.groupId
                       if (groupId) {
                         const groupedCount = placedModelsRef.current.filter(m => m.groupId === groupId).length
                         if (groupedCount > 1) {
-                          await duplicateModel(selectedInstanceId, true)
+                          await duplicateModel(primarySelectedId, true)
                           return
                         }
                       }
@@ -6529,8 +6541,8 @@ export default function Page() {
                         await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
                       }
                       setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
-                    } else if (selectedInstanceId) {
-                      await duplicateModel(selectedInstanceId)
+                    } else if (primarySelectedId) {
+                      await duplicateModel(primarySelectedId)
                     }
                   }}
                   style={{
