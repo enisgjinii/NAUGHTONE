@@ -6504,28 +6504,20 @@ export default function Page() {
                   }}
                 />
                 <IconButton
-                  onClick={() => {
+                  onClick={async () => {
                     // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models are duplicated
                     const allSelectedIds = new Set(selectedInstanceIds)
                     if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
 
-                    // Preserve grouped duplication behavior:
-                    // if the current selection exactly matches one group, duplicate it as a group.
+                    // If the actively selected model belongs to a group,
+                    // always duplicate that entire group.
                     if (selectedInstanceId) {
                       const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
                       const groupId = selectedModel?.groupId
                       if (groupId) {
-                        const group = modelGroupsRef.current.find(g => g.id === groupId)
-                        const groupModelIds = group?.modelIds
-                          ?? placedModelsRef.current.filter(m => m.groupId === groupId).map(m => m.id)
-
-                        const isExactGroupSelection =
-                          groupModelIds.length > 1 &&
-                          allSelectedIds.size === groupModelIds.length &&
-                          groupModelIds.every(id => allSelectedIds.has(id))
-
-                        if (isExactGroupSelection) {
-                          duplicateModel(selectedInstanceId, true)
+                        const groupedCount = placedModelsRef.current.filter(m => m.groupId === groupId).length
+                        if (groupedCount > 1) {
+                          await duplicateModel(selectedInstanceId, true)
                           return
                         }
                       }
@@ -6533,14 +6525,12 @@ export default function Page() {
                     
                     if (allSelectedIds.size > 1) {
                       const idsToDuplicate = [...allSelectedIds]
-                      ;(async () => {
-                        for (const id of idsToDuplicate) {
-                          await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
-                        }
-                        setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
-                      })()
+                      for (const id of idsToDuplicate) {
+                        await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
+                      }
+                      setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
                     } else if (selectedInstanceId) {
-                      duplicateModel(selectedInstanceId)
+                      await duplicateModel(selectedInstanceId)
                     }
                   }}
                   style={{
