@@ -211,6 +211,9 @@ export default function Page() {
   const cameraRef = useRef<ArcRotateCamera | null>(null)
   const sharedDesignLoadedRef = useRef<boolean>(false)
   const textureAnisotropyRef = useRef(8)
+  const fabricTextureCacheRef = useRef<Map<string, any>>(new Map())
+  const fabricTextureLoadingRef = useRef<Map<string, Promise<any>>>(new Map())
+  const fabricMaterialCacheRef = useRef<Map<string, any>>(new Map())
 
   // Helper to get current transform Y value
   const getPanelTransformY = () => {
@@ -348,6 +351,57 @@ export default function Page() {
       1,
       Math.min(textureAnisotropyRef.current, maxAnisotropy)
     )
+  }
+
+  const getOrCreateFabricTexture = async (texturePath: string, scene: Scene, TextureCtor: any) => {
+    const cached = fabricTextureCacheRef.current.get(texturePath)
+    if (cached && !cached.isDisposed?.()) return cached
+
+    const pending = fabricTextureLoadingRef.current.get(texturePath)
+    if (pending) return pending
+
+    const loadPromise = new Promise<any>(resolve => {
+      const texture = new TextureCtor(
+        `/textures/${texturePath}`,
+        scene,
+        false,
+        true,
+        TextureCtor.TRILINEAR_SAMPLINGMODE
+      )
+      applyTextureQuality(texture, scene)
+
+      const finish = () => {
+        fabricTextureCacheRef.current.set(texturePath, texture)
+        fabricTextureLoadingRef.current.delete(texturePath)
+        resolve(texture)
+      }
+
+      if (texture.isReady()) {
+        finish()
+      } else {
+        texture.onLoadObservable.addOnce(() => finish())
+        texture.onErrorObservable.addOnce(() => {
+          fabricTextureLoadingRef.current.delete(texturePath)
+          resolve(texture)
+        })
+      }
+    })
+
+    fabricTextureLoadingRef.current.set(texturePath, loadPromise)
+    return loadPromise
+  }
+
+  const prewarmFabricTexture = (texturePath: string) => {
+    const scene = sceneRef.current
+    if (!scene) return
+    void (async () => {
+      try {
+        const { Texture } = await import('@babylonjs/core')
+        await getOrCreateFabricTexture(texturePath, scene, Texture)
+      } catch {
+        // Ignore background warmup errors
+      }
+    })()
   }
 
   const [activeTab, setActiveTab] = useState(0)
@@ -1089,6 +1143,11 @@ export default function Page() {
       canvas.removeEventListener('touchstart', handleTouchStart)
       canvas.removeEventListener('touchmove', handleTouchMove)
       canvas.removeEventListener('touchend', handleTouchEnd)
+      fabricMaterialCacheRef.current.forEach(material => material?.dispose?.())
+      fabricMaterialCacheRef.current.clear()
+      fabricTextureCacheRef.current.forEach(texture => texture?.dispose?.())
+      fabricTextureCacheRef.current.clear()
+      fabricTextureLoadingRef.current.clear()
       engine.dispose()
       scene.dispose()
       modelTemplates.clear()
@@ -4427,7 +4486,10 @@ export default function Page() {
 
   // Add model to canvas with proper edge-to-edge snapping
   // Wrapped with mutex to prevent race conditions when adding models in quick succession
-  const addModel = async (modelId: number): Promise<string | undefined> => {
+  const addModel = async (
+    modelId: number,
+    options?: { applyLastFabric?: boolean }
+  ): Promise<string | undefined> => {
     // Serialize concurrent calls to prevent lost updates to placedModelsRef
     let resolveOuter: () => void
     const prevMutex = addModelMutexRef.current
@@ -5006,7 +5068,7 @@ export default function Page() {
       setPlacedCounts(prev => ({ ...prev, [modelId]: count }))
 
       // Auto-apply last selected fabric to the new model
-      if (lastSelectedFabricRef.current) {
+      if (options?.applyLastFabric !== false && lastSelectedFabricRef.current) {
         await applyMaterial(lastSelectedFabricRef.current, { instanceId, silent: true })
       }
 
@@ -5208,14 +5270,21 @@ export default function Page() {
     const offsetX = 2 // 2 meters to the right
 
     for (const m of modelsToDuplicate) {
+      const sourceFabric = modelMaterials[m.id]
+
       // Add the model - addModel now returns the instanceId and is mutex-protected
-      const newInstanceId = await addModel(m.modelId)
+      const newInstanceId = await addModel(m.modelId, { applyLastFabric: false })
       
       if (newInstanceId) {
         // Find the newly added model by its exact instanceId
         const newModel = placedModelsRef.current.find(pm => pm.id === newInstanceId)
         if (newModel) {
           newModelIds.push(newModel.id)
+
+          // Preserve source model material/fabric on duplicate.
+          if (sourceFabric) {
+            await applyMaterial(sourceFabric, { instanceId: newModel.id, silent: true })
+          }
           
           // Position it relative to original but with offset
           const scene = sceneRef.current
@@ -5432,25 +5501,7 @@ export default function Page() {
     lastSelectedFabricRef.current = texturePath
 
     const { Texture, StandardMaterial } = await import('@babylonjs/core')
-
-    // Create fabric texture
-    const fabricTexture = new Texture(
-      `/textures/${texturePath}`,
-      scene,
-      false,
-      true,
-      Texture.TRILINEAR_SAMPLINGMODE
-    )
-    applyTextureQuality(fabricTexture, scene)
-
-    // Wait for texture to load
-    await new Promise<void>(resolve => {
-      if (fabricTexture.isReady()) {
-        resolve()
-      } else {
-        fabricTexture.onLoadObservable.addOnce(() => resolve())
-      }
-    })
+    const fabricTexture = await getOrCreateFabricTexture(texturePath, scene, Texture)
 
     // Apply material only to fabric-capable meshes (based on original material/metadata)
     const targetMeshes = model.meshes.filter(mesh => {
@@ -5467,7 +5518,7 @@ export default function Page() {
     })
 
     targetMeshes.forEach((mesh, index) => {
-      const matName = `${targetInstanceId}_fabric_${index}`
+      const meshMeta = ((mesh as any).metadata = (mesh as any).metadata || {})
 
       // Check if mesh has UV coordinates
       const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
@@ -5551,88 +5602,44 @@ export default function Page() {
         }
       }
 
-      // Calculate mesh dimensions for scaling
-      mesh.computeWorldMatrix(true)
-      const boundingBox = mesh.getBoundingInfo().boundingBox
-      const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
+      // Calculate mesh dimensions for scaling once and cache in metadata
+      let finalScale = meshMeta.fabricTextureScale
+      if (typeof finalScale !== 'number' || !Number.isFinite(finalScale)) {
+        const boundingBox = mesh.getBoundingInfo().boundingBox
+        const size = boundingBox.maximum.subtract(boundingBox.minimum)
+        const maxDim = Math.max(size.x, size.y, size.z)
 
-      // Determine dominant dimensions for UV mapping scaling
-      // If it's mostly flat (like a cushion top), we scale based on X/Z
-      // If it's vertical, we use Y
-      // A simple heuristic is to scale texture so ~50 units = 1 repeat (assuming cms)
-      // or if using meters, ~0.5 units = 1 repeat.
-      // Adjust the divisor in the calculations below to change texture density globally.
-
-      // Create StandardMaterial with fabric texture
-      const material = new StandardMaterial(matName, scene)
-
-      // Clone texture for this mesh
-      const meshTexture = fabricTexture.clone()
-      applyTextureQuality(meshTexture, scene)
-
-      // Dynamic Scaling:
-      // We want the texture to tile based on the physical size of the object
-      // uScale = ObjectWidth / TextureSize
-      // However, usually UVs are normalized 0..1.
-      // If UVs are already world-space (common in architectural models), scale should be 1/TextureSize.
-      // If UVs are 0..1 per face, we need to multiply by dimensions.
-
-      // Let's try a robust approach: Scale based on the largest dimension to ensure visible pattern
-      const maxDim = Math.max(size.x, size.y, size.z)
-
-      // Use a fixed higher scale if the calculated one is too small to avoid "solid color"
-      // If the model interprets units as millimeters, 50cm = 500 units.
-      // If meters, 50cm = 0.5 units.
-      // Let's assume standard GLTF meters first, but if dimensions are huge, treat as mm.
-
-      let finalScale = 2.0 // fallback
-
-      if (maxDim > 4) {
-        // Likely Millimeters, Centimeters, or Inches
-        // If object is 1000 units wide (mm), request tiling every 500 units
-        // If object is 30 units wide (inches), 30 / 15 ≈ 2 (using a heuristic divisor)
-
-        // Let's use a divisor that works for mm (500) and inches (approx 15-20)
-        // If 500:
-        //   2000mm -> 4 tiles (Good)
-        //   30inches -> 0.06 tiles -> Clamped to 2 (Good)
-        //   100cm -> 0.2 tiles -> Clamped to 2 (Good)
-        finalScale = maxDim / 500
-      } else {
-        // Likely Meters
-        // If object is 1.0 units wide, request tiling every 0.5 units
-        finalScale = maxDim / 0.5
+        finalScale = maxDim > 4 ? maxDim / 500 : maxDim / 0.5
+        finalScale = Math.max(finalScale, 2.0)
+        meshMeta.fabricTextureScale = finalScale
       }
 
-      // Ensure minimum tiling to avoid giant pixelated blur
-      finalScale = Math.max(finalScale, 2.0)
+      const materialKey = `${texturePath}::${finalScale.toFixed(4)}`
+      let material = fabricMaterialCacheRef.current.get(materialKey)
 
-      meshTexture.uScale = finalScale
-      meshTexture.vScale = finalScale
+      if (!material || material.isDisposed?.()) {
+        const matName = `fabric_${texturePath.replace(/[^a-z0-9]/gi, '_')}_${index}_${finalScale.toFixed(2)}`
+        material = new StandardMaterial(matName, scene)
 
-      // Enable seamless tiling
-      meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
-      meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
+        // Clone base texture once per material-scale combination, not per mesh.
+        const meshTexture = fabricTexture.clone()
+        applyTextureQuality(meshTexture, scene)
+        meshTexture.uScale = finalScale
+        meshTexture.vScale = finalScale
+        meshTexture.wrapU = Texture.WRAP_ADDRESSMODE
+        meshTexture.wrapV = Texture.WRAP_ADDRESSMODE
 
-      // Apply texture as diffuse (main color/pattern)
-      material.diffuseTexture = meshTexture
+        material.diffuseTexture = meshTexture
+        material.diffuseColor = new Color3(1, 1, 1)
+        material.specularColor = new Color3(0.05, 0.05, 0.05)
+        material.specularPower = 4
+        material.emissiveColor = new Color3(0, 0, 0)
+        material.backFaceCulling = true
+        material.twoSidedLighting = true
 
-      // Fix: Reset diffuseColor to WHITE so the texture shows true colors
-      // Otherwise it multiplies with the default or previous color (often grey/black)
-      material.diffuseColor = new Color3(1, 1, 1)
+        fabricMaterialCacheRef.current.set(materialKey, material)
+      }
 
-      // Fabric material properties - matte finish
-      material.specularColor = new Color3(0.05, 0.05, 0.05) // Very low specular
-      material.specularPower = 4 // Soft, diffuse highlights
-      // Do NOT set ambientColor - it washes out the texture and removes shadows
-      // material.ambientColor = new Color3(0.5, 0.5, 0.5)
-      material.emissiveColor = new Color3(0, 0, 0) // No glow
-
-      // Lighting settings
-      material.backFaceCulling = true
-      material.twoSidedLighting = true
-
-      // Apply to mesh
       mesh.material = material
     })
 
@@ -6639,10 +6646,17 @@ export default function Page() {
                   }}
                 />
                 <IconButton
-                  onClick={() => setShowMaterialPicker(true)}
+                  onClick={() => {
+                    setShowMaterialPicker(true)
+                    // Warm the most common textures immediately for faster first click.
+                    fabricTextures.slice(0, 8).forEach(texture => prewarmFabricTexture(texture))
+                  }}
                   onMouseEnter={() => {
-                    // Preload all textures when hovering the button
-                    fabricTextures.forEach(texture => preloadTexture(`/textures/${texture}`))
+                    // Warm browser and Babylon caches when hovering the button.
+                    fabricTextures.forEach((texture, index) => {
+                      preloadTexture(`/textures/${texture}`)
+                      setTimeout(() => prewarmFabricTexture(texture), index * 20)
+                    })
                   }}
                   style={{
                     backgroundColor: 'black',
