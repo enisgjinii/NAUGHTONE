@@ -6450,10 +6450,31 @@ export default function Page() {
                 />
                 <IconButton
                   onClick={() => {
-                    // If multiple models are selected (multi-select or group), duplicate all of them
                     // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models are duplicated
                     const allSelectedIds = new Set(selectedInstanceIds)
                     if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
+
+                    // Preserve grouped duplication behavior:
+                    // if the current selection exactly matches one group, duplicate it as a group.
+                    if (selectedInstanceId) {
+                      const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
+                      const groupId = selectedModel?.groupId
+                      if (groupId) {
+                        const group = modelGroupsRef.current.find(g => g.id === groupId)
+                        const groupModelIds = group?.modelIds
+                          ?? placedModelsRef.current.filter(m => m.groupId === groupId).map(m => m.id)
+
+                        const isExactGroupSelection =
+                          groupModelIds.length > 1 &&
+                          allSelectedIds.size === groupModelIds.length &&
+                          groupModelIds.every(id => allSelectedIds.has(id))
+
+                        if (isExactGroupSelection) {
+                          duplicateModel(selectedInstanceId, true)
+                          return
+                        }
+                      }
+                    }
                     
                     if (allSelectedIds.size > 1) {
                       const idsToDuplicate = [...allSelectedIds]
