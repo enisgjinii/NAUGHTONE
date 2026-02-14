@@ -423,6 +423,80 @@ export default function Page() {
   useEffect(() => {
     modelGroupsRef.current = modelGroups
   }, [modelGroups])
+
+  const getGroupModelIds = (groupId: string): string[] => {
+    const placedModelIds = new Set(placedModelsRef.current.map(model => model.id))
+    const trackedGroup = modelGroupsRef.current.find(group => group.id === groupId)
+
+    if (trackedGroup) {
+      const trackedIds = Array.from(new Set(trackedGroup.modelIds)).filter(id => placedModelIds.has(id))
+      if (trackedIds.length > 1) return trackedIds
+    }
+
+    return placedModelsRef.current.filter(model => model.groupId === groupId).map(model => model.id)
+  }
+
+  // Keep model.groupId and modelGroups aligned so grouping actions stay stable.
+  const normalizeModelGroups = (groups: ModelGroup[]): ModelGroup[] => {
+    const placedModelsById = new Map(placedModelsRef.current.map(model => [model.id, model]))
+    const normalizedGroups: ModelGroup[] = []
+    const validGroupIds = new Set<string>()
+    const assignedModelIds = new Set<string>()
+
+    groups.forEach(group => {
+      if (validGroupIds.has(group.id)) return
+      const uniqueIds = Array.from(new Set(group.modelIds)).filter(
+        id => placedModelsById.has(id) && !assignedModelIds.has(id)
+      )
+
+      if (uniqueIds.length > 1) {
+        normalizedGroups.push({ ...group, modelIds: uniqueIds })
+        validGroupIds.add(group.id)
+        uniqueIds.forEach(id => assignedModelIds.add(id))
+      }
+    })
+
+    const fallbackGroupMap = new Map<string, string[]>()
+    placedModelsRef.current.forEach(model => {
+      if (!model.groupId || assignedModelIds.has(model.id)) return
+      const groupMemberIds = fallbackGroupMap.get(model.groupId) ?? []
+      groupMemberIds.push(model.id)
+      fallbackGroupMap.set(model.groupId, groupMemberIds)
+    })
+
+    fallbackGroupMap.forEach((modelIds, groupId) => {
+      const uniqueIds = Array.from(new Set(modelIds)).filter(
+        id => placedModelsById.has(id) && !assignedModelIds.has(id)
+      )
+      if (uniqueIds.length > 1 && !validGroupIds.has(groupId)) {
+        normalizedGroups.push({
+          id: groupId,
+          modelIds: uniqueIds,
+          createdAt: Date.now(),
+        })
+        validGroupIds.add(groupId)
+        uniqueIds.forEach(id => assignedModelIds.add(id))
+      }
+    })
+
+    placedModelsRef.current.forEach(model => {
+      if (assignedModelIds.has(model.id)) {
+        const ownerGroup = normalizedGroups.find(group => group.modelIds.includes(model.id))
+        model.groupId = ownerGroup?.id
+      } else if (model.groupId && !validGroupIds.has(model.groupId)) {
+        model.groupId = undefined
+      }
+    })
+
+    return normalizedGroups
+  }
+
+  const getGroupedModels = (groupId: string): PlacedModel[] => {
+    const groupedIds = getGroupModelIds(groupId)
+    return groupedIds
+      .map(id => placedModelsRef.current.find(model => model.id === id))
+      .filter((model): model is PlacedModel => !!model)
+  }
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
@@ -1278,10 +1352,8 @@ export default function Page() {
     // Use ref to avoid stale closure issues
     let modelsToSelect: string[] = [clickedInstanceId]
     if (clickedModel?.groupId) {
-      const group = modelGroupsRef.current.find(g => g.id === clickedModel.groupId)
-      if (group) {
-        modelsToSelect = [...group.modelIds]
-      }
+      const groupedIds = getGroupModelIds(clickedModel.groupId)
+      if (groupedIds.length > 1) modelsToSelect = groupedIds
     }
 
     const planeY = foundRoot.position.y
@@ -5105,7 +5177,8 @@ export default function Page() {
     // Get all models to remove (either just this one or the entire group)
     let modelsToRemove: PlacedModel[] = [model]
     if (removeEntireGroup && model.groupId) {
-      modelsToRemove = placedModelsRef.current.filter(m => m.groupId === model.groupId)
+      const groupedModels = getGroupedModels(model.groupId)
+      if (groupedModels.length > 1) modelsToRemove = groupedModels
     }
 
     // Remove each model
@@ -5131,10 +5204,16 @@ export default function Page() {
     })
     setPlacedCounts(prev => ({ ...prev, ...countUpdates }))
 
-    // Remove the group if it exists
-    if (model.groupId) {
-      setModelGroups(prev => prev.filter(g => g.id !== model.groupId))
-    }
+    // Keep group metadata in sync after removals.
+    setModelGroups(prev => {
+      const updatedGroups = prev
+        .map(group => ({
+          ...group,
+          modelIds: group.modelIds.filter(id => !removedIds.has(id)),
+        }))
+        .filter(group => group.modelIds.length > 1)
+      return normalizeModelGroups(updatedGroups)
+    })
 
     // Clear selection if any of the removed models was selected
     if (removedIds.has(selectedInstanceId || '')) {
@@ -5172,7 +5251,8 @@ export default function Page() {
     // Get all models to rotate (either just this one or the entire group)
     let modelsToRotate: PlacedModel[] = [model]
     if (rotateEntireGroup && model.groupId) {
-      modelsToRotate = placedModelsRef.current.filter(m => m.groupId === model.groupId)
+      const groupedModels = getGroupedModels(model.groupId)
+      if (groupedModels.length > 1) modelsToRotate = groupedModels
     }
 
     if (modelsToRotate.length === 1) {
@@ -5260,7 +5340,8 @@ export default function Page() {
     // Get all models to duplicate
     let modelsToDuplicate: PlacedModel[] = [model]
     if (duplicateEntireGroup && model.groupId) {
-      modelsToDuplicate = placedModelsRef.current.filter(m => m.groupId === model.groupId)
+      const groupedModels = getGroupedModels(model.groupId)
+      if (groupedModels.length > 1) modelsToDuplicate = groupedModels
     }
 
     // If duplicating a group, we need to create new models and group them together
@@ -5337,7 +5418,7 @@ export default function Page() {
         modelIds: newModelIds,
         createdAt: Date.now(),
       }
-      setModelGroups(prev => [...prev, newGroup])
+      setModelGroups(prev => normalizeModelGroups([...prev, newGroup]))
 
       // Select the new group
       setSelectedInstanceId(newModelIds[0])
@@ -5388,7 +5469,7 @@ export default function Page() {
     // If merging existing groups, collect all their model IDs
     let allModelIds = [...idsToGroup]
     existingGroupIds.forEach(groupId => {
-      const existingGroup = modelGroups.find(g => g.id === groupId)
+      const existingGroup = modelGroupsRef.current.find(g => g.id === groupId)
       if (existingGroup) {
         existingGroup.modelIds.forEach(id => {
           if (!allModelIds.includes(id)) {
@@ -5406,7 +5487,7 @@ export default function Page() {
     })
 
     // Remove old groups that were merged
-    const updatedGroups = modelGroups.filter(g => !existingGroupIds.has(g.id))
+    const updatedGroups = modelGroupsRef.current.filter(g => !existingGroupIds.has(g.id))
     
     // Add the new group
     const newGroup: ModelGroup = {
@@ -5415,7 +5496,7 @@ export default function Page() {
       createdAt: Date.now(),
     }
     
-    setModelGroups([...updatedGroups, newGroup])
+    setModelGroups(normalizeModelGroups([...updatedGroups, newGroup]))
     setSelectedInstanceIds(allModelIds) // Keep all grouped models selected
 
     // Update visual feedback
@@ -5458,7 +5539,7 @@ export default function Page() {
     })
 
     // Remove the group from state
-    setModelGroups(prev => prev.filter(g => g.id !== targetGroupId))
+    setModelGroups(prev => normalizeModelGroups(prev.filter(g => g.id !== targetGroupId)))
     setSelectedInstanceIds([]) // Clear multi-selection
 
     // Update visual feedback
@@ -5481,7 +5562,8 @@ export default function Page() {
   const isSelectionGrouped = (): boolean => {
     if (!selectedInstanceId) return false
     const model = placedModelsRef.current.find(m => m.id === selectedInstanceId)
-    return !!model?.groupId
+    if (!model?.groupId) return false
+    return getGroupModelIds(model.groupId).length > 1
   }
 
   // Get all models in the same group as the selected model
@@ -5489,9 +5571,9 @@ export default function Page() {
   const _getGroupedModelIds = (instanceId: string): string[] => {
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model?.groupId) return [instanceId]
-    
-    const group = modelGroups.find(g => g.id === model.groupId)
-    return group ? group.modelIds : [instanceId]
+
+    const groupedIds = getGroupModelIds(model.groupId)
+    return groupedIds.length > 1 ? groupedIds : [instanceId]
   }
 
   const snapRotationDegrees = (degrees: number, step: number = 90) => {
@@ -6353,10 +6435,9 @@ export default function Page() {
             const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
             if (!selectedModel) return null
             
-            const isGrouped = !!selectedModel.groupId
-            const groupSize = isGrouped 
-              ? modelGroups.find(g => g.id === selectedModel.groupId)?.modelIds.length || 0
-              : 0
+            const groupIds = selectedModel.groupId ? getGroupModelIds(selectedModel.groupId) : []
+            const groupSize = groupIds.length
+            const isGrouped = groupSize > 1
             const multiSelectCount = selectedInstanceIds.length
 
             return (
@@ -6527,7 +6608,7 @@ export default function Page() {
                       const selectedModel = placedModelsRef.current.find(m => m.id === primarySelectedId)
                       const groupId = selectedModel?.groupId
                       if (groupId) {
-                        const groupedCount = placedModelsRef.current.filter(m => m.groupId === groupId).length
+                        const groupedCount = getGroupModelIds(groupId).length
                         if (groupedCount > 1) {
                           await duplicateModel(primarySelectedId, true)
                           return
