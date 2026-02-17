@@ -9,6 +9,7 @@ import { QRCodeSkeleton } from '@/components/ui/skeleton'
 interface QRDialogProps {
   onGenerateShare?: () => Promise<string>
   designId?: string
+  disabled?: boolean
 }
 
 type QRStyle = 'classic' | 'rounded' | 'dots'
@@ -30,7 +31,7 @@ const sizePresets = [
   { size: 2048, label: 'Print', desc: '2048px' },
 ]
 
-export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
+export default function QRDialog({ onGenerateShare, designId, disabled = false }: QRDialogProps) {
   const [open, setOpen] = useState(false)
   const [qrCode, setQrCode] = useState<string>('')
   const [shareUrl, setShareUrl] = useState<string>('')
@@ -193,6 +194,7 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
       <Dialog.Trigger>
         <Button
           variant="outline"
+          disabled={disabled}
           style={{
             width: '100%',
             height: '48px',
@@ -200,11 +202,12 @@ export default function QRDialog({ onGenerateShare, designId }: QRDialogProps) {
             color: 'white',
             border: 'none',
             borderRadius: '8px',
-            cursor: 'pointer',
+            cursor: disabled ? 'not-allowed' : 'pointer',
             fontSize: '14px',
             fontWeight: '500',
             justifyContent: 'flex-start',
             paddingLeft: '16px',
+            opacity: disabled ? 0.55 : 1,
           }}
         >
           <QrCode size={16} style={{ marginRight: 8 }} />

@@ -7,6 +7,7 @@ import { Mail, FileText, Image, Eye, Send, Check, AlertCircle } from 'lucide-rea
 interface EmailDialogProps {
   onSend: (email: string, message: string, options?: EmailOptions) => Promise<void>
   onGeneratePreview?: () => Promise<{ image: string; modelCount: number; dimensions: string }>
+  disabled?: boolean
 }
 
 interface EmailOptions {
@@ -15,7 +16,7 @@ interface EmailOptions {
   imageQuality: 'standard' | 'high' | 'ultra'
 }
 
-export default function EmailDialog({ onSend, onGeneratePreview }: EmailDialogProps) {
+export default function EmailDialog({ onSend, onGeneratePreview, disabled = false }: EmailDialogProps) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<'compose' | 'preview' | 'sending' | 'success'>('compose')
   const [email, setEmail] = useState('')
@@ -108,6 +109,7 @@ export default function EmailDialog({ onSend, onGeneratePreview }: EmailDialogPr
       <Dialog.Trigger>
         <Button
           variant="outline"
+          disabled={disabled}
           style={{
             width: '100%',
             height: '48px',
@@ -115,11 +117,12 @@ export default function EmailDialog({ onSend, onGeneratePreview }: EmailDialogPr
             color: 'white',
             border: 'none',
             borderRadius: '8px',
-            cursor: 'pointer',
+            cursor: disabled ? 'not-allowed' : 'pointer',
             fontSize: '14px',
             fontWeight: '500',
             justifyContent: 'flex-start',
             paddingLeft: '16px',
+            opacity: disabled ? 0.55 : 1,
           }}
         >
           <Mail size={16} style={{ marginRight: 8 }} />

@@ -58,6 +58,7 @@ import {
   FolderOpen,
   Group,
   Ungroup,
+  AlertTriangle,
 } from 'lucide-react'
 // ViewerContextMenu removed - using default camera controls
 
@@ -110,6 +111,8 @@ const preloadTexture = (src: string) => {
 
 // Toggle verbose console logging for debugging (off in production for performance)
 const enableDebugLogging = false
+const OVERDUE_MODE = true
+const OVERDUE_WATERMARK_TEXT = 'ACCOUNT OVERDUE'
 
 // Lazy Material Card with skeleton loading
 const LazyMaterialCard = memo(function LazyMaterialCard({
@@ -542,6 +545,65 @@ export default function Page() {
     open: false,
     title: '',
   })
+  const [showOverdueNotice, setShowOverdueNotice] = useState(false)
+  const isOverdueAccount = OVERDUE_MODE
+  const isLimitedMode = isOverdueAccount
+
+  const showLimitedModeToast = (actionLabel: string) => {
+    setToast({
+      open: true,
+      title: 'Limited Mode Active',
+      description: `${actionLabel} is disabled until the outstanding balance is cleared.`,
+      type: 'info',
+    })
+  }
+
+  const addOverdueWatermark = async (blob: Blob): Promise<Blob> => {
+    if (!isOverdueAccount) return blob
+
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob)
+      const img = new window.Image()
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas')
+          canvas.width = img.width
+          canvas.height = img.height
+          const ctx = canvas.getContext('2d')
+          if (!ctx) {
+            URL.revokeObjectURL(url)
+            resolve(blob)
+            return
+          }
+
+          ctx.drawImage(img, 0, 0)
+          ctx.save()
+          ctx.translate(canvas.width / 2, canvas.height / 2)
+          ctx.rotate((-24 * Math.PI) / 180)
+          ctx.font = `bold ${Math.max(42, Math.round(canvas.width / 14))}px Montserrat, sans-serif`
+          ctx.fillStyle = 'rgba(170, 20, 20, 0.22)'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(OVERDUE_WATERMARK_TEXT, 0, -20)
+          ctx.fillText(OVERDUE_WATERMARK_TEXT, 0, 90)
+          ctx.restore()
+
+          canvas.toBlob(result => {
+            URL.revokeObjectURL(url)
+            resolve(result || blob)
+          }, blob.type || 'image/png', 0.92)
+        } catch (error) {
+          URL.revokeObjectURL(url)
+          reject(error)
+        }
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(url)
+        resolve(blob)
+      }
+      img.src = url
+    })
+  }
 
   const defaultModelMaterialRef = useRef<any>(null)
 
@@ -912,6 +974,14 @@ export default function Page() {
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
+
+  useEffect(() => {
+    if (!isOverdueAccount) return
+    const dismissed = window.sessionStorage.getItem('overdue_notice_seen')
+    if (!dismissed) {
+      setShowOverdueNotice(true)
+    }
+  }, [isOverdueAccount])
 
   // Keep freeRotateModeRef in sync with freeRotateMode state
   useEffect(() => {
@@ -4560,8 +4630,13 @@ export default function Page() {
   // Wrapped with mutex to prevent race conditions when adding models in quick succession
   const addModel = async (
     modelId: number,
-    options?: { applyLastFabric?: boolean }
+    options?: { applyLastFabric?: boolean; allowInLimitedMode?: boolean }
   ): Promise<string | undefined> => {
+    if (isLimitedMode && !options?.allowInLimitedMode) {
+      showLimitedModeToast('Adding new modules')
+      return undefined
+    }
+
     // Serialize concurrent calls to prevent lost updates to placedModelsRef
     let resolveOuter: () => void
     const prevMutex = addModelMutexRef.current
@@ -5334,6 +5409,11 @@ export default function Page() {
 
   // Duplicate model (or entire group if model is grouped)
   const duplicateModel = async (instanceId: string, duplicateEntireGroup: boolean = true) => {
+    if (isLimitedMode) {
+      showLimitedModeToast('Duplicating modules')
+      return
+    }
+
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
@@ -5780,6 +5860,11 @@ export default function Page() {
 
   // Handle catalog selection - show bounding box briefly then auto-place
   const handleCatalogSelect = async (modelId: number) => {
+    if (isLimitedMode) {
+      showLimitedModeToast('Adding new modules')
+      return
+    }
+
     // Show bounding box preview first
     await previewModel(modelId)
 
@@ -5814,6 +5899,7 @@ export default function Page() {
         quality: 'high',
         includeModelList: true,
         includeDate: true,
+        watermarkText: isOverdueAccount ? OVERDUE_WATERMARK_TEXT : undefined,
       })
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
       downloadBlob(pdfBlob, `design-${timestamp}.pdf`)
@@ -5861,9 +5947,10 @@ export default function Page() {
       
       console.log('Starting screenshot export...', { quality, width, height })
       const imageBlob = await generateHighResImage(scene, width, height)
+      const finalImageBlob = await addOverdueWatermark(imageBlob)
       console.log('Screenshot generated, blob size:', imageBlob.size)
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
-      downloadBlob(imageBlob, `design-${quality}-${timestamp}.png`)
+      downloadBlob(finalImageBlob, `design-${quality}-${timestamp}.png`)
       setToast({
         open: true,
         title: 'Image Exported!',
@@ -5963,6 +6050,7 @@ export default function Page() {
           quality: 'standard',
           includeModelList: true,
           includeDate: true,
+          watermarkText: isOverdueAccount ? OVERDUE_WATERMARK_TEXT : undefined,
         })
         const pdfBase64 = await blobToBase64(pdfBlob)
         attachments.push({
@@ -5980,6 +6068,7 @@ export default function Page() {
         }
         const { width, height } = qualityDimensions[imageQuality]
         let imageBlob = await generateHighResImage(scene, width, height)
+        imageBlob = await addOverdueWatermark(imageBlob)
         
         // Optimize for email by compressing high/ultra quality to JPEG
         const { optimizeImageForEmail } = await import('@/lib/exportUtils')
@@ -6057,7 +6146,8 @@ export default function Page() {
 
     // Generate a preview image
     const imageBlob = await generateHighResImage(scene, 800, 450)
-    const imageBase64 = await blobToBase64(imageBlob)
+    const finalPreviewBlob = await addOverdueWatermark(imageBlob)
+    const imageBase64 = await blobToBase64(finalPreviewBlob)
 
     // Count models
     const totalModels = Object.values(placedCounts).reduce((sum, count) => sum + count, 0)
@@ -6094,6 +6184,11 @@ export default function Page() {
 
   // Generate shareable design link - encodes design data in URL for cross-device sharing
   const handleGenerateShare = async (): Promise<string> => {
+    if (isLimitedMode) {
+      showLimitedModeToast('Sharing links')
+      throw new Error('Sharing is disabled in limited mode')
+    }
+
     try {
       // Collect current design state (compact format)
       const compactModels = placedModelsRef.current.map(model => {
@@ -6312,7 +6407,7 @@ export default function Page() {
           if (enableDebugLogging) {
             console.log(`  Loading model ${savedModel.modelId} (${i + 1}/${modelsToLoad.length})`)
           }
-          await addModel(savedModel.modelId)
+          await addModel(savedModel.modelId, { allowInLimitedMode: true })
 
           // Wait a bit for the model to be added
           await new Promise(resolve => setTimeout(resolve, 50))
@@ -6405,13 +6500,96 @@ export default function Page() {
         onExportGLB={handleExportSTL}
       />
 
+      <AnimatePresence>
+        {showOverdueNotice && isOverdueAccount && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 120,
+              background: 'rgba(10, 10, 10, 0.75)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '24px',
+            }}
+          >
+            <motion.div
+              initial={{ scale: 0.95, y: 12, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.95, y: 12, opacity: 0 }}
+              style={{
+                width: 'min(680px, 96vw)',
+                background: 'white',
+                border: '3px solid #b91c1c',
+                borderRadius: '14px',
+                boxShadow: '0 16px 40px rgba(0,0,0,0.35)',
+                padding: '24px',
+              }}
+            >
+              <Flex align="center" gap="2" mb="3">
+                <AlertTriangle size={22} color="#b91c1c" />
+                <Text size="5" weight="bold" style={{ color: '#7f1d1d' }}>
+                  Account Payment Overdue
+                </Text>
+              </Flex>
+              <Text size="2" style={{ color: '#555', display: 'block', marginBottom: 18 }}>
+                You can continue in limited mode. New module creation, duplication, and sharing are
+                disabled until payment is received.
+              </Text>
+              <Button
+                onClick={() => {
+                  window.sessionStorage.setItem('overdue_notice_seen', 'true')
+                  setShowOverdueNotice(false)
+                }}
+                style={{
+                  backgroundColor: '#b91c1c',
+                  color: 'white',
+                  border: 'none',
+                  width: '100%',
+                  height: '44px',
+                  cursor: 'pointer',
+                }}
+              >
+                Continue In Limited Mode
+              </Button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <Box className="app-container" ref={appContainerRef}>
+        {isOverdueAccount && (
+          <Box
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              zIndex: 90,
+              background: 'linear-gradient(90deg, #7f1d1d 0%, #b91c1c 52%, #7f1d1d 100%)',
+              color: 'white',
+              padding: '9px 14px',
+              borderBottom: '2px solid #fecaca',
+              textAlign: 'center',
+              letterSpacing: '0.02em',
+            }}
+          >
+            <Text size="2" weight="bold">
+              ACCOUNT OVERDUE: Limited mode is active until payment is completed.
+            </Text>
+          </Box>
+        )}
+
         {/* Logo in top-left corner */}
         <Box
           className="app-logo"
           style={{
             position: 'fixed',
-            top: '20px',
+            top: isOverdueAccount ? '58px' : '20px',
             left: '20px',
             zIndex: 30,
             pointerEvents: 'none',
@@ -6597,6 +6775,11 @@ export default function Page() {
                 />
                 <IconButton
                   onClick={async () => {
+                    if (isLimitedMode) {
+                      showLimitedModeToast('Duplicating modules')
+                      return
+                    }
+
                     // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models are duplicated
                     const allSelectedIds = new Set(selectedInstanceIds)
                     const primarySelectedId = selectedInstanceId || selectedInstanceIds[0] || null
@@ -6633,9 +6816,10 @@ export default function Page() {
                     width: '44px',
                     height: '44px',
                     borderRadius: '8px',
-                    cursor: 'pointer',
+                    cursor: isLimitedMode ? 'not-allowed' : 'pointer',
                     transition: 'all 0.2s ease',
                     flexShrink: 0,
+                    opacity: isLimitedMode ? 0.55 : 1,
                   }}
                   title="Duplicate"
                 >
@@ -7274,6 +7458,7 @@ export default function Page() {
                   loading={catalogLoading}
                   selectedId={selectedModelId}
                   onSelect={handleCatalogSelect}
+                  disabled={isLimitedMode}
                 />
               </Tabs.Content>
 
@@ -7564,8 +7749,9 @@ export default function Page() {
                     <EmailDialog 
                       onSend={handleSendEmail} 
                       onGeneratePreview={handleGenerateEmailPreview}
+                      disabled={isLimitedMode}
                     />
-                    <QRDialog onGenerateShare={handleGenerateShare} />
+                    <QRDialog onGenerateShare={handleGenerateShare} disabled={isLimitedMode} />
                   </Flex>
                 </Box>
               </Tabs.Content>

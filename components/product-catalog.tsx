@@ -49,11 +49,13 @@ export default function ProductCatalog({
   selectedId,
   products = [],
   loading = false,
+  disabled = false,
 }: {
   onSelect?: (id: number) => void
   selectedId?: number | null
   products?: Product[]
   loading?: boolean
+  disabled?: boolean
 }) {
   const [mounted, setMounted] = useState(false)
 
@@ -145,7 +147,7 @@ export default function ProductCatalog({
                 className="product-card"
                 style={{
                   position: 'relative',
-                  cursor: 'pointer',
+                  cursor: disabled ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
                   minWidth: 0,
@@ -159,9 +161,10 @@ export default function ProductCatalog({
                   transition: 'all 0.2s ease',
                   boxShadow:
                     selectedId === product.id ? '0 2px 8px rgba(59, 130, 246, 0.15)' : 'none',
+                  opacity: disabled ? 0.55 : 1,
                 }}
                 onClick={() => {
-                  if (onSelect) {
+                  if (!disabled && onSelect) {
                     onSelect(product.id)
                   }
                 }}
