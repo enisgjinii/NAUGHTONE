@@ -353,6 +353,173 @@ export default function Page() {
     )
   }
 
+  type ProjectionBounds = {
+    minX: number
+    maxX: number
+    minY: number
+    maxY: number
+    minZ: number
+    maxZ: number
+    width: number
+    height: number
+    depth: number
+  }
+
+  const isPlasticMaterialName = (matName: string) =>
+    (matName.includes('plastic') && matName.includes('black')) || matName === 'black'
+
+  const isFabricMaterialName = (matName: string) =>
+    (matName.includes('kvadrat') && matName.includes('moss')) || matName === 'fabric'
+
+  const isWoodMaterialName = (matName: string) =>
+    matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')
+
+  const hasUsableUVs = (mesh: AbstractMesh) => {
+    if (!mesh.geometry || !mesh.isVerticesDataPresent?.('uv')) return false
+    const uvs = mesh.getVerticesData?.('uv')
+    if (!uvs || uvs.length < 4) return false
+
+    let minU = Infinity
+    let maxU = -Infinity
+    let minV = Infinity
+    let maxV = -Infinity
+
+    for (let i = 0; i < uvs.length; i += 2) {
+      const u = uvs[i]
+      const v = uvs[i + 1]
+      if (!Number.isFinite(u) || !Number.isFinite(v)) continue
+      if (u < minU) minU = u
+      if (u > maxU) maxU = u
+      if (v < minV) minV = v
+      if (v > maxV) maxV = v
+    }
+
+    if (!Number.isFinite(minU) || !Number.isFinite(minV)) return false
+    return maxU - minU > 1e-4 && maxV - minV > 1e-4
+  }
+
+  const computeProjectionBounds = (meshes: AbstractMesh[]): ProjectionBounds | null => {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+
+    meshes.forEach(mesh => {
+      if (!mesh.geometry) return
+      mesh.computeWorldMatrix(true)
+      const boundingBox = mesh.getBoundingInfo().boundingBox
+      minX = Math.min(minX, boundingBox.minimumWorld.x)
+      maxX = Math.max(maxX, boundingBox.maximumWorld.x)
+      minY = Math.min(minY, boundingBox.minimumWorld.y)
+      maxY = Math.max(maxY, boundingBox.maximumWorld.y)
+      minZ = Math.min(minZ, boundingBox.minimumWorld.z)
+      maxZ = Math.max(maxZ, boundingBox.maximumWorld.z)
+    })
+
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null
+
+    return {
+      minX,
+      maxX,
+      minY,
+      maxY,
+      minZ,
+      maxZ,
+      width: Math.max(maxX - minX, 1e-5),
+      height: Math.max(maxY - minY, 1e-5),
+      depth: Math.max(maxZ - minZ, 1e-5),
+    }
+  }
+
+  const calculateTextureScaleFromBounds = (bounds: ProjectionBounds | null) => {
+    if (!bounds) return 2.0
+
+    const maxDim = Math.max(bounds.width, bounds.height, bounds.depth)
+    let scale = 2.0
+
+    if (maxDim > 4) {
+      scale = maxDim / 500
+    } else {
+      scale = maxDim / 0.5
+    }
+
+    return Math.max(scale, 2.0)
+  }
+
+  const ensureWorldBoxProjectedUVs = (
+    mesh: AbstractMesh,
+    bounds: ProjectionBounds,
+    options?: { force?: boolean; projection?: 'auto' | 'xz' | 'xy' | 'zy' }
+  ) => {
+    if (!mesh.geometry) return false
+    if (!options?.force && hasUsableUVs(mesh)) return false
+
+    try {
+      const positions = mesh.getVerticesData('position')
+      if (!positions || positions.length === 0) return false
+
+      const normals = mesh.getVerticesData('normal')
+      mesh.computeWorldMatrix(true)
+      const worldMatrix = mesh.getWorldMatrix()
+      const uvs: number[] = []
+
+      for (let i = 0; i < positions.length; i += 3) {
+        const worldPos = Vector3.TransformCoordinates(
+          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+          worldMatrix
+        )
+
+        let u = (worldPos.x - bounds.minX) / bounds.width
+        let v = (worldPos.z - bounds.minZ) / bounds.depth
+
+        const projectionMode = options?.projection || 'auto'
+
+        if (projectionMode === 'xz') {
+          u = (worldPos.x - bounds.minX) / bounds.width
+          v = (worldPos.z - bounds.minZ) / bounds.depth
+        } else if (projectionMode === 'xy') {
+          u = (worldPos.x - bounds.minX) / bounds.width
+          v = (worldPos.y - bounds.minY) / bounds.height
+        } else if (projectionMode === 'zy') {
+          u = (worldPos.z - bounds.minZ) / bounds.depth
+          v = (worldPos.y - bounds.minY) / bounds.height
+        } else if (normals) {
+          const worldNormal = Vector3.TransformNormal(
+            new Vector3(normals[i], normals[i + 1], normals[i + 2]),
+            worldMatrix
+          ).normalize()
+
+          const nx = Math.abs(worldNormal.x)
+          const ny = Math.abs(worldNormal.y)
+          const nz = Math.abs(worldNormal.z)
+
+          if (ny >= nx && ny >= nz) {
+            // Horizontal faces (table tops / seats): project XZ.
+            u = (worldPos.x - bounds.minX) / bounds.width
+            v = (worldPos.z - bounds.minZ) / bounds.depth
+          } else if (nx >= ny && nx >= nz) {
+            // Side faces oriented along X: project ZY.
+            u = (worldPos.z - bounds.minZ) / bounds.depth
+            v = (worldPos.y - bounds.minY) / bounds.height
+          } else {
+            // Side faces oriented along Z: project XY.
+            u = (worldPos.x - bounds.minX) / bounds.width
+            v = (worldPos.y - bounds.minY) / bounds.height
+          }
+        }
+
+        uvs.push(u, v)
+      }
+
+      mesh.setVerticesData('uv', uvs, true)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   const getOrCreateFabricTexture = async (texturePath: string, scene: Scene, TextureCtor: any) => {
     const cached = fabricTextureCacheRef.current.get(texturePath)
     if (cached && !cached.isDisposed?.()) return cached
@@ -3932,6 +4099,17 @@ export default function Page() {
         console.log(`Processing ${targetMeshes.length} meshes`)
       }
 
+      const fabricMeshes = targetMeshes.filter(mesh =>
+        isFabricMaterialName((mesh.material?.name || '').toLowerCase())
+      )
+      const woodMeshes = targetMeshes.filter(mesh =>
+        isWoodMaterialName((mesh.material?.name || '').toLowerCase())
+      )
+      const fabricProjectionBounds = computeProjectionBounds(fabricMeshes)
+      const woodProjectionBounds = computeProjectionBounds(woodMeshes)
+      const fabricTextureScale = calculateTextureScaleFromBounds(fabricProjectionBounds)
+      const woodTextureScale = calculateTextureScaleFromBounds(woodProjectionBounds)
+
       for (const mesh of targetMeshes) {
         const originalMaterialName = mesh.material?.name || ''
         const matName = originalMaterialName.toLowerCase()
@@ -3943,8 +4121,7 @@ export default function Page() {
           )
         }
 
-        // Plastic - Black material OR just "Black" material
-        if (matName.includes('plastic') && matName.includes('black') || matName === 'black') {
+        if (isPlasticMaterialName(matName)) {
           if (enableDebugLogging) {
             console.log(`    ✅ Matched: Black / Plastic - Black`)
           }
@@ -3955,8 +4132,7 @@ export default function Page() {
           blackMat.backFaceCulling = false
           mesh.material = blackMat
           materialKind = 'plastic'
-        } else if (matName.includes('kvadrat') && matName.includes('moss') || matName === 'fabric') {
-          // Kvadrat - Moss 0012 material OR Fabric material
+        } else if (isFabricMaterialName(matName)) {
           if (enableDebugLogging) {
             console.log(`    ✅ Matched: Fabric (Kvadrat-Moss)`)
           }
@@ -3970,7 +4146,6 @@ export default function Page() {
           )
           applyTextureQuality(texture, scene)
 
-          // Wait for texture to load (same as applyMaterial)
           await new Promise<void>(resolve => {
             if (texture.isReady()) {
               resolve()
@@ -3979,91 +4154,18 @@ export default function Page() {
             }
           })
 
-          // Generate UVs if missing (same logic as applyMaterial)
-          const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-          if (!hasUVs && mesh.geometry) {
-            try {
-              const positions = mesh.getVerticesData('position')
-              if (positions) {
-                let minX = Infinity,
-                  maxX = -Infinity
-                let minZ = Infinity,
-                  maxZ = -Infinity
-                let minY = Infinity,
-                  maxY = -Infinity
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-                  if (x < minX) minX = x
-                  if (x > maxX) maxX = x
-                  if (y < minY) minY = y
-                  if (y > maxY) maxY = y
-                  if (z < minZ) minZ = z
-                  if (z > maxZ) maxZ = z
-                }
-
-                const width = maxX - minX || 1
-                const height = maxY - minY || 1
-                const depth = maxZ - minZ || 1
-
-                const normals = mesh.getVerticesData('normal')
-                const uvs: number[] = []
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-
-                  let u = 0
-                  let v = 0
-
-                  if (normals) {
-                    const nx = Math.abs(normals[i])
-                    const ny = Math.abs(normals[i + 1])
-                    const nz = Math.abs(normals[i + 2])
-
-                    if (ny > nx && ny > nz) {
-                      u = (x - minX) / width
-                      v = (z - minZ) / depth
-                    } else if (nx > ny && nx > nz) {
-                      u = (z - minZ) / depth
-                      v = (y - minY) / height
-                    } else {
-                      u = (x - minX) / width
-                      v = (y - minY) / height
-                    }
-                  } else {
-                    u = (x - minX) / width
-                    v = (z - minZ) / depth
-                  }
-
-                  uvs.push(u, v)
-                }
-                mesh.setVerticesData('uv', uvs)
-              }
-            } catch {
-              // Silent fail
+          const fabricMeshBounds = computeProjectionBounds([mesh]) || fabricProjectionBounds
+          if (fabricMeshBounds) {
+            const regenerated = ensureWorldBoxProjectedUVs(mesh, fabricMeshBounds, {
+              force: true,
+            })
+            if (enableDebugLogging && regenerated) {
+              console.log(`    ✅ World-projected UVs generated for fabric mesh "${mesh.name}"`)
             }
           }
 
-          // Calculate mesh dimensions for scaling
-          mesh.computeWorldMatrix(true)
-          const boundingBox = mesh.getBoundingInfo().boundingBox
-          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
-          const maxDim = Math.max(size.x, size.y, size.z)
-
-          let finalScale = 2.0
-          if (maxDim > 4) {
-            finalScale = maxDim / 500
-          } else {
-            finalScale = maxDim / 0.5
-          }
-          finalScale = Math.max(finalScale, 2.0)
-
-          texture.uScale = finalScale
-          texture.vScale = finalScale
+          texture.uScale = fabricTextureScale
+          texture.vScale = fabricTextureScale
           texture.wrapU = Texture.WRAP_ADDRESSMODE
           texture.wrapV = Texture.WRAP_ADDRESSMODE
 
@@ -4075,12 +4177,11 @@ export default function Page() {
           fabricMat.twoSidedLighting = true
           mesh.material = fabricMat
           materialKind = 'fabric'
-        } else if (matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')) {
-          // P4- Oak material - Oak Wood texture (same approach as applyMaterial)
+        } else if (isWoodMaterialName(matName)) {
           if (enableDebugLogging) {
             console.log(`    ✅ Matched: P4- Oak (wood)`)
           }
-          
+
           const woodMat = new StandardMaterial(`oakWood_${mesh.name}`, scene)
           const woodTexture = new Texture(
             '/textures/wood-024_oak-european-1_d_03.png',
@@ -4091,7 +4192,6 @@ export default function Page() {
           )
           applyTextureQuality(woodTexture, scene)
 
-          // Wait for texture to load (same as applyMaterial)
           await new Promise<void>(resolve => {
             if (woodTexture.isReady()) {
               resolve()
@@ -4100,103 +4200,21 @@ export default function Page() {
             }
           })
 
-          // Always regenerate UVs for Oak material (the original UVs were for embedded texture)
-          if (enableDebugLogging) {
-            console.log(`    Regenerating UVs for Oak material on "${mesh.name}"`)
-          }
-          if (mesh.geometry) {
-            try {
-              const positions = mesh.getVerticesData('position')
-              if (positions) {
-                let minX = Infinity, maxX = -Infinity
-                let minZ = Infinity, maxZ = -Infinity
-                let minY = Infinity, maxY = -Infinity
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-                  if (x < minX) minX = x
-                  if (x > maxX) maxX = x
-                  if (y < minY) minY = y
-                  if (y > maxY) maxY = y
-                  if (z < minZ) minZ = z
-                  if (z > maxZ) maxZ = z
-                }
-
-                const width = maxX - minX || 1
-                const height = maxY - minY || 1
-                const depth = maxZ - minZ || 1
-
-                const normals = mesh.getVerticesData('normal')
-                const uvs: number[] = []
-
-                for (let i = 0; i < positions.length; i += 3) {
-                  const x = positions[i]
-                  const y = positions[i + 1]
-                  const z = positions[i + 2]
-
-                  let u = 0
-                  let v = 0
-
-                  if (normals) {
-                    const nx = Math.abs(normals[i])
-                    const ny = Math.abs(normals[i + 1])
-                    const nz = Math.abs(normals[i + 2])
-
-                    if (ny > nx && ny > nz) {
-                      u = (x - minX) / width
-                      v = (z - minZ) / depth
-                    } else if (nx > ny && nx > nz) {
-                      u = (z - minZ) / depth
-                      v = (y - minY) / height
-                    } else {
-                      u = (x - minX) / width
-                      v = (y - minY) / height
-                    }
-                  } else {
-                    u = (x - minX) / width
-                    v = (z - minZ) / depth
-                  }
-
-                  uvs.push(u, v)
-                }
-                mesh.setVerticesData('uv', uvs, true) // true = updateable
-                if (enableDebugLogging) {
-                  console.log(`    ✅ Generated new UVs for "${mesh.name}"`)
-                }
-              }
-            } catch (e) {
-              if (enableDebugLogging) {
-                console.log(`    ⚠️ Failed to generate UVs for "${mesh.name}":`, e)
-              }
+          if (woodProjectionBounds) {
+            const regenerated = ensureWorldBoxProjectedUVs(mesh, woodProjectionBounds, {
+              force: true,
+              projection: 'xz',
+            })
+            if (enableDebugLogging && regenerated) {
+              console.log(`    ✅ World-projected UVs generated for wood mesh "${mesh.name}"`)
             }
           }
 
-          // Calculate mesh dimensions for scaling (same as applyMaterial)
-          mesh.computeWorldMatrix(true)
-          const boundingBox = mesh.getBoundingInfo().boundingBox
-          const size = boundingBox.maximumWorld.subtract(boundingBox.minimumWorld)
-          const maxDim = Math.max(size.x, size.y, size.z)
-
-          let finalScale = 2.0
-          if (maxDim > 4) {
-            finalScale = maxDim / 500
-          } else {
-            finalScale = maxDim / 0.5
-          }
-          finalScale = Math.max(finalScale, 2.0)
-
-          if (enableDebugLogging) {
-            console.log(`    Texture scale for "${mesh.name}": ${finalScale} (maxDim: ${maxDim})`)
-          }
-
-          woodTexture.uScale = finalScale
-          woodTexture.vScale = finalScale
+          woodTexture.uScale = woodTextureScale
+          woodTexture.vScale = woodTextureScale
           woodTexture.wrapU = Texture.WRAP_ADDRESSMODE
           woodTexture.wrapV = Texture.WRAP_ADDRESSMODE
 
-          // Apply texture as diffuse (same properties as applyMaterial)
           woodMat.diffuseTexture = woodTexture
           woodMat.diffuseColor = new Color3(1, 1, 1)
           woodMat.specularColor = new Color3(0.05, 0.05, 0.05)
@@ -4209,13 +4227,10 @@ export default function Page() {
           if (enableDebugLogging) {
             console.log(`    🪵 Applied Oak wood texture to mesh: "${mesh.name}"`)
           }
-        } else {
-          if (enableDebugLogging) {
-            console.log(`    ❌ No match for material: "${originalMaterialName}"`)
-          }
+        } else if (enableDebugLogging) {
+          console.log(`    ❌ No match for material: "${originalMaterialName}"`)
         }
 
-        // Preserve original material information for later fabric swapping
         ;(mesh as any).metadata = {
           ...(mesh as any).metadata,
           originalMaterialName,
@@ -5613,102 +5628,29 @@ export default function Page() {
       return false
     })
 
+    const projectionBounds = computeProjectionBounds(targetMeshes)
+    const sharedTextureScale = calculateTextureScaleFromBounds(projectionBounds)
+
     targetMeshes.forEach((mesh, index) => {
       const meshMeta = ((mesh as any).metadata = (mesh as any).metadata || {})
 
-      // Check if mesh has UV coordinates
-      const hasUVs = mesh.isVerticesDataPresent && mesh.isVerticesDataPresent('uv')
-      if (enableDebugLogging) {
-        console.log(`Mesh ${index} has UVs: ${hasUVs}`)
-      }
-
-      // If no UVs, try to generate box projection UVs
-      if (!hasUVs && mesh.geometry) {
-        try {
-          // Generate simple planar UVs based on position
-          const positions = mesh.getVerticesData('position')
-          if (positions) {
-            // Find bounds for normalization
-            let minX = Infinity,
-              maxX = -Infinity
-            let minZ = Infinity,
-              maxZ = -Infinity
-            let minY = Infinity,
-              maxY = -Infinity
-
-            for (let i = 0; i < positions.length; i += 3) {
-              const x = positions[i]
-              const y = positions[i + 1]
-              const z = positions[i + 2]
-              if (x < minX) minX = x
-              if (x > maxX) maxX = x
-              if (y < minY) minY = y
-              if (y > maxY) maxY = y
-              if (z < minZ) minZ = z
-              if (z > maxZ) maxZ = z
-            }
-
-            const width = maxX - minX || 1
-            const height = maxY - minY || 1
-            const depth = maxZ - minZ || 1
-
-            // Get normals to determine projection plane
-            const normals = mesh.getVerticesData('normal')
-            const uvs: number[] = []
-
-            for (let i = 0; i < positions.length; i += 3) {
-              const x = positions[i]
-              const y = positions[i + 1]
-              const z = positions[i + 2]
-
-              let u = 0
-              let v = 0
-
-              if (normals) {
-                const nx = Math.abs(normals[i])
-                const ny = Math.abs(normals[i + 1])
-                const nz = Math.abs(normals[i + 2])
-
-                // Box Mapping Logic
-                if (ny > nx && ny > nz) {
-                  // Top/Bottom -> Map XZ
-                  u = (x - minX) / width
-                  v = (z - minZ) / depth
-                } else if (nx > ny && nx > nz) {
-                  // Left/Right -> Map ZY
-                  u = (z - minZ) / depth
-                  v = (y - minY) / height
-                } else {
-                  // Front/Back -> Map XY
-                  u = (x - minX) / width
-                  v = (y - minY) / height
-                }
-              } else {
-                // Fallback to Planar (XZ) if no normals
-                u = (x - minX) / width
-                v = (z - minZ) / depth
-              }
-
-              uvs.push(u, v)
-            }
-            mesh.setVerticesData('uv', uvs)
-          }
-        } catch {
-          // Silent fail for UV generation
+      const meshProjectionBounds = computeProjectionBounds([mesh]) || projectionBounds
+      if (meshProjectionBounds) {
+        const regenerated = ensureWorldBoxProjectedUVs(mesh, meshProjectionBounds, { force: true })
+        if (enableDebugLogging && regenerated) {
+          console.log(`✅ Regenerated world-projected UVs for fabric mesh: ${mesh.name}`)
         }
       }
 
-      // Calculate mesh dimensions for scaling once and cache in metadata
-      let finalScale = meshMeta.fabricTextureScale
-      if (typeof finalScale !== 'number' || !Number.isFinite(finalScale)) {
+      let finalScale = sharedTextureScale
+      if (!projectionBounds) {
         const boundingBox = mesh.getBoundingInfo().boundingBox
         const size = boundingBox.maximum.subtract(boundingBox.minimum)
         const maxDim = Math.max(size.x, size.y, size.z)
-
         finalScale = maxDim > 4 ? maxDim / 500 : maxDim / 0.5
         finalScale = Math.max(finalScale, 2.0)
-        meshMeta.fabricTextureScale = finalScale
       }
+      meshMeta.fabricTextureScale = finalScale
 
       const materialKey = `${texturePath}::${finalScale.toFixed(4)}`
       let material = fabricMaterialCacheRef.current.get(materialKey)
