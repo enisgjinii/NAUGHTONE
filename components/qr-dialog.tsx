@@ -72,10 +72,22 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
       }
 
       // Use origin + pathname to preserve the current product line route
+      const canonicalPathname =
+        typeof window !== 'undefined'
+          ? window.location.pathname
+              .replace(/^\/product1\b/i, '/quiver')
+              .replace(/^\/product2\b/i, '/quill')
+          : ''
       const baseUrl = typeof window !== 'undefined' 
-        ? `${window.location.origin}${window.location.pathname}`
+        ? `${window.location.origin}${canonicalPathname}`
         : ''
-      const url = finalDesignId ? `${baseUrl}?design=${finalDesignId}` : baseUrl
+      const url = finalDesignId
+        ? finalDesignId.startsWith('http://') || finalDesignId.startsWith('https://')
+          ? finalDesignId
+          : finalDesignId.startsWith('?')
+            ? `${baseUrl}${finalDesignId}`
+            : `${baseUrl}?design=${finalDesignId}`
+        : baseUrl
 
       setShareUrl(url)
 

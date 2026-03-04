@@ -124,6 +124,21 @@ type ProductMetadataEntry = {
 
 const productsMetadataRecord = productsMetadata as Record<string, ProductMetadataEntry>
 
+const toBase64Url = (value: string): string => {
+  return window
+    .btoa(value)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '')
+}
+
+const fromBase64Url = (value: string): string => {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
+  const padding = '='.repeat((4 - (normalized.length % 4 || 4)) % 4)
+  const base64 = normalized + padding
+  return window.atob(base64)
+}
+
 // Lazy Material Card with skeleton loading
 const LazyMaterialCard = memo(function LazyMaterialCard({
   texture,
@@ -6068,29 +6083,59 @@ export default function Page() {
 
   // Generate shareable design link - encodes design data in URL for cross-device sharing
   const handleGenerateShare = async (): Promise<string> => {
+    // Collect current design state (compact format)
+    const compactModels = placedModelsRef.current.map(model => {
+      // Get the fabric texture name for this model instance
+      const fabricName = modelMaterials[model.id]
+      return {
+        m: model.modelId,
+        p: [
+          parseFloat(model.rootNode.position.x.toFixed(3)),
+          parseFloat(model.rootNode.position.y.toFixed(3)),
+          parseFloat(model.rootNode.position.z.toFixed(3)),
+        ],
+        r: [
+          parseFloat(model.rootNode.rotation.x.toFixed(3)),
+          parseFloat(model.rootNode.rotation.y.toFixed(3)),
+          parseFloat(model.rootNode.rotation.z.toFixed(3)),
+        ],
+        ...(fabricName ? { f: fabricName } : {}),
+      }
+    })
+
+    const designPayload = { v: 2, pl: productLine, d: compactModels }
+    const payloadEncoded = toBase64Url(JSON.stringify(designPayload))
+
+    // Also save to localStorage as backup
+    const models: StoredPlacedModel[] = placedModelsRef.current.map(model => ({
+      id: model.id,
+      modelId: model.modelId,
+      position: {
+        x: model.rootNode.position.x,
+        y: model.rootNode.position.y,
+        z: model.rootNode.position.z,
+      },
+      rotation: {
+        x: model.rootNode.rotation.x,
+        y: model.rootNode.rotation.y,
+        z: model.rootNode.rotation.z,
+      },
+      scale: {
+        x: model.rootNode.scaling.x,
+        y: model.rootNode.scaling.y,
+        z: model.rootNode.scaling.z,
+      },
+    }))
+
+    const designState = {
+      models,
+      fabricId: null,
+      fabricScale: 1,
+      fabricRotation: 0,
+    }
+    saveDesign(designState)
+
     try {
-      // Collect current design state (compact format)
-      const compactModels = placedModelsRef.current.map(model => {
-        // Get the fabric texture name for this model instance
-        const fabricName = modelMaterials[model.id]
-        return {
-          m: model.modelId,
-          p: [
-            parseFloat(model.rootNode.position.x.toFixed(3)),
-            parseFloat(model.rootNode.position.y.toFixed(3)),
-            parseFloat(model.rootNode.position.z.toFixed(3)),
-          ],
-          r: [
-            parseFloat(model.rootNode.rotation.x.toFixed(3)),
-            parseFloat(model.rootNode.rotation.y.toFixed(3)),
-            parseFloat(model.rootNode.rotation.z.toFixed(3)),
-          ],
-          ...(fabricName ? { f: fabricName } : {}),
-        }
-      })
-
-      const designPayload = { v: 2, pl: productLine, d: compactModels }
-
       // Save to server API and get a short ID back
       const res = await fetch('/api/designs', {
         method: 'POST',
@@ -6101,41 +6146,12 @@ export default function Page() {
       if (!res.ok) throw new Error('Server save failed')
       const { id } = await res.json()
 
-      // Also save to localStorage as backup
-      const models: StoredPlacedModel[] = placedModelsRef.current.map(model => ({
-        id: model.id,
-        modelId: model.modelId,
-        position: {
-          x: model.rootNode.position.x,
-          y: model.rootNode.position.y,
-          z: model.rootNode.position.z,
-        },
-        rotation: {
-          x: model.rootNode.rotation.x,
-          y: model.rootNode.rotation.y,
-          z: model.rootNode.rotation.z,
-        },
-        scale: {
-          x: model.rootNode.scaling.x,
-          y: model.rootNode.scaling.y,
-          z: model.rootNode.scaling.z,
-        },
-      }))
-
-      const designState = {
-        models,
-        fabricId: null,
-        fabricScale: 1,
-        fabricRotation: 0,
-      }
-
-      saveDesign(designState)
-
-      // Return the short ID (produces a clean URL like ?design=ab12xy34)
-      return id
+      // Return query string with short ID + payload fallback.
+      return `?design=${encodeURIComponent(id)}&payload=${encodeURIComponent(payloadEncoded)}`
     } catch (error) {
-      console.error('Error generating share link:', error)
-      throw new Error('Failed to generate share link')
+      // Fall back to payload-only share link so cross-device links still work.
+      console.error('Error generating short share ID, using payload fallback:', error)
+      return `?payload=${encodeURIComponent(payloadEncoded)}`
     }
   }
 
@@ -6143,9 +6159,11 @@ export default function Page() {
   useEffect(() => {
     const loadSharedDesign = async () => {
       const params = new URLSearchParams(window.location.search)
-      const designParam = params.get('design')
-
-      if (!designParam) return
+      const designParamRaw = params.get('design')
+      const payloadParamRaw = params.get('payload')
+      const designParam = designParamRaw?.trim() || ''
+      const payloadParam = payloadParamRaw?.trim() || ''
+      if (!designParam && !payloadParam) return
 
       // Prevent re-loading if already loaded
       if (sharedDesignLoadedRef.current) return
@@ -6178,13 +6196,39 @@ export default function Page() {
         }> = []
         let designProductLine: 'product1' | 'product2' | null = null
 
-        // Try to decode as base64 URL-encoded design data (new format)
-        // First, try short ID from server API (new clean URLs)
-        const isShortId = /^[a-z0-9]{6,16}$/.test(designParam)
-        if (isShortId) {
+        // First, try short ID from server API (new clean URLs).
+        // Normalize candidates because scanner apps can alter casing/encoding.
+        const decodedDesignParam = (() => {
           try {
-            const res = await fetch(`/api/designs/${designParam}`)
-            if (res.ok) {
+            return decodeURIComponent(designParam)
+          } catch {
+            return designParam
+          }
+        })()
+
+        const idCandidates = Array.from(
+          new Set([
+            designParam,
+            decodedDesignParam,
+            decodedDesignParam.toLowerCase(),
+            decodedDesignParam.toLowerCase().replace(/[^a-z0-9]/g, ''),
+          ])
+        ).filter(id => /^[a-z0-9]{6,32}$/.test(id))
+
+        for (const candidateId of idCandidates) {
+          if (modelsToLoad.length > 0) break
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const res = await fetch(`/api/designs/${encodeURIComponent(candidateId)}`)
+              if (!res.ok) {
+                // Blob propagation can lag slightly right after creation.
+                if (res.status === 404 && attempt < 2) {
+                  await new Promise(resolve => setTimeout(resolve, 350))
+                  continue
+                }
+                break
+              }
+
               const { design: parsed } = await res.json()
               if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
                 modelsToLoad = parsed.d.map((m: any) => ({
@@ -6197,13 +6241,16 @@ export default function Page() {
                 if (parsed.v === 2 && parsed.pl) {
                   designProductLine = parsed.pl
                 } else {
-                  const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
-                  designProductLine = hasProduct1Models ? 'product1' : 'product2'
+                  const hasProduct2Models = modelsToLoad.some(m => m.modelId >= 100)
+                  designProductLine = hasProduct2Models ? 'product2' : 'product1'
                 }
               }
+              break
+            } catch {
+              if (attempt < 2) {
+                await new Promise(resolve => setTimeout(resolve, 250))
+              }
             }
-          } catch {
-            // Server fetch failed, fall through to other methods
           }
         }
 
@@ -6225,8 +6272,8 @@ export default function Page() {
               if (parsed.v === 2 && parsed.pl) {
                 designProductLine = parsed.pl
               } else {
-                const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
-                designProductLine = hasProduct1Models ? 'product1' : 'product2'
+                const hasProduct2Models = modelsToLoad.some(m => m.modelId >= 100)
+                designProductLine = hasProduct2Models ? 'product2' : 'product1'
               }
             }
           } catch {
@@ -6234,18 +6281,46 @@ export default function Page() {
           }
         }
 
+        // Fallback: try payload query param (base64url JSON)
+        if (modelsToLoad.length === 0 && payloadParam) {
+          try {
+            const decodedPayload = fromBase64Url(payloadParam)
+            const parsed = JSON.parse(decodedPayload)
+            if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
+              modelsToLoad = parsed.d.map((m: any) => ({
+                modelId: m.m,
+                position: { x: m.p[0], y: m.p[1], z: m.p[2] },
+                rotation: { x: m.r[0], y: m.r[1], z: m.r[2] },
+                scale: { x: 1, y: 1, z: 1 },
+                fabric: m.f || null,
+              }))
+              if (parsed.v === 2 && parsed.pl) {
+                designProductLine = parsed.pl
+              } else {
+                const hasProduct2Models = modelsToLoad.some(m => m.modelId >= 100)
+                designProductLine = hasProduct2Models ? 'product2' : 'product1'
+              }
+            }
+          } catch {
+            // Invalid payload, continue to remaining fallbacks
+          }
+        }
+
         // Fallback: try as localStorage design ID (legacy format)
         if (modelsToLoad.length === 0) {
-          const designState = loadDesign(designParam)
-          if (designState) {
-            modelsToLoad = designState.models.map(m => ({
-              modelId: m.modelId,
-              position: m.position,
-              rotation: m.rotation,
-              scale: m.scale,
-            }))
-            const hasProduct1Models = modelsToLoad.some(m => m.modelId >= 100)
-            designProductLine = hasProduct1Models ? 'product1' : 'product2'
+          for (const candidateId of idCandidates.length > 0 ? idCandidates : [designParam]) {
+            const designState = loadDesign(candidateId)
+            if (designState) {
+              modelsToLoad = designState.models.map(m => ({
+                modelId: m.modelId,
+                position: m.position,
+                rotation: m.rotation,
+                scale: m.scale,
+              }))
+              const hasProduct2Models = modelsToLoad.some(m => m.modelId >= 100)
+              designProductLine = hasProduct2Models ? 'product2' : 'product1'
+              break
+            }
           }
         }
 

@@ -15,14 +15,15 @@ export async function GET(
 ) {
   try {
     const { id } = await params
+    const normalizedId = id?.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
 
-    if (!id || id.length < 4 || id.length > 32) {
+    if (!normalizedId || normalizedId.length < 4 || normalizedId.length > 32) {
       return NextResponse.json({ error: 'Invalid design ID' }, { status: 400 })
     }
 
     if (useBlob) {
       const { list } = await import('@vercel/blob')
-      const { blobs } = await list({ prefix: `designs/${id}.json`, limit: 1 })
+      const { blobs } = await list({ prefix: `designs/${normalizedId}.json`, limit: 1 })
       if (blobs.length === 0) {
         return NextResponse.json({ error: 'Design not found' }, { status: 404 })
       }
@@ -34,7 +35,7 @@ export async function GET(
       return NextResponse.json({ design })
     } else {
       // Local filesystem
-      const filePath = path.join(process.cwd(), 'data', 'designs', `${id}.json`)
+      const filePath = path.join(process.cwd(), 'data', 'designs', `${normalizedId}.json`)
       if (!fs.existsSync(filePath)) {
         return NextResponse.json({ error: 'Design not found' }, { status: 404 })
       }
