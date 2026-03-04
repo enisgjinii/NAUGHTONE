@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box, Tabs } from '@radix-ui/themes'
-import { QrCode, Download, Copy, Check, Share2, Monitor, Palette, Settings2 } from 'lucide-react'
+import { QrCode, Download, Copy, Check, Share2, Mail, Palette, Settings2 } from 'lucide-react'
 import { generateQRCode, downloadDataUrl } from '@/lib/exportUtils'
 import { QRCodeSkeleton } from '@/components/ui/skeleton'
 
@@ -37,6 +37,7 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
   const [shareUrl, setShareUrl] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [emailDraftCopied, setEmailDraftCopied] = useState(false)
   const [error, setError] = useState<string>('')
   
   // Customization options
@@ -198,6 +199,21 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
       setTimeout(() => setCopied(false), 2000)
     } catch (error) {
       console.error('Failed to copy QR:', error)
+    }
+  }
+
+  const handleCopyEmailDraft = async () => {
+    if (!shareUrl) return
+    const subject = 'Check out my 3D design'
+    const body = `Hi,\n\nPlease review this 3D furniture configuration:\n${shareUrl}\n\nBest regards,`
+    const draft = `Subject: ${subject}\n\n${body}`
+
+    try {
+      await navigator.clipboard.writeText(draft)
+      setEmailDraftCopied(true)
+      setTimeout(() => setEmailDraftCopied(false), 2000)
+    } catch (error) {
+      console.error('Failed to copy email draft:', error)
     }
   }
 
@@ -477,15 +493,19 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
                     </Button>
                   )}
 
-                  <Button 
-                    onClick={() => window.open(`mailto:?subject=Check out my 3D design&body=${encodeURIComponent('View my design: ' + shareUrl)}`, '_blank')}
+                  <Button
+                    onClick={handleCopyEmailDraft}
                     variant="outline" 
                     style={{ justifyContent: 'flex-start', height: 48 }}
                   >
-                    <Monitor size={18} style={{ marginRight: 12 }} />
+                    <Mail size={18} style={{ marginRight: 12 }} />
                     <Flex direction="column" align="start">
-                      <Text size="2" weight="medium">Email Client</Text>
-                      <Text size="1" style={{ opacity: 0.7 }}>Open in default email app</Text>
+                      <Text size="2" weight="medium">
+                        {emailDraftCopied ? 'Email Text Copied' : 'Copy Email Text'}
+                      </Text>
+                      <Text size="1" style={{ opacity: 0.7 }}>
+                        Write-ready subject and message
+                      </Text>
                     </Flex>
                   </Button>
                 </Flex>
