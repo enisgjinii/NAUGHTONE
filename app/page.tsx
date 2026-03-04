@@ -65,6 +65,7 @@ import { generatePDF, generateHighResImage, exportSTL, downloadBlob } from '@/li
 import { saveDesign, loadDesign, type PlacedModel as StoredPlacedModel } from '@/lib/designStorage'
 import { SceneErrorBoundary } from '@/components/error-boundary'
 import modelsSummary from '@/data/models-summary.json'
+import productsMetadata from '@/data/products.json'
 
 interface PlacedModel {
   id: string
@@ -110,6 +111,18 @@ const preloadTexture = (src: string) => {
 
 // Toggle verbose console logging for debugging (off in production for performance)
 const enableDebugLogging = false
+
+type ProductMetadataEntry = {
+  name?: string
+  dimensions?: string
+  line?: 'product1' | 'product2'
+  file?: string
+  code?: string
+  accessory?: boolean
+  stackable?: boolean
+}
+
+const productsMetadataRecord = productsMetadata as Record<string, ProductMetadataEntry>
 
 // Lazy Material Card with skeleton loading
 const LazyMaterialCard = memo(function LazyMaterialCard({
@@ -194,8 +207,12 @@ export default function Page() {
   const pathname = usePathname()
   const router = useRouter()
 
-  const getProductLineFromPath = (path: string): 'product1' | 'product2' =>
-    path.startsWith('/product2') ? 'product2' : 'product1'
+  const getProductLineFromPath = (path: string): 'product1' | 'product2' => {
+    const normalizedPath = path.toLowerCase()
+    return normalizedPath.startsWith('/product2') || normalizedPath.startsWith('/quill')
+      ? 'product2'
+      : 'product1'
+  }
 
   // Drag physics state for mobile panel
   const panelRef = useRef<HTMLDivElement>(null)
@@ -754,28 +771,34 @@ export default function Page() {
     const product1Files: Product[] = p4Files.map((file: string, index: number) => {
       const id = index + 1
       const filename = file.replace('P4/', '')
+      const productMeta = productsMetadataRecord[String(id)]
       return {
         id,
-        name: filename.replace('.glb', '').replace(/-/g, ' '),
-        dimensions: '',
+        name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: productMeta?.dimensions || '',
+        code: productMeta?.code,
         line: 'product1' as const,
         file: `models-compressed/${file}`,
         thumbnail: getThumbnailPath(`models-compressed/${file}`),
-        accessory: ACCESSORY_IDS.has(id),
+        accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
+        stackable: productMeta?.stackable ?? false,
       }
     })
 
     const product2Files: Product[] = p3Files.map((file: string, index: number) => {
       const id = 101 + index
       const filename = file.replace('P3/', '')
+      const productMeta = productsMetadataRecord[String(id)]
       return {
         id,
-        name: filename.replace('.glb', '').replace(/-/g, ' '),
-        dimensions: '',
+        name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
+        dimensions: productMeta?.dimensions || '',
+        code: productMeta?.code,
         line: 'product2' as const,
         file: `models-compressed/${file}`,
         thumbnail: getThumbnailPath(`models-compressed/${file}`),
-        accessory: ACCESSORY_IDS.has(id),
+        accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
+        stackable: productMeta?.stackable ?? false,
       }
     })
 
@@ -947,7 +970,7 @@ export default function Page() {
     if (pathname === '/') {
       // Preserve query parameters when redirecting
       const queryString = window.location.search
-      router.replace(`/product1${queryString}`)
+      router.replace(`/quiver${queryString}`)
       return
     }
 
@@ -5736,6 +5759,32 @@ export default function Page() {
 
   // Removed unused handleAddInstance and handleRemoveInstance
 
+  const buildExportModelsSummary = () => {
+    const countByModelId = new Map<number, number>()
+
+    for (const model of placedModelsRef.current) {
+      countByModelId.set(model.modelId, (countByModelId.get(model.modelId) || 0) + 1)
+    }
+
+    return Array.from(countByModelId.entries())
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => a[0] - b[0])
+      .map(([modelId, count]) => {
+        const idKey = String(modelId)
+        const catalogProduct =
+          catalogProductsRef.current.find(p => p.id === modelId) ||
+          allProductsRef.current.find(p => p.id === modelId)
+        const metadataProduct = productsMetadataRecord[idKey]
+
+        return {
+          modelId,
+          count,
+          name: catalogProduct?.name || metadataProduct?.name || `Model ${idKey}`,
+          code: catalogProduct?.code || metadataProduct?.code || undefined,
+        }
+      })
+  }
+
   // Export handlers
   const handleGeneratePDF = async () => {
     const scene = sceneRef.current
@@ -5743,17 +5792,7 @@ export default function Page() {
 
     setIsExporting(true)
     try {
-      const modelsSummary = Object.entries(placedCounts)
-        .filter(([, count]) => count > 0)
-        .map(([id, count]) => {
-          const product = catalogProducts.find((p) => p.id === parseInt(id))
-          return { 
-            modelId: parseInt(id), 
-            count,
-            name: product?.name || `Model ${id}`,
-            code: product?.code || undefined
-          }
-        })
+      const modelsSummary = buildExportModelsSummary()
 
       const pdfBlob = await generatePDF(scene, modelsSummary, {
         quality: 'high',
@@ -5892,17 +5931,7 @@ export default function Page() {
 
       // Generate PDF if requested (always use standard resolution to keep size down)
       if (includePdf) {
-        const modelsSummary = Object.entries(placedCounts)
-          .filter(([, count]) => count > 0)
-          .map(([id, count]) => {
-            const product = catalogProducts.find((p) => p.id === parseInt(id))
-            return { 
-              modelId: parseInt(id), 
-              count,
-              name: product?.name || `Model ${id}`,
-              code: product?.code || undefined
-            }
-          })
+        const modelsSummary = buildExportModelsSummary()
 
         const pdfBlob = await generatePDF(scene, modelsSummary, {
           quality: 'standard',
@@ -7325,7 +7354,10 @@ export default function Page() {
                           // Look up product info from catalog
                           const product = catalogProducts.find(p => p.id === model.modelId)
                           const modelName = product?.name || `Model ${model.modelId}`
-                          const productCode = product?.name?.replace(/\s+/g, '-').toUpperCase() || `MODEL-${model.modelId}`
+                          const productCode =
+                            product?.code ||
+                            product?.name?.replace(/\s+/g, '-').toUpperCase() ||
+                            `MODEL-${model.modelId}`
                           const productDimensions = product?.dimensions || ''
 
                           // Calculate dimensions from meshes (fallback if product dimensions not available)

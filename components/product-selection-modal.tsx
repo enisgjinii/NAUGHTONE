@@ -110,10 +110,10 @@ export default function ProductSelectionModal({ open, onSelect }: ProductSelecti
                 </Box>
                 <Flex direction="column" align="center">
                   <Text weight="bold" size="4">
-                    Product 1
+                    Quiver
                   </Text>
                   <Text size="2" color="gray">
-                    Standard Collection
+                    Product 1
                   </Text>
                 </Flex>
               </Button>
@@ -159,10 +159,10 @@ export default function ProductSelectionModal({ open, onSelect }: ProductSelecti
                 </Box>
                 <Flex direction="column" align="center">
                   <Text weight="bold" size="4">
-                    Product 2
+                    Quill
                   </Text>
                   <Text size="2" color="gray">
-                    New Collection
+                    Product 2
                   </Text>
                 </Flex>
               </Button>

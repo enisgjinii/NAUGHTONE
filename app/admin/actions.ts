@@ -36,7 +36,9 @@ export async function verifyAdmin(password: string) {
 
 export async function getProducts() {
   try {
-    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
+    const productMetadata = await readJSON<
+      Record<string, { name: string; dimensions: string; line: string; code?: string }>
+    >('products', {})
 
     const allProducts: {
       id: number
@@ -131,9 +133,17 @@ export async function updateProductMetadata(
   line: string = 'product1'
 ) {
   try {
-    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
+    const productMetadata = await readJSON<
+      Record<string, { name: string; dimensions: string; line: string; code?: string }>
+    >('products', {})
 
-    productMetadata[id] = { name, dimensions, line }
+    const existing = productMetadata[id]
+    productMetadata[id] = {
+      name,
+      dimensions,
+      line,
+      ...(existing?.code ? { code: existing.code } : {}),
+    }
 
     const result = await writeJSON('products', productMetadata)
     if (!result.success) {
@@ -150,7 +160,9 @@ export async function updateProductMetadata(
 
 export async function updateProductDimensionsBatch(updates: Record<string, string>) {
   try {
-    const productMetadata = await readJSON<Record<string, { name: string; dimensions: string; line: string }>>('products', {})
+    const productMetadata = await readJSON<
+      Record<string, { name: string; dimensions: string; line: string; code?: string }>
+    >('products', {})
 
     let updatedCount = 0
     Object.keys(updates).forEach(id => {

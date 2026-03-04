@@ -15,6 +15,7 @@ type ProductEntry = {
   dimensions: string
   line: string
   file: string
+  code?: string
   accessory?: boolean
   stackable?: boolean
 }
@@ -67,7 +68,8 @@ export async function GET() {
       const productMeta = productsRecord[String(id)]
       return {
         id,
-        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
+        code: productMeta?.code || undefined,
         dimensions: productMeta?.dimensions || '',
         line: 'product1',
         file: `${MODELS_BASE_DIR}/${file}`,
@@ -83,7 +85,8 @@ export async function GET() {
       const productMeta = productsRecord[String(id)]
       return {
         id,
-        name: filename.replace('.glb', '').replace(/-/g, ' '),
+        name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
+        code: productMeta?.code || undefined,
         dimensions: productMeta?.dimensions || '',
         line: 'product2',
         file: `${MODELS_BASE_DIR}/${file}`,

@@ -3,133 +3,155 @@
     "name": "QVR 2SEAT HIGH",
     "dimensions": "w1396 d1092 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-HIGH.glb",
+    "code": "QVR/H/2S/C"
   },
   "2": {
     "name": "QVR 2SEAT LEFT HIGH",
     "dimensions": "w2038 d2180 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-LEFT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-LEFT-HIGH.glb",
+    "code": "QVR/H/2S/CL"
   },
   "3": {
     "name": "QVR 2SEAT LEFT LOW",
     "dimensions": "w2038 d2180 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-LEFT-LOW.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-LEFT-LOW.glb",
+    "code": "QVR/L/2S/CL"
   },
   "4": {
     "name": "QVR 2SEAT LOW",
     "dimensions": "w1396 d1092 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-LOW.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-LOW.glb",
+    "code": "QVR/L/2S/C"
   },
   "5": {
     "name": "QVR 2SEAT RIGHT HIGH",
     "dimensions": "w1966 d1652 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-RIGHT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-RIGHT-HIGH.glb",
+    "code": "QVR/H/2S/CR"
   },
   "6": {
     "name": "QVR 2SEAT RIGHT LOW",
     "dimensions": "w1966 d1652 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-2SEAT-RIGHT-LOW.glb"
+    "file": "models-compressed/P4/QVR-2SEAT-RIGHT-LOW.glb",
+    "code": "QVR/L/2S/CR"
   },
   "7": {
     "name": "QVR 3SEAT FULL LEFT HIGH",
     "dimensions": "w2362 d1977 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-FULL-LEFT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-FULL-LEFT-HIGH.glb",
+    "code": "QVR/H/3S/C/L"
   },
   "8": {
     "name": "QVR 3SEAT FULL LEFT LOW",
     "dimensions": "w2362 d1977 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-FULL-LEFT-LOW.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-FULL-LEFT-LOW.glb",
+    "code": "QVR/L/3S/C/L"
   },
   "9": {
     "name": "QVR 3SEAT FULL RIGHT HIGH",
     "dimensions": "w2362 d1977 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-FULL-RIGHT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-FULL-RIGHT-HIGH.glb",
+    "code": "QVR/H/3S/C/R"
   },
   "10": {
     "name": "QVR 3SEAT FULL RIGHT LOW",
     "dimensions": "w2362 d1977 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-FULL-RIGHT-LOW.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-FULL-RIGHT-LOW.glb",
+    "code": "QVR/L/3S/C/R"
   },
   "11": {
     "name": "QVR 3SEAT LEFT HIGH",
     "dimensions": "w2538 d2534 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-LEFT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-LEFT-HIGH.glb",
+    "code": "QVR/H/3S/CL"
   },
   "12": {
     "name": "QVR 3SEAT LEFT LOW",
     "dimensions": "w2538 d2534 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-LEFT-LOW.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-LEFT-LOW.glb",
+    "code": "QVR/L/3S/CL"
   },
   "13": {
     "name": "QVR 3SEAT RIGHT HIGH",
     "dimensions": "w2464 d2000 h1300 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-RIGHT-HIGH.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-RIGHT-HIGH.glb",
+    "code": "QVR/H/3S/CR"
   },
   "14": {
     "name": "QVR 3SEAT RIGHT LOW",
     "dimensions": "w2464 d2000 h900 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-3SEAT-RIGHT-LOW.glb"
+    "file": "models-compressed/P4/QVR-3SEAT-RIGHT-LOW.glb",
+    "code": "QVR/L/3S/CR"
   },
   "15": {
     "name": "QVR BENCH END",
     "dimensions": "w900 d817 h430 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-BENCH-END.glb"
+    "file": "models-compressed/P4/QVR-BENCH-END.glb",
+    "code": "QVR/DBEN"
   },
   "16": {
     "name": "QVR BENCH MIDDLE",
     "dimensions": "w800 d817 h430 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-BENCH-MIDDLE.glb"
+    "file": "models-compressed/P4/QVR-BENCH-MIDDLE.glb",
+    "code": "QVR/SBEN"
   },
   "17": {
     "name": "QVR CONSOLE",
     "dimensions": "w300 d780 h436 (mm)",
     "line": "product1",
-    "file": "models-compressed/P4/QVR-CONSOLE.glb"
+    "file": "models-compressed/P4/QVR-CONSOLE.glb",
+    "code": "QVR/CON"
   },
   "101": {
     "name": "QUL CONSOLE 45DEG",
     "dimensions": "w719 d630 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-CONSOLE-45DEG.glb"
+    "file": "models-compressed/P3/QUL-CONSOLE-45DEG.glb",
+    "code": "QUL/CCTS"
   },
   "102": {
     "name": "QUL CONSOLE LEFT",
     "dimensions": "w250 d670 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-CONSOLE-LEFT.glb"
+    "file": "models-compressed/P3/QUL-CONSOLE-LEFT.glb",
+    "code": "QUL/LCTS"
   },
   "103": {
     "name": "QUL CONSOLE MIDDLE",
     "dimensions": "w200 d630 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-CONSOLE-MIDDLE.glb"
+    "file": "models-compressed/P3/QUL-CONSOLE-MIDDLE.glb",
+    "code": "QUL/MCT"
   },
   "104": {
     "name": "QUL CONSOLE RIGHT",
     "dimensions": "w670 d250 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-CONSOLE-RIGHT.glb"
+    "file": "models-compressed/P3/QUL-CONSOLE-RIGHT.glb",
+    "code": "QUL/RCTS"
   },
   "105": {
     "name": "QUL PARTITION",
     "dimensions": "w670 d50 h1280 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-PARTITION.glb"
+    "file": "models-compressed/P3/QUL-PARTITION.glb",
+    "code": "QUL/DS"
   },
   "106": {
     "name": "QUL POWER",
@@ -137,54 +159,63 @@
     "line": "product2",
     "file": "models-compressed/P3/QUL-POWER.glb",
     "accessory": true,
-    "stackable": true
+    "stackable": true,
+    "code": "QUL/TP"
   },
   "107": {
     "name": "QUL SCREEN",
     "dimensions": "w670 d155 h1283 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SCREEN.glb"
+    "file": "models-compressed/P3/QUL-SCREEN.glb",
+    "code": "QUL/JS"
   },
   "108": {
     "name": "QUL SEAT 90DEG",
     "dimensions": "w1211 d1199 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SEAT-90DEG.glb"
+    "file": "models-compressed/P3/QUL-SEAT-90DEG.glb",
+    "code": "QUL/CS"
   },
   "109": {
     "name": "QUL SEAT BOOTH",
     "dimensions": "w800 d670 h1301 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SEAT-BOOTH.glb"
+    "file": "models-compressed/P3/QUL-SEAT-BOOTH.glb",
+    "code": "QUL/BS"
   },
   "110": {
     "name": "QUL SEAT END LEFT",
     "dimensions": "w750 d670 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SEAT-END-LEFT.glb"
+    "file": "models-compressed/P3/QUL-SEAT-END-LEFT.glb",
+    "code": "QUL/LS"
   },
   "111": {
     "name": "QUL SEAT END RIGHT",
     "dimensions": "w750 d670 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SEAT-END-RIGHT.glb"
+    "file": "models-compressed/P3/QUL-SEAT-END-RIGHT.glb",
+    "code": "QUL/RS"
   },
   "112": {
     "name": "QUL SEAT MIDDLE",
     "dimensions": "w600 d649 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-SEAT-MIDDLE.glb"
+    "file": "models-compressed/P3/QUL-SEAT-MIDDLE.glb",
+    "code": "QUL/MS"
   },
   "113": {
     "name": "QUL TABLE BOOTH",
     "dimensions": "w670 d748 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-TABLE-BOOTH.glb"
+    "file": "models-compressed/P3/QUL-TABLE-BOOTH.glb",
+    "code": "QUL/WTS"
   },
   "114": {
     "name": "QUL TABLE FOCUS",
     "dimensions": "w450 d750 h1300 (mm)",
     "line": "product2",
-    "file": "models-compressed/P3/QUL-TABLE-FOCUS.glb"
+    "file": "models-compressed/P3/QUL-TABLE-FOCUS.glb",
+    "code": "QUL/LWTS"
   }
 }

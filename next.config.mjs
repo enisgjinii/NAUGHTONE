@@ -22,6 +22,20 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['@radix-ui/react-icons', 'lucide-react'],
   },
+  async redirects() {
+    return [
+      {
+        source: '/product1',
+        destination: '/quiver',
+        permanent: true,
+      },
+      {
+        source: '/product2',
+        destination: '/quill',
+        permanent: true,
+      },
+    ]
+  },
 }
 
 export default nextConfig
