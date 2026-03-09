@@ -112,6 +112,10 @@ const preloadTexture = (src: string) => {
 // Toggle verbose console logging for debugging (off in production for performance)
 const enableDebugLogging = false
 
+const SINGLE_SELECTION_COLOR = new Color3(0, 0.6, 1)
+const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
+const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
+
 type ProductMetadataEntry = {
   name?: string
   dimensions?: string
@@ -3273,29 +3277,38 @@ export default function Page() {
       [new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, max.z)],
     ]
 
-    const newBbox = MeshBuilder.CreateLineSystem(`${instanceId} _bbox`, { lines: bboxLines }, scene)
+    const newBbox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
 
     // Set color based on selection
     const isSelected = instanceId === selectedInstanceId
-    ;(newBbox as any).color = isSelected ? new Color3(0, 0.6, 1) : new Color3(0.2, 0.8, 0.3)
+    ;(newBbox as any).color = isSelected ? SINGLE_SELECTION_COLOR : DEFAULT_BBOX_COLOR
 
     newBbox.isPickable = false
-    newBbox.isVisible = false // Hide bounding box
+    newBbox.isVisible = isSelected
   }
 
   // Update all bounding box colors
   const updateBoundingBoxColors = (scene: Scene, selectedId: string | null, multiSelectedIds: string[] = []) => {
     placedModelsRef.current.forEach(model => {
+      const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
+      const selectionColor =
+        multiSelectedIds.length > 1 ? MULTI_SELECTION_COLOR : SINGLE_SELECTION_COLOR
+
       const bbox = scene.getMeshByName(`${model.id}_bbox`)
       if (bbox) {
-        const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
-        // Use different color for multi-selection vs single selection
-        const color = isSelected 
-          ? (multiSelectedIds.length > 1 ? new Color3(0.8, 0.5, 0) : new Color3(0, 0.6, 1)) // Orange for multi, blue for single
-          : new Color3(0.2, 0.8, 0.3) // Green for unselected
-        ;(bbox as any).color = color
-        bbox.isVisible = false // Keep bounding boxes hidden
+        ;(bbox as any).color = isSelected ? selectionColor : DEFAULT_BBOX_COLOR
+        bbox.isVisible = isSelected
       }
+
+      model.meshes.forEach(mesh => {
+        if (mesh.isDisposed()) return
+        mesh.renderOverlay = isSelected
+        mesh.overlayColor = isSelected ? selectionColor : Color3.Black()
+        mesh.overlayAlpha = isSelected ? (multiSelectedIds.length > 1 ? 0.18 : 0.12) : 0
+        mesh.renderOutline = isSelected
+        mesh.outlineColor = isSelected ? selectionColor : Color3.Black()
+        mesh.outlineWidth = isSelected ? (multiSelectedIds.length > 1 ? 0.045 : 0.03) : 0
+      })
     })
   }
 
