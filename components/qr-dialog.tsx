@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Dialog, Button, Flex, Text, Box, Tabs } from '@radix-ui/themes'
-import { QrCode, Download, Copy, Check, Share2, Mail, Palette, Settings2 } from 'lucide-react'
-import { generateQRCode, downloadDataUrl } from '@/lib/exportUtils'
+import { QrCode, Download, Copy, Check, Share2, Palette, Settings2 } from 'lucide-react'
+import { downloadDataUrl } from '@/lib/exportUtils'
 import { QRCodeSkeleton } from '@/components/ui/skeleton'
 
 interface QRDialogProps {
@@ -36,21 +36,23 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
   const [qrCode, setQrCode] = useState<string>('')
   const [shareUrl, setShareUrl] = useState<string>('')
   const [loading, setLoading] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [emailDraftCopied, setEmailDraftCopied] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
+  const [qrCopied, setQrCopied] = useState(false)
   const [error, setError] = useState<string>('')
   
   // Customization options
   const [selectedColor, setSelectedColor] = useState<QRColor>(colorPresets[0])
   const [selectedSize, setSelectedSize] = useState(512)
   const [includeMargin, setIncludeMargin] = useState(true)
-  const [activeTab, setActiveTab] = useState('qr')
+  const [activeTab, setActiveTab] = useState('share')
 
   useEffect(() => {
     if (open) {
+      setActiveTab('share')
       generateQR()
     } else {
-      setCopied(false)
+      setLinkCopied(false)
+      setQrCopied(false)
       setError('')
     }
   }, [open])
@@ -165,24 +167,10 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
     if (shareUrl) {
       try {
         await navigator.clipboard.writeText(shareUrl)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
+        setLinkCopied(true)
+        setTimeout(() => setLinkCopied(false), 2000)
       } catch (error) {
         console.error('Failed to copy URL:', error)
-      }
-    }
-  }
-
-  const handleShare = async () => {
-    if (shareUrl && typeof navigator !== 'undefined' && 'share' in navigator) {
-      try {
-        await navigator.share({
-          title: '3D Design',
-          text: 'Check out my 3D furniture design!',
-          url: shareUrl,
-        })
-      } catch (error) {
-        console.log('Share cancelled or failed:', error)
       }
     }
   }
@@ -195,25 +183,10 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
       await navigator.clipboard.write([
         new ClipboardItem({ 'image/png': blob })
       ])
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      setQrCopied(true)
+      setTimeout(() => setQrCopied(false), 2000)
     } catch (error) {
       console.error('Failed to copy QR:', error)
-    }
-  }
-
-  const handleCopyEmailDraft = async () => {
-    if (!shareUrl) return
-    const subject = 'Check out my 3D design'
-    const body = `Hi,\n\nPlease review this 3D furniture configuration:\n${shareUrl}\n\nBest regards,`
-    const draft = `Subject: ${subject}\n\n${body}`
-
-    try {
-      await navigator.clipboard.writeText(draft)
-      setEmailDraftCopied(true)
-      setTimeout(() => setEmailDraftCopied(false), 2000)
-    } catch (error) {
-      console.error('Failed to copy email draft:', error)
     }
   }
 
@@ -238,19 +211,23 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
             opacity: disabled ? 0.55 : 1,
           }}
         >
-          <QrCode size={16} style={{ marginRight: 8 }} />
-          Generate QR Code
+          <Share2 size={16} style={{ marginRight: 8 }} />
+          Share Design Link
         </Button>
       </Dialog.Trigger>
 
       <Dialog.Content style={{ maxWidth: 600 }}>
-        <Dialog.Title>Share Design via QR Code</Dialog.Title>
+        <Dialog.Title>Share Design</Dialog.Title>
         <Dialog.Description size="2" mb="4">
-          Generate a customizable QR code to share your design
+          Copy a shareable link for email, chat, or presentations. QR code export is still available if you need it.
         </Dialog.Description>
 
         <Tabs.Root value={activeTab} onValueChange={setActiveTab}>
           <Tabs.List style={{ marginBottom: 16 }}>
+            <Tabs.Trigger value="share">
+              <Share2 size={14} style={{ marginRight: 6 }} />
+              Share Link
+            </Tabs.Trigger>
             <Tabs.Trigger value="qr">
               <QrCode size={14} style={{ marginRight: 6 }} />
               QR Code
@@ -259,11 +236,69 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
               <Palette size={14} style={{ marginRight: 6 }} />
               Customize
             </Tabs.Trigger>
-            <Tabs.Trigger value="share">
-              <Share2 size={14} style={{ marginRight: 6 }} />
-              Share Options
-            </Tabs.Trigger>
           </Tabs.List>
+
+          {/* Share Tab */}
+          <Tabs.Content value="share">
+            <Flex direction="column" gap="4">
+              {shareUrl && (
+                <Box
+                  style={{
+                    padding: '18px',
+                    backgroundColor: 'var(--gray-2)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--gray-6)',
+                  }}
+                >
+                  <Text size="2" weight="bold" mb="2" as="div">
+                    Share Link
+                  </Text>
+                  <Text size="2" style={{ color: 'var(--gray-11)' }} mb="3" as="div">
+                    Copy this link and paste it into your own email or message.
+                  </Text>
+                  <Box
+                    style={{
+                      padding: '12px',
+                      backgroundColor: 'white',
+                      borderRadius: '8px',
+                      border: '1px solid var(--gray-5)',
+                      wordBreak: 'break-all',
+                    }}
+                  >
+                    <Text size="1">{shareUrl}</Text>
+                  </Box>
+                </Box>
+              )}
+
+              <Button
+                onClick={handleCopyUrl}
+                size="3"
+                style={{ width: '100%', height: 52 }}
+                disabled={!shareUrl || loading}
+              >
+                {linkCopied ? (
+                  <>
+                    <Check size={16} style={{ marginRight: 8 }} />
+                    Link Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy size={16} style={{ marginRight: 8 }} />
+                    Copy Share Link
+                  </>
+                )}
+              </Button>
+
+              <Box style={{ backgroundColor: 'var(--gray-2)', padding: 16, borderRadius: 8 }}>
+                <Text size="2" weight="bold" mb="2" as="div">
+                  Recommended
+                </Text>
+                <Text size="1" style={{ color: 'var(--gray-11)' }}>
+                  Send the link from your normal email app to avoid spam filtering on auto-generated messages.
+                </Text>
+              </Box>
+            </Flex>
+          </Tabs.Content>
 
           {/* QR Code Tab */}
           <Tabs.Content value="qr">
@@ -327,8 +362,8 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
                       SVG
                     </Button>
                     <Button onClick={handleCopyQR} variant="soft" style={{ flex: 1, minWidth: 120 }}>
-                      {copied ? <Check size={16} style={{ marginRight: 8 }} /> : <Copy size={16} style={{ marginRight: 8 }} />}
-                      {copied ? 'Copied!' : 'Copy'}
+                      {qrCopied ? <Check size={16} style={{ marginRight: 8 }} /> : <Copy size={16} style={{ marginRight: 8 }} />}
+                      {qrCopied ? 'Copied!' : 'Copy'}
                     </Button>
                   </Flex>
                 </>
@@ -428,111 +463,6 @@ export default function QRDialog({ onGenerateShare, designId, disabled = false }
             </Flex>
           </Tabs.Content>
 
-          {/* Share Options Tab */}
-          <Tabs.Content value="share">
-            <Flex direction="column" gap="4">
-              {/* Share URL */}
-              {shareUrl && (
-                <Box>
-                  <Text size="2" weight="bold" mb="2" as="div">
-                    Share Link
-                  </Text>
-                  <Flex gap="2" align="center">
-                    <Box
-                      style={{
-                        flex: 1,
-                        padding: '12px',
-                        backgroundColor: 'var(--gray-2)',
-                        borderRadius: '6px',
-                        border: '1px solid var(--gray-6)',
-                        fontSize: '12px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <Text size="1" style={{ color: 'var(--gray-11)' }}>
-                        {shareUrl}
-                      </Text>
-                    </Box>
-                    <Button
-                      onClick={handleCopyUrl}
-                      variant="soft"
-                      size="2"
-                      style={{ minWidth: '100px' }}
-                    >
-                      {copied ? (
-                        <>
-                          <Check size={14} style={{ marginRight: 4 }} />
-                          Copied!
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} style={{ marginRight: 4 }} />
-                          Copy Link
-                        </>
-                      )}
-                    </Button>
-                  </Flex>
-                </Box>
-              )}
-
-              {/* Share Buttons */}
-              <Box>
-                <Text size="2" weight="bold" mb="2" as="div">
-                  Share via
-                </Text>
-                <Flex direction="column" gap="2">
-                  {typeof navigator !== 'undefined' && 'share' in navigator && (
-                    <Button onClick={handleShare} variant="outline" style={{ justifyContent: 'flex-start', height: 48 }}>
-                      <Share2 size={18} style={{ marginRight: 12 }} />
-                      <Flex direction="column" align="start">
-                        <Text size="2" weight="medium">Native Share</Text>
-                        <Text size="1" style={{ opacity: 0.7 }}>Use your device's share menu</Text>
-                      </Flex>
-                    </Button>
-                  )}
-
-                  <Button
-                    onClick={handleCopyEmailDraft}
-                    variant="outline" 
-                    style={{ justifyContent: 'flex-start', height: 48 }}
-                  >
-                    <Mail size={18} style={{ marginRight: 12 }} />
-                    <Flex direction="column" align="start">
-                      <Text size="2" weight="medium">
-                        {emailDraftCopied ? 'Email Text Copied' : 'Copy Email Text'}
-                      </Text>
-                      <Text size="1" style={{ opacity: 0.7 }}>
-                        Write-ready subject and message
-                      </Text>
-                    </Flex>
-                  </Button>
-                </Flex>
-              </Box>
-
-              {/* Instructions */}
-              <Box style={{ backgroundColor: 'var(--gray-2)', padding: 16, borderRadius: 8 }}>
-                <Text size="2" weight="bold" mb="2" as="div">
-                  How to use
-                </Text>
-                <Flex direction="column" gap="2">
-                  <Flex gap="2" align="start">
-                    <Box style={{ width: 20, height: 20, borderRadius: '50%', backgroundColor: 'var(--gray-12)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, flexShrink: 0 }}>1</Box>
-                    <Text size="1">Download or copy the QR code</Text>
-                  </Flex>
-                  <Flex gap="2" align="start">
-                    <Box style={{ width: 20, height: 20, borderRadius: '50%', backgroundColor: 'var(--gray-12)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, flexShrink: 0 }}>2</Box>
-                    <Text size="1">Share it in presentations, emails, or print it</Text>
-                  </Flex>
-                  <Flex gap="2" align="start">
-                    <Box style={{ width: 20, height: 20, borderRadius: '50%', backgroundColor: 'var(--gray-12)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, flexShrink: 0 }}>3</Box>
-                    <Text size="1">Recipients scan with their phone camera to view</Text>
-                  </Flex>
-                </Flex>
-              </Box>
-            </Flex>
-          </Tabs.Content>
         </Tabs.Root>
 
         <Flex gap="3" mt="4" justify="end">

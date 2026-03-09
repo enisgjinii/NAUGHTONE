@@ -24,7 +24,6 @@ import {
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
-import EmailDialog from '@/components/email-dialog'
 import QRDialog from '@/components/qr-dialog'
 import ToastNotification from '@/components/toast-notification'
 import DocsModal from '@/components/docs-modal'
@@ -7624,13 +7623,9 @@ export default function Page() {
                     Share
                   </Text>
                   <Text size="2" mb="3" as="div" style={{ color: 'var(--gray-11)' }}>
-                    Share your design with others
+                    Copy a link to send from your own email or messages
                   </Text>
                   <Flex direction="column" gap="2">
-                    <EmailDialog 
-                      onSend={handleSendEmail} 
-                      onGeneratePreview={handleGenerateEmailPreview}
-                    />
                     <QRDialog onGenerateShare={handleGenerateShare} />
                   </Flex>
                 </Box>
