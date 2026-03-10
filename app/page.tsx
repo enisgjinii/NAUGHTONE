@@ -114,6 +114,7 @@ const enableDebugLogging = false
 const SINGLE_SELECTION_COLOR = new Color3(0, 0.6, 1)
 const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
 const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
+const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 
 type ProductMetadataEntry = {
   name?: string
@@ -563,29 +564,38 @@ export default function Page() {
     if (pending) return pending
 
     const loadPromise = new Promise<any>(resolve => {
-      const texture = new TextureCtor(
-        `/textures/${texturePath}`,
-        scene,
-        false,
-        true,
-        TextureCtor.TRILINEAR_SAMPLINGMODE
-      )
-      applyTextureQuality(texture, scene)
-
-      const finish = () => {
+      let settled = false
+      const finish = (texture: any) => {
+        if (settled) return
+        settled = true
         fabricTextureCacheRef.current.set(texturePath, texture)
         fabricTextureLoadingRef.current.delete(texturePath)
         resolve(texture)
       }
 
+      const fail = (texture: any) => {
+        if (settled) return
+        settled = true
+        fabricTextureLoadingRef.current.delete(texturePath)
+        resolve(texture)
+      }
+
+      const texture = new TextureCtor(
+        `/textures/${texturePath}`,
+        scene,
+        false,
+        true,
+        TextureCtor.TRILINEAR_SAMPLINGMODE,
+        () => finish(texture),
+        () => fail(texture)
+      )
+      applyTextureQuality(texture, scene)
+
       if (texture.isReady()) {
-        finish()
+        finish(texture)
       } else {
-        texture.onLoadObservable.addOnce(() => finish())
-        texture.onErrorObservable.addOnce(() => {
-          fabricTextureLoadingRef.current.delete(texturePath)
-          resolve(texture)
-        })
+        texture.onLoadObservable?.addOnce?.(() => finish(texture))
+        texture.onErrorObservable?.addOnce?.(() => fail(texture))
       }
     })
 
@@ -2122,6 +2132,50 @@ export default function Page() {
     ]
   }
 
+  const usesCornerPivotRotation = (modelId: number) => {
+    const product =
+      catalogProductsRef.current.find(p => p.id === modelId) ||
+      allProductsRef.current.find(p => p.id === modelId)
+    const name = product?.name?.toUpperCase() || ''
+    return name.includes('45DEG') || name.includes('90DEG')
+  }
+
+  const getRotationPivotCornerIndex = (
+    model: PlacedModel,
+    scene: Scene
+  ): number | null => {
+    if (!usesCornerPivotRotation(model.modelId)) return null
+
+    const obb = getOBBData(model.rootNode, scene)
+    if (!obb) return null
+
+    const floorCorners = obb.corners.slice(0, 4)
+    const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 2, 0.18), 0.45)
+    let bestCornerIndex: number | null = null
+    let bestDistance = Infinity
+
+    placedModelsRef.current.forEach(otherModel => {
+      if (otherModel.id === model.id) return
+
+      const otherPoints = getMeshPerimeterPoints(otherModel.rootNode, scene, Vector3.Zero(), 16)
+      if (otherPoints.length === 0) return
+
+      floorCorners.forEach((corner, cornerIndex) => {
+        otherPoints.forEach(point => {
+          const dx = corner.x - point.x
+          const dz = corner.z - point.z
+          const distance = Math.hypot(dx, dz)
+          if (distance < bestDistance) {
+            bestDistance = distance
+            bestCornerIndex = cornerIndex
+          }
+        })
+      })
+    })
+
+    return bestDistance <= maxAttachDistance ? bestCornerIndex : null
+  }
+
   // ============================================================
   // ADVANCED MESH-BASED SNAP POINT EXTRACTION
   // ============================================================
@@ -2146,6 +2200,8 @@ export default function Page() {
     const floorPoints: Vector3[] = []
     const floorY = root.position.y // Use root Y as reference floor level
     const tolerance = 0.15 // 15cm tolerance for "floor level"
+    const modelId = (root as any).metadata?.modelId as number | undefined
+    const useSilhouetteSampling = modelId !== undefined && SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
 
     meshes.forEach(mesh => {
       mesh.computeWorldMatrix(true)
@@ -2157,9 +2213,13 @@ export default function Page() {
       for (let i = 0; i < positions.length; i += 3) {
         const localPos = new Vector3(positions[i], positions[i + 1], positions[i + 2])
         const worldPos = Vector3.TransformCoordinates(localPos, worldMatrix)
-        
-        // Check if this vertex is near floor level
-        if (Math.abs(worldPos.y - floorY) < tolerance) {
+
+        if (useSilhouetteSampling) {
+          // Some connector tables only have small feet at floor level, so their
+          // usable snap profile must come from the overall X/Z silhouette.
+          floorPoints.push(new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z))
+        } else if (Math.abs(worldPos.y - floorY) < tolerance) {
+          // Default behavior: snap based on the floor-contact footprint.
           floorPoints.push(worldPos.add(offset))
         }
       }
@@ -4405,6 +4465,87 @@ export default function Page() {
     camera.radius = Math.max(maxDim * 1.8, 15)
   }
 
+  const getBoundsCorners = (min: Vector3, max: Vector3): Vector3[] => [
+    new Vector3(min.x, min.y, min.z),
+    new Vector3(max.x, min.y, min.z),
+    new Vector3(min.x, max.y, min.z),
+    new Vector3(max.x, max.y, min.z),
+    new Vector3(min.x, min.y, max.z),
+    new Vector3(max.x, min.y, max.z),
+    new Vector3(min.x, max.y, max.z),
+    new Vector3(max.x, max.y, max.z),
+  ]
+
+  const getViewBasis = (cameraDir: Vector3, preferredUp: Vector3 = Vector3.Up()) => {
+    const normalizedDir = cameraDir.normalize()
+    const lookDir = normalizedDir.scale(-1)
+
+    let right = Vector3.Cross(preferredUp, lookDir)
+    if (right.lengthSquared() < 0.0001) {
+      right = Vector3.Cross(new Vector3(0, 0, 1), lookDir)
+    }
+    if (right.lengthSquared() < 0.0001) {
+      right = Vector3.Cross(new Vector3(1, 0, 0), lookDir)
+    }
+    right.normalize()
+
+    const up = Vector3.Cross(lookDir, right).normalize()
+
+    return { right, up, cameraDir: normalizedDir }
+  }
+
+  const getShortestAnimatedAlpha = (current: number, target: number) => {
+    const fullTurn = Math.PI * 2
+    let delta = (target - current) % fullTurn
+    if (delta > Math.PI) delta -= fullTurn
+    if (delta < -Math.PI) delta += fullTurn
+    return current + delta
+  }
+
+  const getFittedCameraPose = (
+    bounds: { min: Vector3; max: Vector3 },
+    camera: ArcRotateCamera,
+    cameraDir: Vector3,
+    preferredUp: Vector3 = Vector3.Up()
+  ) => {
+    const target = Vector3.Center(bounds.min, bounds.max)
+    const corners = getBoundsCorners(bounds.min, bounds.max)
+    const { right, up, cameraDir: normalizedDir } = getViewBasis(cameraDir, preferredUp)
+
+    const engine = camera.getScene().getEngine()
+    const renderHeight = Math.max(engine.getRenderHeight(), 1)
+    const aspect = Math.max(engine.getRenderWidth() / renderHeight, 0.01)
+    const tanHalfVerticalFov = Math.max(Math.tan(camera.fov / 2), 0.01)
+    const tanHalfHorizontalFov = tanHalfVerticalFov * aspect
+
+    let requiredDistance = 0
+
+    corners.forEach(corner => {
+      const rel = corner.subtract(target)
+      const projectedX = Math.abs(Vector3.Dot(rel, right))
+      const projectedY = Math.abs(Vector3.Dot(rel, up))
+      const depthTowardCamera = Vector3.Dot(rel, normalizedDir)
+
+      requiredDistance = Math.max(
+        requiredDistance,
+        depthTowardCamera + projectedX / tanHalfHorizontalFov,
+        depthTowardCamera + projectedY / tanHalfVerticalFov
+      )
+    })
+
+    const padding = 1.12
+    const minRadius = 6
+    const maxYComponent = 0.995
+    const clampedY = Math.max(-maxYComponent, Math.min(maxYComponent, normalizedDir.y))
+
+    return {
+      target,
+      radius: Math.max(requiredDistance * padding, minRadius),
+      alpha: Math.atan2(normalizedDir.z, normalizedDir.x),
+      beta: Math.acos(clampedY),
+    }
+  }
+
   // Camera view presets with smooth animation
   const setCameraView = (view: 'front' | 'top' | 'left' | 'right' | 'center') => {
     const camera = cameraRef.current
@@ -4412,40 +4553,42 @@ export default function Page() {
     if (!camera || !scene) return
 
     const bounds = calculateSceneBounds()
-    const center = bounds ? Vector3.Center(bounds.min, bounds.max) : Vector3.Zero()
-    const size = bounds ? bounds.max.subtract(bounds.min) : new Vector3(10, 10, 10)
-    const maxDim = Math.max(size.x, size.y, size.z)
-    const distance = Math.max(maxDim * 1.8, 15)
-
     // Import Animation for smooth transitions
     const { Animation } = require('@babylonjs/core')
-
-    let targetAlpha = camera.alpha
-    let targetBeta = camera.beta
-    let targetRadius = distance
-
-    switch (view) {
-      case 'front':
-        targetAlpha = Math.PI / 2 // 90 degrees
-        targetBeta = Math.PI / 3 // 60 degrees
-        break
-      case 'top':
-        targetAlpha = camera.alpha // Keep current rotation
-        targetBeta = 0.1 // Almost top-down
-        break
-      case 'left':
-        targetAlpha = Math.PI // 180 degrees
-        targetBeta = Math.PI / 3
-        break
-      case 'right':
-        targetAlpha = 0
-        targetBeta = Math.PI / 3
-        break
-      case 'center':
-        frameCameraToFit()
-        setShowCameraMenu(false)
-        return
+    const viewDirections: Record<typeof view, { dir: Vector3; up?: Vector3 }> = {
+      front: { dir: new Vector3(0, 0.14, 1) },
+      top: { dir: new Vector3(0, 1, 0.001), up: new Vector3(0, 0, -1) },
+      left: { dir: new Vector3(-1, 0.14, 0) },
+      right: { dir: new Vector3(1, 0.14, 0) },
+      center: { dir: new Vector3(1, 0.72, 1) },
     }
+
+    const fallbackPoses: Record<typeof view, { target: Vector3; alpha: number; beta: number; radius: number }> = {
+      front: { target: Vector3.Zero(), alpha: Math.PI / 2, beta: 1.43, radius: 20 },
+      top: { target: Vector3.Zero(), alpha: Math.PI / 2, beta: 0.12, radius: 20 },
+      left: { target: Vector3.Zero(), alpha: Math.PI, beta: 1.43, radius: 20 },
+      right: { target: Vector3.Zero(), alpha: 0, beta: 1.43, radius: 20 },
+      center: { target: Vector3.Zero(), alpha: Math.PI / 4, beta: Math.PI / 3, radius: 20 },
+    }
+
+    const targetPose = bounds
+      ? getFittedCameraPose(
+          bounds,
+          camera,
+          viewDirections[view].dir,
+          viewDirections[view].up
+        )
+      : fallbackPoses[view]
+
+    const targetAlpha = getShortestAnimatedAlpha(camera.alpha, targetPose.alpha)
+    const targetBeta = Math.min(
+      camera.upperBetaLimit ?? Math.PI / 2 - 0.1,
+      Math.max(camera.lowerBetaLimit ?? 0.1, targetPose.beta)
+    )
+    const targetRadius = Math.min(
+      camera.upperRadiusLimit ?? Number.MAX_SAFE_INTEGER,
+      Math.max(camera.lowerRadiusLimit ?? 3, targetPose.radius)
+    )
 
     // Animate camera target
     const targetAnimation = new Animation(
@@ -4457,7 +4600,7 @@ export default function Page() {
     )
     targetAnimation.setKeys([
       { frame: 0, value: camera.target.clone() },
-      { frame: 60, value: center },
+      { frame: 60, value: targetPose.target },
     ])
 
     // Animate alpha (horizontal rotation)
@@ -5323,7 +5466,12 @@ export default function Page() {
     }
 
     if (modelsToRotate.length === 1) {
-      // Single model rotation - rotate around its own center
+      const pivotCornerIndex = getRotationPivotCornerIndex(model, scene)
+      const currentOBB = getOBBData(model.rootNode, scene)
+      const pivotCorner =
+        pivotCornerIndex !== null && currentOBB ? currentOBB.corners[pivotCornerIndex].clone() : null
+
+      // Single model rotation - default to its own center unless a corner pivot is appropriate
       const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
       const oldRootPos = model.rootNode.position.clone()
 
@@ -5343,9 +5491,24 @@ export default function Page() {
         newMax = Vector3.Maximize(newMax, bb.maximumWorld)
       }
 
-      const newCenter = Vector3.Center(newMin, newMax)
-      const centerDiff = currentCenter.subtract(newCenter)
-      model.rootNode.position = oldRootPos.add(centerDiff)
+      if (pivotCornerIndex !== null && pivotCorner) {
+        const rotatedOBB = getOBBData(model.rootNode, scene)
+        const rotatedCorner = rotatedOBB?.corners[pivotCornerIndex]
+
+        if (rotatedCorner) {
+          const cornerDiff = pivotCorner.subtract(rotatedCorner)
+          cornerDiff.y = 0
+          model.rootNode.position = oldRootPos.add(cornerDiff)
+        } else {
+          const newCenter = Vector3.Center(newMin, newMax)
+          const centerDiff = currentCenter.subtract(newCenter)
+          model.rootNode.position = oldRootPos.add(centerDiff)
+        }
+      } else {
+        const newCenter = Vector3.Center(newMin, newMax)
+        const centerDiff = currentCenter.subtract(newCenter)
+        model.rootNode.position = oldRootPos.add(centerDiff)
+      }
 
       model.rootNode.computeWorldMatrix(true)
       model.meshes.forEach(m => m.computeWorldMatrix(true))
@@ -6504,72 +6667,6 @@ export default function Page() {
 
             return (
               <Box className="selection-toolbar">
-                {/* Grouping Help Info */}
-                <Box
-                  style={{
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                  }}
-                  className="grouping-help-container"
-                >
-                  <IconButton
-                    style={{
-                      backgroundColor: 'rgba(0,0,0,0.06)',
-                      color: '#222',
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '8px',
-                      cursor: 'help',
-                      opacity: 1,
-                      flexShrink: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    title="Grouping & Stacking Tips"
-                    className="grouping-help-btn"
-                  >
-                    <Info size={18} />
-                  </IconButton>
-                  <Box
-                    className="grouping-help-tooltip"
-                    style={{
-                      position: 'absolute',
-                      bottom: '50px',
-                      left: '0',
-                      backgroundColor: 'rgba(0,0,0,0.95)',
-                      color: 'white',
-                      padding: '12px 16px',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                      lineHeight: '1.5',
-                      width: '280px',
-                      opacity: 0,
-                      visibility: 'hidden',
-                      transition: 'opacity 0.2s, visibility 0.2s',
-                      zIndex: 100,
-                      boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
-                    }}
-                  >
-                    <Text weight="bold" size="2" style={{ color: '#4caf50', marginBottom: '8px', display: 'block' }}>📦 Grouping Models</Text>
-                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• <strong>Shift+Click</strong> to multi-select models</Text>
-                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• Click <strong>Group</strong> to link them together</Text>
-                    <Text size="1" style={{ display: 'block', marginBottom: '10px' }}>• Grouped items move, rotate & delete together</Text>
-                    <Text weight="bold" size="2" style={{ color: '#2196f3', marginBottom: '8px', display: 'block' }}>📍 Stacking Items</Text>
-                    <Text size="1" style={{ display: 'block', marginBottom: '6px' }}>• Drag small items (power modules, accessories) onto seats</Text>
-                    <Text size="1" style={{ display: 'block' }}>• They will snap to the top surface automatically</Text>
-                  </Box>
-                </Box>
-                <Box
-                  className="divider"
-                  style={{
-                    width: '1px',
-                    height: '32px',
-                    background: 'var(--gray-6)',
-                    flexShrink: 0,
-                  }}
-                />
                 {/* Group/Multi-selection indicator */}
                 {(isGrouped || multiSelectCount > 1) && (
                   <>
