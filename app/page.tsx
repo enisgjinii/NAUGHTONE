@@ -115,6 +115,13 @@ const SINGLE_SELECTION_COLOR = new Color3(0, 0.6, 1)
 const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
 const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
 const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
+const CORNER_PIVOT_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
+const FLUSH_EDGE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
+const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
+  // The oak tabletop overhang should not drive snap alignment for the 45-degree console.
+  // The GLB material is named "13 - Default" (not "OAK"), so both tokens are needed.
+  [101, ['OAK', '13 - DEFAULT']],
+])
 
 type ProductMetadataEntry = {
   name?: string
@@ -408,7 +415,7 @@ export default function Page() {
     (matName.includes('kvadrat') && matName.includes('moss')) || matName === 'fabric'
 
   const isWoodMaterialName = (matName: string) =>
-    matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ')
+    matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ') || matName === '13 - default'
 
   const hasUsableUVs = (mesh: AbstractMesh) => {
     if (!mesh.geometry || !mesh.isVerticesDataPresent?.('uv')) return false
@@ -2132,26 +2139,146 @@ export default function Page() {
     ]
   }
 
-  const usesCornerPivotRotation = (modelId: number) => {
-    const product =
-      catalogProductsRef.current.find(p => p.id === modelId) ||
-      allProductsRef.current.find(p => p.id === modelId)
-    const name = product?.name?.toUpperCase() || ''
-    return name.includes('45DEG') || name.includes('90DEG')
+  const getVisibleModelMeshes = (root: TransformNode, scene: Scene) =>
+    scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
+    )
+
+  const getSnapProfileMeshes = (root: TransformNode, scene: Scene) => {
+    const visibleMeshes = getVisibleModelMeshes(root, scene).filter(m => m instanceof Mesh) as Mesh[]
+    if (visibleMeshes.length === 0) return visibleMeshes
+
+    const modelId = (root as any).metadata?.modelId as number | undefined
+    const excludedMaterialTokens = modelId
+      ? SNAP_PROFILE_MATERIAL_EXCLUDES.get(modelId)
+      : undefined
+
+    if (!excludedMaterialTokens || excludedMaterialTokens.length === 0) {
+      return visibleMeshes
+    }
+
+    const filteredMeshes = visibleMeshes.filter(mesh => {
+      const materialName = mesh.material?.name?.toUpperCase() || ''
+      return !excludedMaterialTokens.some(token => materialName.includes(token))
+    })
+
+    return filteredMeshes.length > 0 ? filteredMeshes : visibleMeshes
   }
 
-  const getRotationPivotCornerIndex = (
+  const getWorldBoundsFromMeshes = (meshes: AbstractMesh[]) => {
+    const boundedMeshes = meshes.filter(mesh => !!mesh?.getBoundingInfo())
+    if (boundedMeshes.length === 0) return null
+
+    let min = boundedMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
+    let max = boundedMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
+
+    for (let i = 1; i < boundedMeshes.length; i++) {
+      const bb = boundedMeshes[i].getBoundingInfo().boundingBox
+      min = Vector3.Minimize(min, bb.minimumWorld)
+      max = Vector3.Maximize(max, bb.maximumWorld)
+    }
+
+    return { min, max }
+  }
+
+  const usesCornerPivotRotation = (modelId: number) => {
+    return CORNER_PIVOT_MODEL_IDS.has(modelId)
+  }
+
+  const prefersFlushEdgeSnap = (modelId?: number | null) => {
+    return typeof modelId === 'number' && FLUSH_EDGE_SNAP_MODEL_IDS.has(modelId)
+  }
+
+  const getLocalMeshPerimeterPoints = (
+    root: TransformNode,
+    scene: Scene,
+    numSamples: number = 24
+  ): Vector3[] => {
+    const meshes = getSnapProfileMeshes(root, scene)
+    if (meshes.length === 0) return []
+
+    root.computeWorldMatrix(true)
+    const inverseRootMatrix = root.getWorldMatrix().clone().invert()
+
+    const localPoints: Vector3[] = []
+    let localFloorY = Infinity
+
+    meshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) return
+
+      const worldMatrix = mesh.getWorldMatrix()
+      for (let i = 0; i < positions.length; i += 3) {
+        const localVertex = new Vector3(positions[i], positions[i + 1], positions[i + 2])
+        const worldPos = Vector3.TransformCoordinates(localVertex, worldMatrix)
+        const rootLocalPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+        localPoints.push(rootLocalPos)
+        localFloorY = Math.min(localFloorY, rootLocalPos.y)
+      }
+    })
+
+    if (localPoints.length === 0 || !Number.isFinite(localFloorY)) return []
+
+    const tolerance = 0.15
+    const modelId = (root as any).metadata?.modelId as number | undefined
+    const useSilhouetteSampling = modelId !== undefined && SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
+
+    const floorPoints = localPoints.flatMap(point => {
+      if (useSilhouetteSampling) {
+        return [new Vector3(point.x, localFloorY, point.z)]
+      }
+      return Math.abs(point.y - localFloorY) < tolerance ? [point] : []
+    })
+
+    if (floorPoints.length === 0) return []
+
+    const center = floorPoints.reduce((acc, p) => acc.add(p), Vector3.Zero()).scale(1 / floorPoints.length)
+    const sampledPoints: Vector3[] = []
+
+    for (let i = 0; i < numSamples; i++) {
+      const angle = (i / numSamples) * Math.PI * 2
+      const dir = new Vector3(Math.cos(angle), 0, Math.sin(angle))
+
+      let maxDist = 0
+      let farthestPoint: Vector3 | null = null
+
+      for (const point of floorPoints) {
+        const toPoint = point.subtract(center)
+        const dot = Vector3.Dot(toPoint, dir)
+        if (dot > maxDist) {
+          maxDist = dot
+          farthestPoint = point
+        }
+      }
+
+      if (!farthestPoint) continue
+
+      const isDuplicate = sampledPoints.some(sampled => Vector3.Distance(sampled, farthestPoint!) < 0.05)
+      if (!isDuplicate) {
+        sampledPoints.push(farthestPoint.clone())
+      }
+    }
+
+    return sampledPoints
+  }
+
+  const getRotationPivotPointLocal = (
     model: PlacedModel,
     scene: Scene
-  ): number | null => {
+  ): Vector3 | null => {
     if (!usesCornerPivotRotation(model.modelId)) return null
 
-    const obb = getOBBData(model.rootNode, scene)
-    if (!obb) return null
+    model.rootNode.computeWorldMatrix(true)
+    const rootMatrix = model.rootNode.getWorldMatrix()
+    const localPerimeterPoints = getLocalMeshPerimeterPoints(model.rootNode, scene, 32)
+    if (localPerimeterPoints.length === 0) return null
 
-    const floorCorners = obb.corners.slice(0, 4)
     const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 2, 0.18), 0.45)
-    let bestCornerIndex: number | null = null
+    let bestLocalPoint: Vector3 | null = null
     let bestDistance = Infinity
 
     placedModelsRef.current.forEach(otherModel => {
@@ -2160,20 +2287,61 @@ export default function Page() {
       const otherPoints = getMeshPerimeterPoints(otherModel.rootNode, scene, Vector3.Zero(), 16)
       if (otherPoints.length === 0) return
 
-      floorCorners.forEach((corner, cornerIndex) => {
+      localPerimeterPoints.forEach(localPoint => {
+        const worldPoint = Vector3.TransformCoordinates(localPoint, rootMatrix)
         otherPoints.forEach(point => {
-          const dx = corner.x - point.x
-          const dz = corner.z - point.z
+          const dx = worldPoint.x - point.x
+          const dz = worldPoint.z - point.z
           const distance = Math.hypot(dx, dz)
           if (distance < bestDistance) {
             bestDistance = distance
-            bestCornerIndex = cornerIndex
+            bestLocalPoint = localPoint
           }
         })
       })
     })
 
-    return bestDistance <= maxAttachDistance ? bestCornerIndex : null
+    const attachedPoint = bestLocalPoint as Vector3 | null
+    return bestDistance <= maxAttachDistance && attachedPoint
+      ? new Vector3(attachedPoint.x, attachedPoint.y, attachedPoint.z)
+      : null
+  }
+
+  const rotateSingleModelPreservingPivot = (
+    model: PlacedModel,
+    scene: Scene,
+    targetRotationY: number
+  ) => {
+    const pivotLocalPoint = getRotationPivotPointLocal(model, scene)
+    const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
+    const oldRootPos = model.rootNode.position.clone()
+
+    model.rootNode.computeWorldMatrix(true)
+    const pivotWorld =
+      pivotLocalPoint
+        ? Vector3.TransformCoordinates(pivotLocalPoint, model.rootNode.getWorldMatrix())
+        : null
+
+    model.rootNode.rotation.y = targetRotationY
+    model.rootNode.computeWorldMatrix(true)
+    model.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+
+    const rotatedBounds = getWorldBoundsFromMeshes(model.meshes)
+    if (!rotatedBounds) return
+
+    if (pivotLocalPoint && pivotWorld) {
+      const rotatedPivot = Vector3.TransformCoordinates(pivotLocalPoint, model.rootNode.getWorldMatrix())
+      const pivotDiff = pivotWorld.subtract(rotatedPivot)
+      pivotDiff.y = 0
+      model.rootNode.position = oldRootPos.add(pivotDiff)
+    } else {
+      const newCenter = Vector3.Center(rotatedBounds.min, rotatedBounds.max)
+      const centerDiff = currentCenter.subtract(newCenter)
+      model.rootNode.position = oldRootPos.add(centerDiff)
+    }
+
+    model.rootNode.computeWorldMatrix(true)
+    model.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
   }
 
   // ============================================================
@@ -2187,13 +2355,7 @@ export default function Page() {
     offset: Vector3 = Vector3.Zero(),
     numSamples: number = 24
   ): Vector3[] => {
-    const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && 
-           m.isVisible && 
-           !m.name?.includes('_bbox') &&
-           m instanceof Mesh
-    ) as Mesh[]
-
+    const meshes = getSnapProfileMeshes(root, scene)
     if (meshes.length === 0) return []
 
     // Collect floor-level vertices from all meshes
@@ -2589,6 +2751,7 @@ export default function Page() {
     maxDist: number
   ): Vector3 | null => {
     const delta = proposedPos.subtract(root.position)
+    const rootModelId = (root as any).metadata?.modelId as number | undefined
 
     let bestVec: Vector3 | null = null
     let bestDist = maxDist
@@ -2603,6 +2766,8 @@ export default function Page() {
 
     for (const model of placedModelsRef.current) {
       if (model.rootNode === root) continue
+      const preferFlushSnap =
+        prefersFlushEdgeSnap(rootModelId) || prefersFlushEdgeSnap(model.modelId)
 
       const otherOBB = getOBBData(model.rootNode, scene)
       if (!otherOBB) continue
@@ -2623,18 +2788,24 @@ export default function Page() {
       
       if (rootPerimeterPoints.length > 0 && otherPerimeterPoints.length > 0) {
         // Point-to-point snapping (best for curved furniture meeting at corners)
-        const closestPair = findClosestPointPair(rootPerimeterPoints, otherPerimeterPoints, maxDist * 2)
-        if (closestPair && closestPair.distance < bestDist) {
-          // Higher score for mesh-based snapping
-          const score = 5 + (1 - closestPair.distance / maxDist) * 3
-          if (score > bestScore) {
-            bestScore = score
-            bestDist = closestPair.distance
-            bestVec = new Vector3(
-              closestPair.pointB.x - closestPair.pointA.x,
-              0,
-              closestPair.pointB.z - closestPair.pointA.z
-            )
+        if (!preferFlushSnap) {
+          const closestPair = findClosestPointPair(
+            rootPerimeterPoints,
+            otherPerimeterPoints,
+            maxDist * 2
+          )
+          if (closestPair && closestPair.distance < bestDist) {
+            // Higher score for mesh-based snapping
+            const score = 5 + (1 - closestPair.distance / maxDist) * 3
+            if (score > bestScore) {
+              bestScore = score
+              bestDist = closestPair.distance
+              bestVec = new Vector3(
+                closestPair.pointB.x - closestPair.pointA.x,
+                0,
+                closestPair.pointB.z - closestPair.pointA.z
+              )
+            }
           }
         }
 
@@ -2642,7 +2813,7 @@ export default function Page() {
         if (rootPerimeterEdges.length > 0 && otherPerimeterEdges.length > 0) {
           const edgeAlign = findBestEdgeAlignment(rootPerimeterEdges, otherPerimeterEdges, maxDist * 1.5)
           if (edgeAlign && edgeAlign.distance < bestDist) {
-            const score = 4 + edgeAlign.score
+            const score = (preferFlushSnap ? 7 : 4) + edgeAlign.score
             if (score > bestScore) {
               bestScore = score
               bestDist = edgeAlign.distance
@@ -2660,7 +2831,7 @@ export default function Page() {
               new Vector3(closest.x, 0, closest.z)
             )
             if (dist < maxDist * 1.2 && dist < bestDist) {
-              const score = 3.5 + (1 - dist / maxDist) * 2
+              const score = (preferFlushSnap ? 5.5 : 3.5) + (1 - dist / maxDist) * 2
               if (score > bestScore) {
                 bestScore = score
                 bestDist = dist
@@ -2673,9 +2844,17 @@ export default function Page() {
 
       // ============================================================
       // LEVEL 2: OBB-based snapping (good for rectangular furniture)
+      // Skip for models with snap-profile material exclusions (e.g. Console 45 DEG)
+      // because their OBB includes excluded geometry (tabletop overhang) that would
+      // push the snap position outward and prevent flush alignment.
       // ============================================================
-      
-      if (rootOBB && otherOBB) {
+
+      const rootHasSnapExclusions = rootModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(rootModelId)
+      const otherModelId = (model.rootNode as any).metadata?.modelId as number | undefined
+      const otherHasSnapExclusions = otherModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(otherModelId)
+      const skipOBBSnap = rootHasSnapExclusions || otherHasSnapExclusions
+
+      if (rootOBB && otherOBB && !skipOBBSnap) {
         const rootEdges = getOBBFloorEdges(rootOBB, delta)
         const otherEdges = getOBBFloorEdges(otherOBB)
 
@@ -2729,7 +2908,7 @@ export default function Page() {
         // Corner-to-corner snapping
         const rootCorners = rootOBB.corners.slice(0, 4).map(c => c.add(delta))
         const otherCorners = otherOBB.corners.slice(0, 4)
-        const cornerBonus = isAngled ? 3 : 1
+        const cornerBonus = preferFlushSnap ? -1 : isAngled ? 3 : 1
 
         for (const rc of rootCorners) {
           for (const oc of otherCorners) {
@@ -3132,32 +3311,7 @@ export default function Page() {
         if (Math.abs(rotationDiff) > 0.001) {
           const model = placedModelsRef.current.find(m => m.rootNode === root)
           if (model) {
-            const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
-            const oldRootPos = root.position.clone()
-
-            root.rotation.y = snappedRotationRad
-            root.computeWorldMatrix(true)
-              
-            const meshes = scene.meshes.filter(
-              m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
-            )
-            meshes.forEach(m => m.computeWorldMatrix(true))
-
-            if (meshes.length > 0 && meshes[0] && meshes[0].getBoundingInfo()) {
-              let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-              let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-              for (let i = 1; i < meshes.length; i++) {
-                if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
-                const bb = meshes[i].getBoundingInfo().boundingBox
-                newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-                newMax = Vector3.Maximize(newMax, bb.maximumWorld)
-              }
-
-              const newCenter = Vector3.Center(newMin, newMax)
-              const centerDiff = currentCenter.subtract(newCenter)
-              root.position = oldRootPos.add(centerDiff)
-            }
-              
+            rotateSingleModelPreservingPivot(model, scene, snappedRotationRad)
             triggerHapticFeedback('snap')
           }
         }
@@ -5466,52 +5620,11 @@ export default function Page() {
     }
 
     if (modelsToRotate.length === 1) {
-      const pivotCornerIndex = getRotationPivotCornerIndex(model, scene)
-      const currentOBB = getOBBData(model.rootNode, scene)
-      const pivotCorner =
-        pivotCornerIndex !== null && currentOBB ? currentOBB.corners[pivotCornerIndex].clone() : null
-
-      // Single model rotation - default to its own center unless a corner pivot is appropriate
-      const currentCenter = Vector3.Center(model.boundingBox.min, model.boundingBox.max)
-      const oldRootPos = model.rootNode.position.clone()
-
-      model.rootNode.rotation.y += (degrees * Math.PI) / 180
-      model.rootNode.computeWorldMatrix(true)
-      model.meshes.forEach(m => m.computeWorldMatrix(true))
-
-      const meshes = model.meshes
-      if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
-
-      let newMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-      let newMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-      for (let i = 1; i < meshes.length; i++) {
-        if (!meshes[i] || !meshes[i].getBoundingInfo()) continue
-        const bb = meshes[i].getBoundingInfo().boundingBox
-        newMin = Vector3.Minimize(newMin, bb.minimumWorld)
-        newMax = Vector3.Maximize(newMax, bb.maximumWorld)
-      }
-
-      if (pivotCornerIndex !== null && pivotCorner) {
-        const rotatedOBB = getOBBData(model.rootNode, scene)
-        const rotatedCorner = rotatedOBB?.corners[pivotCornerIndex]
-
-        if (rotatedCorner) {
-          const cornerDiff = pivotCorner.subtract(rotatedCorner)
-          cornerDiff.y = 0
-          model.rootNode.position = oldRootPos.add(cornerDiff)
-        } else {
-          const newCenter = Vector3.Center(newMin, newMax)
-          const centerDiff = currentCenter.subtract(newCenter)
-          model.rootNode.position = oldRootPos.add(centerDiff)
-        }
-      } else {
-        const newCenter = Vector3.Center(newMin, newMax)
-        const centerDiff = currentCenter.subtract(newCenter)
-        model.rootNode.position = oldRootPos.add(centerDiff)
-      }
-
-      model.rootNode.computeWorldMatrix(true)
-      model.meshes.forEach(m => m.computeWorldMatrix(true))
+      rotateSingleModelPreservingPivot(
+        model,
+        scene,
+        model.rootNode.rotation.y + (degrees * Math.PI) / 180
+      )
       updateBoundingBoxPosition(model.rootNode, scene)
       updatePlacedModelBounds(model.rootNode)
     } else {
