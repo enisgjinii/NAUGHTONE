@@ -123,7 +123,8 @@
     "dimensions": "w719 d630 h1300 (mm)",
     "line": "product2",
     "file": "models-compressed/P3/QUL-CONSOLE-45DEG.glb",
-    "code": "QUL/CCTS"
+    "code": "QUL/CCTS",
+    "freeRotation": true
   },
   "102": {
     "name": "QUL CONSOLE LEFT",
@@ -174,7 +175,8 @@
     "dimensions": "w1211 d1199 h1300 (mm)",
     "line": "product2",
     "file": "models-compressed/P3/QUL-SEAT-90DEG.glb",
-    "code": "QUL/CS"
+    "code": "QUL/CS",
+    "freeRotation": true
   },
   "109": {
     "name": "QUL SEAT BOOTH",
@@ -209,7 +211,8 @@
     "dimensions": "w670 d748 h1300 (mm)",
     "line": "product2",
     "file": "models-compressed/P3/QUL-TABLE-BOOTH.glb",
-    "code": "QUL/WTS"
+    "code": "QUL/WTS",
+    "freeRotation": true
   },
   "114": {
     "name": "QUL TABLE FOCUS",

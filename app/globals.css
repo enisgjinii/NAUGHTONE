@@ -655,11 +655,18 @@ body {
     max-width: none;
   }
 
-  .selection-toolbar button {
+  .selection-toolbar button:not(.free-rotate-toggle) {
     width: 44px !important;
     height: 44px !important;
     min-width: 44px !important;
     padding: 0 !important;
+  }
+
+  .selection-toolbar .free-rotate-toggle {
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 44px !important;
+    padding: 0 12px !important;
   }
 
   .selection-toolbar .divider {
@@ -675,10 +682,14 @@ body {
     right: 6px;
   }
 
-  .selection-toolbar button {
+  .selection-toolbar button:not(.free-rotate-toggle) {
     width: 40px !important;
     height: 40px !important;
     min-width: 40px !important;
+  }
+
+  .selection-toolbar .free-rotate-toggle {
+    padding: 0 10px !important;
   }
 
   .selection-toolbar .divider {

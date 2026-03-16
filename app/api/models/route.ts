@@ -19,6 +19,7 @@ type ProductEntry = {
   code?: string
   accessory?: boolean
   stackable?: boolean
+  freeRotation?: boolean
 }
 
 const staticProductsRecord = staticProductsData as Record<string, ProductEntry>
@@ -68,7 +69,10 @@ export async function GET() {
     const product1Files = p4Files.map((file, index) => {
       const id = index + 1
       const filename = file.replace('P4/', '')
-      const productMeta = productsRecord[String(id)] || staticProductsRecord[String(id)]
+      const productMeta = {
+        ...staticProductsRecord[String(id)],
+        ...productsRecord[String(id)],
+      }
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
@@ -79,13 +83,17 @@ export async function GET() {
         thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
         accessory: productMeta?.accessory ?? false,
         stackable: productMeta?.stackable ?? false,
+        freeRotation: productMeta?.freeRotation ?? false,
       }
     })
 
     const product2Files = p3Files.map((file, index) => {
       const id = 101 + index
       const filename = file.replace('P3/', '')
-      const productMeta = productsRecord[String(id)] || staticProductsRecord[String(id)]
+      const productMeta = {
+        ...staticProductsRecord[String(id)],
+        ...productsRecord[String(id)],
+      }
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
@@ -96,6 +104,7 @@ export async function GET() {
         thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
         accessory: productMeta?.accessory ?? false,
         stackable: productMeta?.stackable ?? false,
+        freeRotation: productMeta?.freeRotation ?? false,
       }
     })
 

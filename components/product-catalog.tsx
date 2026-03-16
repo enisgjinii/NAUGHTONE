@@ -42,6 +42,7 @@ interface Product {
   file: string
   line: 'product1' | 'product2'
   thumbnail?: string | null
+  freeRotation?: boolean
 }
 
 export default function ProductCatalog({
@@ -179,6 +180,27 @@ export default function ProductCatalog({
                   }
                 }}
               >
+                {product.freeRotation && (
+                  <Box
+                    style={{
+                      position: 'absolute',
+                      top: '10px',
+                      left: '10px',
+                      zIndex: 2,
+                      borderRadius: '999px',
+                      padding: '5px 10px',
+                      backgroundColor: 'rgba(37, 99, 235, 0.95)',
+                      color: 'white',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      boxShadow: '0 6px 18px rgba(37, 99, 235, 0.25)',
+                    }}
+                  >
+                    Free Rotate
+                  </Box>
+                )}
                 {/* 3D Model Thumbnail */}
                 {product.thumbnail ? (
                   <Box
@@ -244,6 +266,20 @@ export default function ProductCatalog({
                       }}
                     >
                       {product.dimensions}
+                    </Text>
+                  )}
+                  {product.freeRotation && (
+                    <Text
+                      size="1"
+                      as="div"
+                      style={{
+                        color: '#2563eb',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        marginTop: '6px',
+                      }}
+                    >
+                      Arbitrary-angle rotation supported
                     </Text>
                   )}
                 </Box>
