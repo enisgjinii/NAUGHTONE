@@ -122,6 +122,11 @@ const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
   // The GLB material is named "13 - Default" (not "OAK"), so both tokens are needed.
   [101, ['OAK', '13 - DEFAULT']],
 ])
+// Height-limited silhouette: only project vertices below this fraction of the
+// model's total height.  For the Console 45 DEG the backrest extends well above
+// the tabletop — projecting every vertex inflates the snap profile and creates
+// a gap.  0.45 keeps the base + tabletop outline while excluding the backrest.
+const SILHOUETTE_HEIGHT_FRACTION = 0.45
 
 type ProductMetadataEntry = {
   name?: string
@@ -136,11 +141,7 @@ type ProductMetadataEntry = {
 const productsMetadataRecord = productsMetadata as Record<string, ProductMetadataEntry>
 
 const toBase64Url = (value: string): string => {
-  return window
-    .btoa(value)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '')
+  return window.btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
 }
 
 const fromBase64Url = (value: string): string => {
@@ -343,7 +344,8 @@ export default function Page() {
     modelId?: number
     lastSurfaceY?: number
     lastSurfaceModelId?: number
-    groupedModels?: { // Track positions of other models in the group relative to the dragged model
+    groupedModels?: {
+      // Track positions of other models in the group relative to the dragged model
       instanceId: string
       root: TransformNode
       relativePosition: Vector3
@@ -415,7 +417,10 @@ export default function Page() {
     (matName.includes('kvadrat') && matName.includes('moss')) || matName === 'fabric'
 
   const isWoodMaterialName = (matName: string) =>
-    matName.includes('oak') || matName.includes('p4-') || matName.includes('p4 ') || matName === '13 - default'
+    matName.includes('oak') ||
+    matName.includes('p4-') ||
+    matName.includes('p4 ') ||
+    matName === '13 - default'
 
   const hasUsableUVs = (mesh: AbstractMesh) => {
     if (!mesh.geometry || !mesh.isVerticesDataPresent?.('uv')) return false
@@ -648,7 +653,9 @@ export default function Page() {
     const trackedGroup = modelGroupsRef.current.find(group => group.id === groupId)
 
     if (trackedGroup) {
-      const trackedIds = Array.from(new Set(trackedGroup.modelIds)).filter(id => placedModelIds.has(id))
+      const trackedIds = Array.from(new Set(trackedGroup.modelIds)).filter(id =>
+        placedModelIds.has(id)
+      )
       if (trackedIds.length > 1) return trackedIds
     }
 
@@ -762,7 +769,6 @@ export default function Page() {
     title: '',
   })
 
-
   const defaultModelMaterialRef = useRef<any>(null)
 
   // Catalog state
@@ -784,7 +790,10 @@ export default function Page() {
     if (parts.length < 2) return undefined
     const folder = parts[parts.length - 2]
     const filename = parts[parts.length - 1]
-    const stem = filename.replace(/\.glb$/i, '').replace(/-/g, '_').toUpperCase()
+    const stem = filename
+      .replace(/\.glb$/i, '')
+      .replace(/-/g, '_')
+      .toUpperCase()
     return `/thumbnails/${folder}/${stem}.png`
   }
 
@@ -931,13 +940,13 @@ export default function Page() {
 
     // Ensure root's world matrix is up-to-date first
     root.computeWorldMatrix(true)
-    
+
     // Then update all mesh world matrices and refresh their bounding info
     meshes.forEach(m => {
       m.computeWorldMatrix(true)
       // Refresh bounding info to ensure minimumWorld/maximumWorld are accurate
       if ('refreshBoundingInfo' in m) {
-        (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+        ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
       }
     })
 
@@ -950,22 +959,22 @@ export default function Page() {
         bottomY = minY
       }
     })
-    
+
     if (bottomY === Infinity) {
       return { bottomY: root.position.y, bottomOffset: 0 }
     }
 
     // bottomOffset is how far below the root's Y position the mesh bottom is
     // If bottomOffset is negative, the mesh bottom is ABOVE the root position
-    // If bottomOffset is positive, the mesh bottom is BELOW the root position  
+    // If bottomOffset is positive, the mesh bottom is BELOW the root position
     const bottomOffset = bottomY - root.position.y
-    
+
     if (enableDebugLogging) {
       console.log(
         `getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${bottomY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`
       )
     }
-    
+
     return { bottomY, bottomOffset }
   }
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -1241,7 +1250,7 @@ export default function Page() {
     // Handle WebGL context loss & restore to prevent white screen
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
     if (gl) {
-      canvas.addEventListener('webglcontextlost', (e) => {
+      canvas.addEventListener('webglcontextlost', e => {
         e.preventDefault()
         console.warn('WebGL context lost - will attempt recovery')
       })
@@ -1259,15 +1268,15 @@ export default function Page() {
 
     // Scene optimizations for faster loading
     scene.skipPointerMovePicking = true
-    scene.autoClear = true          // Must be true to properly clear every frame
+    scene.autoClear = true // Must be true to properly clear every frame
     scene.autoClearDepthAndStencil = true
     scene.blockMaterialDirtyMechanism = true
 
     // Subtle linear fog to softly blend the ground edges into the background
     scene.fogMode = Scene.FOGMODE_LINEAR
     scene.fogColor = new Color3(0.92, 0.92, 0.93)
-    scene.fogStart = 30   // Fog begins 30 units from camera
-    scene.fogEnd   = 80   // Fully fogged at 80 units
+    scene.fogStart = 30 // Fog begins 30 units from camera
+    scene.fogEnd = 80 // Fully fogged at 80 units
 
     // Camera
     const camera = new ArcRotateCamera(
@@ -1364,7 +1373,7 @@ export default function Page() {
     })
 
     engine.runRenderLoop(() => scene.render())
-    
+
     // Unblock material dirty mechanism after scene is ready
     scene.blockMaterialDirtyMechanism = false
     setSceneReady(true)
@@ -1550,14 +1559,18 @@ export default function Page() {
 
     const clickedInstanceId = foundRoot.name
     const clickedModel = placedModelsRef.current.find(m => m.id === clickedInstanceId)
-    
+
     // Handle multi-selection with Shift key
     if (isShiftHeld) {
       setSelectedInstanceIds(prev => {
         if (prev.includes(clickedInstanceId)) {
           // Remove from selection
           const newSelection = prev.filter(id => id !== clickedInstanceId)
-          updateBoundingBoxColors(scene, newSelection.length === 1 ? newSelection[0] : null, newSelection)
+          updateBoundingBoxColors(
+            scene,
+            newSelection.length === 1 ? newSelection[0] : null,
+            newSelection
+          )
           return newSelection
         } else {
           // Add to selection
@@ -1573,7 +1586,7 @@ export default function Page() {
       // Don't start dragging when shift-clicking to select
       return
     }
-    
+
     // Check if clicked model is part of a group - if so, select all models in the group
     // Use ref to avoid stale closure issues
     let modelsToSelect: string[] = [clickedInstanceId]
@@ -1629,7 +1642,8 @@ export default function Page() {
     }
 
     // Collect grouped models for simultaneous dragging
-    const groupedModels: { instanceId: string; root: TransformNode; relativePosition: Vector3 }[] = []
+    const groupedModels: { instanceId: string; root: TransformNode; relativePosition: Vector3 }[] =
+      []
     if (modelsToSelect.length > 1) {
       modelsToSelect.forEach(id => {
         if (id !== foundRoot.name) {
@@ -1715,15 +1729,15 @@ export default function Page() {
       worldMin = Vector3.Minimize(worldMin, bb.minimumWorld)
       worldMax = Vector3.Maximize(worldMax, bb.maximumWorld)
     }
-    
+
     // For snapping, we need to find the LOCAL bounds (before rotation was applied)
     // Since mesh transforms are baked, we need to un-rotate the world bounds
     // to get the original local extent of the model
-    
+
     // Create inverse rotation matrix
     const cosR = Math.cos(-rotationY)
     const sinR = Math.sin(-rotationY)
-    
+
     // Un-rotate all 8 corners of world AABB relative to root position
     const worldCorners = [
       new Vector3(worldMin.x, worldMin.y, worldMin.z),
@@ -1735,11 +1749,11 @@ export default function Page() {
       new Vector3(worldMin.x, worldMax.y, worldMax.z),
       new Vector3(worldMax.x, worldMax.y, worldMax.z),
     ]
-    
+
     // Find local bounds by un-rotating world corners
     let localMin = new Vector3(Infinity, Infinity, Infinity)
     let localMax = new Vector3(-Infinity, -Infinity, -Infinity)
-    
+
     for (const wc of worldCorners) {
       // Translate to origin (relative to root position)
       const rel = wc.subtract(rootPos)
@@ -1750,7 +1764,7 @@ export default function Page() {
       localMin = Vector3.Minimize(localMin, local)
       localMax = Vector3.Maximize(localMax, local)
     }
-    
+
     // Local half extents (the true size of the model without rotation)
     const localHalfExtents = localMax.subtract(localMin).scale(0.5)
     const localCenterOffset = Vector3.Center(localMin, localMax)
@@ -1759,9 +1773,9 @@ export default function Page() {
     const cosRFwd = Math.cos(rotationY)
     const sinRFwd = Math.sin(rotationY)
     const axes = [
-      new Vector3(cosRFwd, 0, sinRFwd),   // Local X in world
-      new Vector3(0, 1, 0),                // Local Y (always up)
-      new Vector3(-sinRFwd, 0, cosRFwd),   // Local Z in world
+      new Vector3(cosRFwd, 0, sinRFwd), // Local X in world
+      new Vector3(0, 1, 0), // Local Y (always up)
+      new Vector3(-sinRFwd, 0, cosRFwd), // Local Z in world
     ]
 
     // Transform local center offset back to world space to get actual center
@@ -1869,10 +1883,12 @@ export default function Page() {
       if (!otherOBB) continue
 
       // Check XZ intersection with tolerance (allow touching)
-      const intersectX = virtualOBB.min.x < otherOBB.max.x - SNAP_TOUCH_TOLERANCE && 
-                         virtualOBB.max.x > otherOBB.min.x + SNAP_TOUCH_TOLERANCE
-      const intersectZ = virtualOBB.min.z < otherOBB.max.z - SNAP_TOUCH_TOLERANCE && 
-                         virtualOBB.max.z > otherOBB.min.z + SNAP_TOUCH_TOLERANCE
+      const intersectX =
+        virtualOBB.min.x < otherOBB.max.x - SNAP_TOUCH_TOLERANCE &&
+        virtualOBB.max.x > otherOBB.min.x + SNAP_TOUCH_TOLERANCE
+      const intersectZ =
+        virtualOBB.min.z < otherOBB.max.z - SNAP_TOUCH_TOLERANCE &&
+        virtualOBB.max.z > otherOBB.min.z + SNAP_TOUCH_TOLERANCE
 
       if (intersectX && intersectZ) {
         // Calculate actual overlap amounts
@@ -1884,7 +1900,7 @@ export default function Page() {
           virtualOBB.max.z - otherOBB.min.z,
           otherOBB.max.z - virtualOBB.min.z
         )
-        
+
         // Only consider it a real collision if overlap is significant
         // Small overlaps are likely just snapped edges touching
         if (overlapX < SIGNIFICANT_OVERLAP_THRESHOLD || overlapZ < SIGNIFICANT_OVERLAP_THRESHOLD) {
@@ -1903,14 +1919,14 @@ export default function Page() {
         const otherHeight = otherOBB.max.y - otherOBB.min.y
         const isSmallItem = draggedHeight < 0.3
         const isTargetStackable = otherHeight > 0.2
-        
+
         const stackTolerance = isSmallItem ? 0.5 : 0.15
         const centerTolerance = isSmallItem ? 0.3 : 0.1
-        
+
         const isStacking = virtualOBB.min.y >= otherOBB.max.y - stackTolerance
         const centerAboveTop = virtualOBB.center.y >= otherOBB.max.y - centerTolerance
         const smallItemCanStackOnTarget = isSmallItem && isTargetStackable
-        
+
         if (isStacking || centerAboveTop || smallItemCanStackOnTarget) {
           const stackTargetY = getSeatSurfaceHeight(model.modelId, otherOBB.min.y, otherOBB.max.y)
           if (stackTargetY > highestStackY) {
@@ -1921,7 +1937,11 @@ export default function Page() {
         }
 
         // Blocking overlap on the same plane - only if overlap is significant
-        if (verticalOverlap && overlapX > SIGNIFICANT_OVERLAP_THRESHOLD && overlapZ > SIGNIFICANT_OVERLAP_THRESHOLD) {
+        if (
+          verticalOverlap &&
+          overlapX > SIGNIFICANT_OVERLAP_THRESHOLD &&
+          overlapZ > SIGNIFICANT_OVERLAP_THRESHOLD
+        ) {
           // Calculate push-out amount (reduce by tolerance to allow touching)
           const pushAmountX = Math.max(0, overlapX - SNAP_TOUCH_TOLERANCE)
           const pushAmountZ = Math.max(0, overlapZ - SNAP_TOUCH_TOLERANCE)
@@ -1947,7 +1967,8 @@ export default function Page() {
       result.stackTargetY = highestStackY
     }
 
-    if (pushOut.lengthSquared() > 0.001) { // Only set push vector if significant
+    if (pushOut.lengthSquared() > 0.001) {
+      // Only set push vector if significant
       result.pushOutVector = pushOut
     }
 
@@ -2007,10 +2028,7 @@ export default function Page() {
 
   // Find the surface under the cursor for accessory placement
   // Returns detailed surface info if cursor is over a model, null otherwise
-  const findSurfaceUnderCursor = (
-    scene: Scene,
-    excludeRoot: TransformNode
-  ): SurfaceHit | null => {
+  const findSurfaceUnderCursor = (scene: Scene, excludeRoot: TransformNode): SurfaceHit | null => {
     const pointerX = scene.pointerX
     const pointerY = scene.pointerY
     const camera = cameraRef.current
@@ -2086,7 +2104,12 @@ export default function Page() {
     if (!pick?.pickedPoint) return null
 
     // Refine with a vertical ray at the picked X/Z so we land on the true top surface.
-    const refinedY = findTopUpFacingSurfaceYAtXZ(scene, placedRoot, pick.pickedPoint.x, pick.pickedPoint.z)
+    const refinedY = findTopUpFacingSurfaceYAtXZ(
+      scene,
+      placedRoot,
+      pick.pickedPoint.x,
+      pick.pickedPoint.z
+    )
     if (refinedY !== null) {
       return { y: refinedY, root: placedRoot, modelId: placedModel?.modelId }
     }
@@ -2121,7 +2144,11 @@ export default function Page() {
       ? getSeatSurfaceHeight(placedModel.modelId, bounds.min.y, bounds.max.y)
       : bounds.max.y
 
-    return { y: fallbackY + ACCESSORY_SURFACE_OFFSET, root: placedRoot, modelId: placedModel?.modelId }
+    return {
+      y: fallbackY + ACCESSORY_SURFACE_OFFSET,
+      root: placedRoot,
+      modelId: placedModel?.modelId,
+    }
   }
 
   // Get the 4 floor-level edges of an OBB as line segments (rotation-aware)
@@ -2148,13 +2175,13 @@ export default function Page() {
     )
 
   const getSnapProfileMeshes = (root: TransformNode, scene: Scene) => {
-    const visibleMeshes = getVisibleModelMeshes(root, scene).filter(m => m instanceof Mesh) as Mesh[]
+    const visibleMeshes = getVisibleModelMeshes(root, scene).filter(
+      m => m instanceof Mesh
+    ) as Mesh[]
     if (visibleMeshes.length === 0) return visibleMeshes
 
     const modelId = (root as any).metadata?.modelId as number | undefined
-    const excludedMaterialTokens = modelId
-      ? SNAP_PROFILE_MATERIAL_EXCLUDES.get(modelId)
-      : undefined
+    const excludedMaterialTokens = modelId ? SNAP_PROFILE_MATERIAL_EXCLUDES.get(modelId) : undefined
 
     if (!excludedMaterialTokens || excludedMaterialTokens.length === 0) {
       return visibleMeshes
@@ -2227,16 +2254,34 @@ export default function Page() {
     const modelId = (root as any).metadata?.modelId as number | undefined
     const useSilhouetteSampling = modelId !== undefined && SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
 
+    // Compute height-limited silhouette cutoff in local space
+    let localSilhouetteMaxY = Infinity
+    if (useSilhouetteSampling) {
+      let localMaxY = -Infinity
+      for (const p of localPoints) {
+        if (p.y > localMaxY) localMaxY = p.y
+      }
+      if (Number.isFinite(localMaxY)) {
+        localSilhouetteMaxY = localFloorY + (localMaxY - localFloorY) * SILHOUETTE_HEIGHT_FRACTION
+      }
+    }
+
     const floorPoints = localPoints.flatMap(point => {
       if (useSilhouetteSampling) {
-        return [new Vector3(point.x, localFloorY, point.z)]
+        // Height-limited silhouette: only include vertices in the lower portion
+        if (point.y <= localSilhouetteMaxY) {
+          return [new Vector3(point.x, localFloorY, point.z)]
+        }
+        return []
       }
       return Math.abs(point.y - localFloorY) < tolerance ? [point] : []
     })
 
     if (floorPoints.length === 0) return []
 
-    const center = floorPoints.reduce((acc, p) => acc.add(p), Vector3.Zero()).scale(1 / floorPoints.length)
+    const center = floorPoints
+      .reduce((acc, p) => acc.add(p), Vector3.Zero())
+      .scale(1 / floorPoints.length)
     const sampledPoints: Vector3[] = []
 
     for (let i = 0; i < numSamples; i++) {
@@ -2257,7 +2302,9 @@ export default function Page() {
 
       if (!farthestPoint) continue
 
-      const isDuplicate = sampledPoints.some(sampled => Vector3.Distance(sampled, farthestPoint!) < 0.05)
+      const isDuplicate = sampledPoints.some(
+        sampled => Vector3.Distance(sampled, farthestPoint!) < 0.05
+      )
       if (!isDuplicate) {
         sampledPoints.push(farthestPoint.clone())
       }
@@ -2266,10 +2313,71 @@ export default function Page() {
     return sampledPoints
   }
 
-  const getRotationPivotPointLocal = (
-    model: PlacedModel,
-    scene: Scene
-  ): Vector3 | null => {
+  /**
+   * Find the inner concave corner of a corner-pivot model (e.g. 90DEG seat).
+   * This is the perimeter point where surrounding edges form the sharpest
+   * inward (concave) angle — i.e. the "elbow" of an L-shaped module.
+   */
+  const findConcaveCornerLocal = (localPerimeterPoints: Vector3[]): Vector3 | null => {
+    if (localPerimeterPoints.length < 3) return null
+
+    // Sort perimeter points by angle around centroid so we get a proper polygon
+    const cx = localPerimeterPoints.reduce((s, p) => s + p.x, 0) / localPerimeterPoints.length
+    const cz = localPerimeterPoints.reduce((s, p) => s + p.z, 0) / localPerimeterPoints.length
+    const sorted = [...localPerimeterPoints].sort(
+      (a, b) => Math.atan2(a.z - cz, a.x - cx) - Math.atan2(b.z - cz, b.x - cx)
+    )
+
+    let bestPoint: Vector3 | null = null
+    let sharpestAngle = Math.PI * 2 // We want the smallest interior angle
+
+    for (let i = 0; i < sorted.length; i++) {
+      const prev = sorted[(i - 1 + sorted.length) % sorted.length]
+      const curr = sorted[i]
+      const next = sorted[(i + 1) % sorted.length]
+
+      const toPrev = new Vector3(prev.x - curr.x, 0, prev.z - curr.z).normalize()
+      const toNext = new Vector3(next.x - curr.x, 0, next.z - curr.z).normalize()
+
+      const dot = Vector3.Dot(toPrev, toNext)
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
+
+      // Cross product Y component: positive = convex, negative = concave
+      const cross = toPrev.x * toNext.z - toPrev.z * toNext.x
+
+      // We want the concave corner (cross < 0 for CW winding) with the sharpest angle
+      if (cross < 0 && angle < sharpestAngle) {
+        sharpestAngle = angle
+        bestPoint = curr
+      }
+    }
+
+    // If no concave corner found (maybe winding is CCW), try cross > 0
+    if (!bestPoint) {
+      sharpestAngle = Math.PI * 2
+      for (let i = 0; i < sorted.length; i++) {
+        const prev = sorted[(i - 1 + sorted.length) % sorted.length]
+        const curr = sorted[i]
+        const next = sorted[(i + 1) % sorted.length]
+
+        const toPrev = new Vector3(prev.x - curr.x, 0, prev.z - curr.z).normalize()
+        const toNext = new Vector3(next.x - curr.x, 0, next.z - curr.z).normalize()
+
+        const dot = Vector3.Dot(toPrev, toNext)
+        const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
+        const cross = toPrev.x * toNext.z - toPrev.z * toNext.x
+
+        if (cross > 0 && angle < sharpestAngle) {
+          sharpestAngle = angle
+          bestPoint = curr
+        }
+      }
+    }
+
+    return bestPoint
+  }
+
+  const getRotationPivotPointLocal = (model: PlacedModel, scene: Scene): Vector3 | null => {
     if (!usesCornerPivotRotation(model.modelId)) return null
 
     model.rootNode.computeWorldMatrix(true)
@@ -2277,7 +2385,8 @@ export default function Page() {
     const localPerimeterPoints = getLocalMeshPerimeterPoints(model.rootNode, scene, 32)
     if (localPerimeterPoints.length === 0) return null
 
-    const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 2, 0.18), 0.45)
+    // Use a generous attach distance for corner pivot models
+    const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 4, 0.35), 0.8)
     let bestLocalPoint: Vector3 | null = null
     let bestDistance = Infinity
 
@@ -2301,10 +2410,20 @@ export default function Page() {
       })
     })
 
-    const attachedPoint = bestLocalPoint as Vector3 | null
-    return bestDistance <= maxAttachDistance && attachedPoint
-      ? new Vector3(attachedPoint.x, attachedPoint.y, attachedPoint.z)
-      : null
+    // If a neighbor attachment point is found within range, use it
+    if (bestDistance <= maxAttachDistance && bestLocalPoint) {
+      const pt = bestLocalPoint as Vector3
+      return new Vector3(pt.x, pt.y, pt.z)
+    }
+
+    // Geometric fallback: find the inner concave corner of the model shape.
+    // For a 90DEG seat this is the right-angle "elbow" corner.
+    const concaveCorner = findConcaveCornerLocal(localPerimeterPoints)
+    if (concaveCorner) {
+      return new Vector3(concaveCorner.x, concaveCorner.y, concaveCorner.z)
+    }
+
+    return null
   }
 
   const rotateSingleModelPreservingPivot = (
@@ -2317,10 +2436,9 @@ export default function Page() {
     const oldRootPos = model.rootNode.position.clone()
 
     model.rootNode.computeWorldMatrix(true)
-    const pivotWorld =
-      pivotLocalPoint
-        ? Vector3.TransformCoordinates(pivotLocalPoint, model.rootNode.getWorldMatrix())
-        : null
+    const pivotWorld = pivotLocalPoint
+      ? Vector3.TransformCoordinates(pivotLocalPoint, model.rootNode.getWorldMatrix())
+      : null
 
     model.rootNode.rotation.y = targetRotationY
     model.rootNode.computeWorldMatrix(true)
@@ -2330,7 +2448,10 @@ export default function Page() {
     if (!rotatedBounds) return
 
     if (pivotLocalPoint && pivotWorld) {
-      const rotatedPivot = Vector3.TransformCoordinates(pivotLocalPoint, model.rootNode.getWorldMatrix())
+      const rotatedPivot = Vector3.TransformCoordinates(
+        pivotLocalPoint,
+        model.rootNode.getWorldMatrix()
+      )
       const pivotDiff = pivotWorld.subtract(rotatedPivot)
       pivotDiff.y = 0
       model.rootNode.position = oldRootPos.add(pivotDiff)
@@ -2365,21 +2486,52 @@ export default function Page() {
     const modelId = (root as any).metadata?.modelId as number | undefined
     const useSilhouetteSampling = modelId !== undefined && SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
 
+    // For height-limited silhouette we need to know the model's total height so
+    // we can cap projection to the lower portion (base + tabletop, excluding
+    // the backrest which inflates the snap profile).
+    let silhouetteMaxY = Infinity
+    if (useSilhouetteSampling) {
+      let modelMinY = Infinity
+      let modelMaxY = -Infinity
+      meshes.forEach(mesh => {
+        mesh.computeWorldMatrix(true)
+        const positions = mesh.getVerticesData('position')
+        if (!positions) return
+        const wm = mesh.getWorldMatrix()
+        for (let i = 0; i < positions.length; i += 3) {
+          const wp = Vector3.TransformCoordinates(
+            new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+            wm
+          )
+          if (wp.y < modelMinY) modelMinY = wp.y
+          if (wp.y > modelMaxY) modelMaxY = wp.y
+        }
+      })
+      if (Number.isFinite(modelMinY) && Number.isFinite(modelMaxY)) {
+        silhouetteMaxY = modelMinY + (modelMaxY - modelMinY) * SILHOUETTE_HEIGHT_FRACTION
+      }
+    }
+
     meshes.forEach(mesh => {
       mesh.computeWorldMatrix(true)
       const positions = mesh.getVerticesData('position')
       if (!positions) return
 
       const worldMatrix = mesh.getWorldMatrix()
-      
+
       for (let i = 0; i < positions.length; i += 3) {
         const localPos = new Vector3(positions[i], positions[i + 1], positions[i + 2])
         const worldPos = Vector3.TransformCoordinates(localPos, worldMatrix)
 
         if (useSilhouetteSampling) {
-          // Some connector tables only have small feet at floor level, so their
-          // usable snap profile must come from the overall X/Z silhouette.
-          floorPoints.push(new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z))
+          // Height-limited silhouette: only project vertices in the lower
+          // portion of the model so the backrest / tall panel doesn't inflate
+          // the snap profile beyond the actual base footprint.
+          if (worldPos.y <= silhouetteMaxY) {
+            floorPoints.push(
+              new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z)
+            )
+          }
         } else if (Math.abs(worldPos.y - floorY) < tolerance) {
           // Default behavior: snap based on the floor-contact footprint.
           floorPoints.push(worldPos.add(offset))
@@ -2397,18 +2549,20 @@ export default function Page() {
     }
 
     // Find the convex hull perimeter points (simplified: use angular sampling from center)
-    const center = floorPoints.reduce((acc, p) => acc.add(p), Vector3.Zero()).scale(1 / floorPoints.length)
-    
+    const center = floorPoints
+      .reduce((acc, p) => acc.add(p), Vector3.Zero())
+      .scale(1 / floorPoints.length)
+
     // Sample points at regular angles around the center
     const sampledPoints: Vector3[] = []
     for (let i = 0; i < numSamples; i++) {
       const angle = (i / numSamples) * Math.PI * 2
       const dir = new Vector3(Math.cos(angle), 0, Math.sin(angle))
-      
+
       // Find the farthest point in this direction
       let maxDist = 0
       let farthestPoint: Vector3 | null = null
-      
+
       for (const p of floorPoints) {
         const toPoint = p.subtract(center)
         const dot = Vector3.Dot(toPoint, dir)
@@ -2417,12 +2571,10 @@ export default function Page() {
           farthestPoint = p
         }
       }
-      
+
       if (farthestPoint) {
         // Avoid duplicates
-        const isDuplicate = sampledPoints.some(sp => 
-          Vector3.Distance(sp, farthestPoint!) < 0.05
-        )
+        const isDuplicate = sampledPoints.some(sp => Vector3.Distance(sp, farthestPoint!) < 0.05)
         if (!isDuplicate) {
           sampledPoints.push(farthestPoint)
         }
@@ -2435,7 +2587,7 @@ export default function Page() {
   // Get edge segments from perimeter points
   const getPerimeterEdges = (points: Vector3[]): { start: Vector3; end: Vector3 }[] => {
     if (points.length < 2) return []
-    
+
     const edges: { start: Vector3; end: Vector3 }[] = []
     for (let i = 0; i < points.length; i++) {
       const next = (i + 1) % points.length
@@ -2454,10 +2606,7 @@ export default function Page() {
 
     for (const pA of pointsA) {
       for (const pB of pointsB) {
-        const dist = Vector3.Distance(
-          new Vector3(pA.x, 0, pA.z),
-          new Vector3(pB.x, 0, pB.z)
-        )
+        const dist = Vector3.Distance(new Vector3(pA.x, 0, pA.z), new Vector3(pB.x, 0, pB.z))
         if (dist < maxDist && (!best || dist < best.distance)) {
           best = { pointA: pA, pointB: pB, distance: dist }
         }
@@ -2478,8 +2627,10 @@ export default function Page() {
     for (const edgeA of edgesA) {
       for (const edgeB of edgesB) {
         const { distance, point1, point2 } = segmentToSegmentDistance(
-          edgeA.start, edgeA.end,
-          edgeB.start, edgeB.end
+          edgeA.start,
+          edgeA.end,
+          edgeB.start,
+          edgeB.end
         )
 
         if (distance > maxDist) continue
@@ -2530,11 +2681,12 @@ export default function Page() {
   ): { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } => {
     const snapDist = getSnapToleranceMeters() * 4 // Use larger threshold for rotation snap detection
 
-    let bestResult: { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } = { 
-      angleDeg: currentRotationDeg, 
-      source: 'none', 
-      score: 0 
-    }
+    let bestResult: { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } =
+      {
+        angleDeg: currentRotationDeg,
+        source: 'none',
+        score: 0,
+      }
 
     const rootOBB = getOBBData(root, scene)
     if (!rootOBB) {
@@ -2682,9 +2834,16 @@ export default function Page() {
   }
 
   // Get world-space AABB edges for snapping (fallback when OBB snap fails)
-  const getWorldAABBEdges = (root: TransformNode, scene: Scene, offset: Vector3 = Vector3.Zero()) => {
+  const getWorldAABBEdges = (
+    root: TransformNode,
+    scene: Scene,
+    offset: Vector3 = Vector3.Zero()
+  ) => {
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0) return null
 
@@ -2729,7 +2888,7 @@ export default function Page() {
     const seg = segEnd.subtract(segStart)
     const segLenSq = seg.lengthSquared()
     if (segLenSq < 0.0001) return segStart.clone()
-    
+
     const t = Math.max(0, Math.min(1, Vector3.Dot(p.subtract(segStart), seg) / segLenSq))
     return segStart.add(seg.scale(t))
   }
@@ -2758,7 +2917,10 @@ export default function Page() {
     let bestScore = -1
 
     // Get mesh perimeter points for the dragged model (more accurate for curved furniture)
-    const rootPerimeterPoints = getMeshPerimeterPoints(root, scene, delta, 32)
+    // Use higher resolution for flush-edge models so angled faces produce clean edges
+    const rootNeedsFlush = rootModelId !== undefined && FLUSH_EDGE_SNAP_MODEL_IDS.has(rootModelId)
+    const rootSamples = rootNeedsFlush ? 64 : 32
+    const rootPerimeterPoints = getMeshPerimeterPoints(root, scene, delta, rootSamples)
     const rootPerimeterEdges = getPerimeterEdges(rootPerimeterPoints)
 
     // Also get OBB data for fallback
@@ -2775,17 +2937,28 @@ export default function Page() {
       // Quick broad-phase check using centers
       const rootCenter = rootOBB ? rootOBB.center.add(delta) : proposedPos
       const centerDist = Vector3.Distance(rootCenter, otherOBB.center)
-      const maxPossibleSnap = (rootOBB?.halfExtents.length() ?? 2) + otherOBB.halfExtents.length() + maxDist * 4
+      const maxPossibleSnap =
+        (rootOBB?.halfExtents.length() ?? 2) + otherOBB.halfExtents.length() + maxDist * 4
       if (centerDist > maxPossibleSnap) continue
 
       // Get mesh perimeter points for the other model
-      const otherPerimeterPoints = getMeshPerimeterPoints(model.rootNode, scene, Vector3.Zero(), 32)
+      const otherModelIdForSamples = (model.rootNode as any).metadata?.modelId as number | undefined
+      const otherNeedsFlush =
+        otherModelIdForSamples !== undefined &&
+        FLUSH_EDGE_SNAP_MODEL_IDS.has(otherModelIdForSamples)
+      const otherSamples = otherNeedsFlush ? 64 : 32
+      const otherPerimeterPoints = getMeshPerimeterPoints(
+        model.rootNode,
+        scene,
+        Vector3.Zero(),
+        otherSamples
+      )
       const otherPerimeterEdges = getPerimeterEdges(otherPerimeterPoints)
 
       // ============================================================
       // LEVEL 1: Mesh perimeter-based snapping (most accurate for curves)
       // ============================================================
-      
+
       if (rootPerimeterPoints.length > 0 && otherPerimeterPoints.length > 0) {
         // Point-to-point snapping (best for curved furniture meeting at corners)
         if (!preferFlushSnap) {
@@ -2811,7 +2984,12 @@ export default function Page() {
 
         // Edge alignment snapping
         if (rootPerimeterEdges.length > 0 && otherPerimeterEdges.length > 0) {
-          const edgeAlign = findBestEdgeAlignment(rootPerimeterEdges, otherPerimeterEdges, maxDist * 1.5)
+          const edgeAlignDist = preferFlushSnap ? maxDist * 2.5 : maxDist * 1.5
+          const edgeAlign = findBestEdgeAlignment(
+            rootPerimeterEdges,
+            otherPerimeterEdges,
+            edgeAlignDist
+          )
           if (edgeAlign && edgeAlign.distance < bestDist) {
             const score = (preferFlushSnap ? 7 : 4) + edgeAlign.score
             if (score > bestScore) {
@@ -2823,6 +3001,7 @@ export default function Page() {
         }
 
         // Point-to-edge snapping (for T-joints)
+        const ptEdgeMult = preferFlushSnap ? 2.0 : 1.2
         for (const rp of rootPerimeterPoints) {
           for (const oEdge of otherPerimeterEdges) {
             const closest = closestPointOnSegment(rp, oEdge.start, oEdge.end)
@@ -2830,7 +3009,7 @@ export default function Page() {
               new Vector3(rp.x, 0, rp.z),
               new Vector3(closest.x, 0, closest.z)
             )
-            if (dist < maxDist * 1.2 && dist < bestDist) {
+            if (dist < maxDist * ptEdgeMult && dist < bestDist) {
               const score = (preferFlushSnap ? 5.5 : 3.5) + (1 - dist / maxDist) * 2
               if (score > bestScore) {
                 bestScore = score
@@ -2849,9 +3028,11 @@ export default function Page() {
       // push the snap position outward and prevent flush alignment.
       // ============================================================
 
-      const rootHasSnapExclusions = rootModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(rootModelId)
+      const rootHasSnapExclusions =
+        rootModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(rootModelId)
       const otherModelId = (model.rootNode as any).metadata?.modelId as number | undefined
-      const otherHasSnapExclusions = otherModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(otherModelId)
+      const otherHasSnapExclusions =
+        otherModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(otherModelId)
       const skipOBBSnap = rootHasSnapExclusions || otherHasSnapExclusions
 
       if (rootOBB && otherOBB && !skipOBBSnap) {
@@ -2866,10 +3047,12 @@ export default function Page() {
         for (const rEdge of rootEdges) {
           for (const oEdge of otherEdges) {
             const { distance, point1, point2 } = segmentToSegmentDistance(
-              rEdge.start, rEdge.end,
-              oEdge.start, oEdge.end
+              rEdge.start,
+              rEdge.end,
+              oEdge.start,
+              oEdge.end
             )
-            
+
             if (distance <= maxDist * 1.5 && distance < bestDist) {
               const rDir = rEdge.end.subtract(rEdge.start).normalize()
               const oDir = oEdge.end.subtract(oEdge.start).normalize()
@@ -2912,10 +3095,7 @@ export default function Page() {
 
         for (const rc of rootCorners) {
           for (const oc of otherCorners) {
-            const dist = Vector3.Distance(
-              new Vector3(rc.x, 0, rc.z),
-              new Vector3(oc.x, 0, oc.z)
-            )
+            const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(oc.x, 0, oc.z))
             if (dist < maxDist * 2 && dist < bestDist) {
               const score = 2 + cornerBonus - dist * 0.3
               if (score > bestScore) {
@@ -2968,17 +3148,20 @@ export default function Page() {
       // ============================================================
       // LEVEL 3: AABB fallback (axis-aligned bounding box)
       // ============================================================
-      
+
       const rootAABB = getWorldAABBEdges(root, scene, delta)
       const otherAABB = getWorldAABBEdges(model.rootNode, scene)
       if (!rootAABB || !otherAABB) continue
 
       // Simple axis-aligned snapping
-      const xOverlap = !(rootAABB.max.z < otherAABB.min.z - maxDist || rootAABB.min.z > otherAABB.max.z + maxDist)
+      const xOverlap = !(
+        rootAABB.max.z < otherAABB.min.z - maxDist || rootAABB.min.z > otherAABB.max.z + maxDist
+      )
       if (xOverlap) {
         const dx1 = otherAABB.min.x - rootAABB.max.x
         if (Math.abs(dx1) < maxDist && Math.abs(dx1) < bestDist) {
-          const zOverlapAmount = Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
+          const zOverlapAmount =
+            Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
           const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
           if (score > bestScore) {
             bestDist = Math.abs(dx1)
@@ -2989,7 +3172,8 @@ export default function Page() {
 
         const dx2 = otherAABB.max.x - rootAABB.min.x
         if (Math.abs(dx2) < maxDist && Math.abs(dx2) < bestDist) {
-          const zOverlapAmount = Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
+          const zOverlapAmount =
+            Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
           const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
           if (score > bestScore) {
             bestDist = Math.abs(dx2)
@@ -2999,11 +3183,14 @@ export default function Page() {
         }
       }
 
-      const zOverlap = !(rootAABB.max.x < otherAABB.min.x - maxDist || rootAABB.min.x > otherAABB.max.x + maxDist)
+      const zOverlap = !(
+        rootAABB.max.x < otherAABB.min.x - maxDist || rootAABB.min.x > otherAABB.max.x + maxDist
+      )
       if (zOverlap) {
         const dz1 = otherAABB.min.z - rootAABB.max.z
         if (Math.abs(dz1) < maxDist && Math.abs(dz1) < bestDist) {
-          const xOverlapAmount = Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
+          const xOverlapAmount =
+            Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
           const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
           if (score > bestScore) {
             bestDist = Math.abs(dz1)
@@ -3014,7 +3201,8 @@ export default function Page() {
 
         const dz2 = otherAABB.max.z - rootAABB.min.z
         if (Math.abs(dz2) < maxDist && Math.abs(dz2) < bestDist) {
-          const xOverlapAmount = Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
+          const xOverlapAmount =
+            Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
           const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
           if (score > bestScore) {
             bestDist = Math.abs(dz2)
@@ -3063,12 +3251,12 @@ export default function Page() {
 
       // Enforce strict 45-degree snapping - no free rotation allowed
       const snappedTargetDeg = Math.round(rawTargetDeg / 45) * 45
-      
+
       const currentDeg = (root.rotation.y * 180) / Math.PI
       // Normalize both to compare properly
       const normalizedCurrent = Math.round(currentDeg / 45) * 45
       const delta = snappedTargetDeg - normalizedCurrent
-      
+
       if (Math.abs(delta) >= 44) {
         rotateModel(instanceId, delta)
       }
@@ -3080,16 +3268,16 @@ export default function Page() {
 
     const { root, offset, planeY, originalColor, isAccessory } = dragState
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera)
-    
+
     // Check if Shift key is held for free 3D movement (accessories only)
     const shiftHeld = evt?.shiftKey ?? false
-    
+
     // For accessories, allow picking on any surface; for regular models, use floor plane
     let newPos: Vector3
     let accessoryBottomOffset: number | null = null
     let accessorySurfaceY: number | null = null
     let accessorySurfaceModelId: number | undefined
-    
+
     if (isAccessory && shiftHeld) {
       // FREE 3D MOVEMENT MODE (Shift held): Move on a plane facing the camera
       // This allows moving up/down (Y axis) freely
@@ -3100,7 +3288,7 @@ export default function Page() {
       const verticalPlane = Plane.FromPositionAndNormal(currentPos, planeNormal)
       const distance = ray.intersectsPlane(verticalPlane)
       if (!distance) return
-      
+
       const pickPoint = ray.origin.add(ray.direction.scale(distance))
       newPos = pickPoint.add(offset)
       // Keep Y free - don't constrain to any surface
@@ -3122,10 +3310,7 @@ export default function Page() {
       }
 
       // Use detected surface height if found, otherwise reuse last good surface height
-      const targetHeight =
-        surfaceHit?.y ??
-        dragState.lastSurfaceY ??
-        SEAT_CUSHION_HEIGHT
+      const targetHeight = surfaceHit?.y ?? dragState.lastSurfaceY ?? SEAT_CUSHION_HEIGHT
 
       accessorySurfaceY = targetHeight
 
@@ -3175,8 +3360,16 @@ export default function Page() {
     // === COLLISION DETECTION ===
     // Skip collision blocking when snap is applied - snapped positions are valid
     // Only check for stacking opportunities
-    const collisionResult = snapAppliedDuringDrag 
-      ? { hasCollision: false, severity: 'none' as const, canStack: false, stackTargetY: null, collidingModelId: null, overlapDepth: 0, pushOutVector: null }
+    const collisionResult = snapAppliedDuringDrag
+      ? {
+          hasCollision: false,
+          severity: 'none' as const,
+          canStack: false,
+          stackTargetY: null,
+          collidingModelId: null,
+          overlapDepth: 0,
+          pushOutVector: null,
+        }
       : checkAdvancedCollision(root, newPos, scene)
 
     // Visual feedback for collision or snap
@@ -3198,7 +3391,9 @@ export default function Page() {
     } else if (collisionResult.hasCollision && collisionResult.severity === 'blocking') {
       // For accessories, blocking collisions should snap to the best available surface
       if (isAccessory && collisionResult.collidingModelId && !shiftHeld) {
-        const targetModel = placedModelsRef.current.find(m => m.id === collisionResult.collidingModelId)
+        const targetModel = placedModelsRef.current.find(
+          m => m.id === collisionResult.collidingModelId
+        )
         if (targetModel) {
           let targetSurfaceY: number | null = null
 
@@ -3307,7 +3502,7 @@ export default function Page() {
         const snappedDeg = Math.round(currentRotationDeg / 45) * 45
         const snappedRotationRad = (snappedDeg * Math.PI) / 180
         const rotationDiff = snappedRotationRad - root.rotation.y
-        
+
         if (Math.abs(rotationDiff) > 0.001) {
           const model = placedModelsRef.current.find(m => m.rootNode === root)
           if (model) {
@@ -3366,7 +3561,8 @@ export default function Page() {
         const finalCollision = checkAdvancedCollision(root, root.position, scene)
         if (finalCollision.hasCollision && finalCollision.pushOutVector) {
           const pushMagnitude = finalCollision.pushOutVector.length()
-          if (pushMagnitude > 0.1) { // Only push if overlap > 10cm
+          if (pushMagnitude > 0.1) {
+            // Only push if overlap > 10cm
             if (isAccessory) {
               const pushOut = finalCollision.pushOutVector.clone()
               pushOut.y = 0
@@ -3501,7 +3697,11 @@ export default function Page() {
   }
 
   // Update all bounding box colors
-  const updateBoundingBoxColors = (scene: Scene, selectedId: string | null, multiSelectedIds: string[] = []) => {
+  const updateBoundingBoxColors = (
+    scene: Scene,
+    selectedId: string | null,
+    multiSelectedIds: string[] = []
+  ) => {
     placedModelsRef.current.forEach(model => {
       const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
       const selectionColor =
@@ -3517,10 +3717,10 @@ export default function Page() {
         if (mesh.isDisposed()) return
         mesh.renderOverlay = isSelected
         mesh.overlayColor = isSelected ? selectionColor : Color3.Black()
-        mesh.overlayAlpha = isSelected ? (multiSelectedIds.length > 1 ? 0.18 : 0.12) : 0
+        mesh.overlayAlpha = isSelected ? (multiSelectedIds.length > 1 ? 0.28 : 0.12) : 0
         mesh.renderOutline = isSelected
         mesh.outlineColor = isSelected ? selectionColor : Color3.Black()
-        mesh.outlineWidth = isSelected ? (multiSelectedIds.length > 1 ? 0.045 : 0.03) : 0
+        mesh.outlineWidth = isSelected ? (multiSelectedIds.length > 1 ? 0.07 : 0.03) : 0
       })
     })
   }
@@ -3623,7 +3823,10 @@ export default function Page() {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const _getBoundsWorld = (root: TransformNode, scene: Scene) => {
     const meshes = scene.meshes.filter(
-      m => (m.parent === root || m.parent?.parent === root) && m.isVisible && !m.name?.includes('_bbox')
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        !m.name?.includes('_bbox')
     )
     if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return null
 
@@ -4039,7 +4242,7 @@ export default function Page() {
     // First try current product line, then try all products (for shared designs)
     let products = catalogProductsRef.current
     let product = products.find(p => p.id === modelId)
-    
+
     // If not found in current line, check all products (for cross-line shared designs)
     if (!product && allProductsRef.current.length > 0) {
       product = allProductsRef.current.find(p => p.id === modelId)
@@ -4049,7 +4252,7 @@ export default function Page() {
         }
       }
     }
-    
+
     const productFile = product?.file || ''
 
     let modelPath: string
@@ -4077,7 +4280,7 @@ export default function Page() {
     // Configure SceneLoader for faster loading
     SceneLoader.ShowLoadingScreen = false
     SceneLoader.ForceFullSceneLoadingForIncremental = false
-    
+
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
 
     // Bake all transforms so meshes can be cloned without hierarchy issues
@@ -4126,9 +4329,12 @@ export default function Page() {
           try {
             const positions = mesh.getVerticesData('position')
             if (positions) {
-              let minX = Infinity, maxX = -Infinity
-              let minZ = Infinity, maxZ = -Infinity
-              let minY = Infinity, maxY = -Infinity
+              let minX = Infinity,
+                maxX = -Infinity
+              let minZ = Infinity,
+                maxZ = -Infinity
+              let minY = Infinity,
+                maxY = -Infinity
 
               for (let i = 0; i < positions.length; i += 3) {
                 const x = positions[i]
@@ -4242,9 +4448,12 @@ export default function Page() {
           try {
             const positions = mesh.getVerticesData('position')
             if (positions) {
-              let minX = Infinity, maxX = -Infinity
-              let minZ = Infinity, maxZ = -Infinity
-              let minY = Infinity, maxY = -Infinity
+              let minX = Infinity,
+                maxX = -Infinity
+              let minZ = Infinity,
+                maxZ = -Infinity
+              let minY = Infinity,
+                maxY = -Infinity
 
               for (let i = 0; i < positions.length; i += 3) {
                 const x = positions[i]
@@ -4717,7 +4926,10 @@ export default function Page() {
       center: { dir: new Vector3(1, 0.72, 1) },
     }
 
-    const fallbackPoses: Record<typeof view, { target: Vector3; alpha: number; beta: number; radius: number }> = {
+    const fallbackPoses: Record<
+      typeof view,
+      { target: Vector3; alpha: number; beta: number; radius: number }
+    > = {
       front: { target: Vector3.Zero(), alpha: Math.PI / 2, beta: 1.43, radius: 20 },
       top: { target: Vector3.Zero(), alpha: Math.PI / 2, beta: 0.12, radius: 20 },
       left: { target: Vector3.Zero(), alpha: Math.PI, beta: 1.43, radius: 20 },
@@ -4726,12 +4938,7 @@ export default function Page() {
     }
 
     const targetPose = bounds
-      ? getFittedCameraPose(
-          bounds,
-          camera,
-          viewDirections[view].dir,
-          viewDirections[view].up
-        )
+      ? getFittedCameraPose(bounds, camera, viewDirections[view].dir, viewDirections[view].up)
       : fallbackPoses[view]
 
     const targetAlpha = getShortestAnimatedAlpha(camera.alpha, targetPose.alpha)
@@ -4925,26 +5132,31 @@ export default function Page() {
     modelId: number,
     options?: { applyLastFabric?: boolean }
   ): Promise<string | undefined> => {
-
     // Serialize concurrent calls to prevent lost updates to placedModelsRef
     let resolveOuter: () => void
     const prevMutex = addModelMutexRef.current
-    addModelMutexRef.current = new Promise<void>(resolve => { resolveOuter = resolve })
+    addModelMutexRef.current = new Promise<void>(resolve => {
+      resolveOuter = resolve
+    })
     await prevMutex
 
     // Auto-collapse mobile panel
     setPanelExpanded(false)
 
     const scene = sceneRef.current
-    if (!scene) { resolveOuter!(); return undefined }
+    if (!scene) {
+      resolveOuter!()
+      return undefined
+    }
 
     setIsLoading(true)
     try {
       // Check if this model is an accessory EARLY so we can handle placement differently
-      const product = catalogProductsRef.current.find(p => p.id === modelId)
-                    || allProductsRef.current.find(p => p.id === modelId)
+      const product =
+        catalogProductsRef.current.find(p => p.id === modelId) ||
+        allProductsRef.current.find(p => p.id === modelId)
       const isAccessory = product?.accessory ?? false
-      
+
       if (enableDebugLogging) {
         console.log(`Adding model ${modelId}: isAccessory=${isAccessory}, product=`, product?.name)
       }
@@ -5037,17 +5249,18 @@ export default function Page() {
       if (isAccessory && placedModelsRef.current.length > 0) {
         // Find target SEAT model to place accessory on top of
         let targetModel: PlacedModel | null = null
-        
+
         // Helper to check if a model is a SEAT (not console, partition, screen, etc.)
         const isSeatModel = (modelId: number): boolean => {
-          const prod = catalogProductsRef.current.find(p => p.id === modelId)
-                     || allProductsRef.current.find(p => p.id === modelId)
+          const prod =
+            catalogProductsRef.current.find(p => p.id === modelId) ||
+            allProductsRef.current.find(p => p.id === modelId)
           if (!prod) return false
           const name = prod.name?.toUpperCase() || ''
           // Only target SEAT models, not CONSOLE, PARTITION, SCREEN, TABLE, POWER, etc.
           return name.includes('SEAT')
         }
-        
+
         // First, try the currently selected model if it's a SEAT
         if (selectedInstanceId) {
           const selected = placedModelsRef.current.find(m => m.id === selectedInstanceId)
@@ -5055,12 +5268,12 @@ export default function Page() {
             targetModel = selected
           }
         }
-        
+
         // If no selected seat, find the best SEAT target
         if (!targetModel) {
           // Find SEAT models only (exclude consoles, partitions, accessories, etc.)
           const seatTargets = placedModelsRef.current.filter(m => isSeatModel(m.modelId))
-          
+
           // Use the last placed seat model
           if (seatTargets.length > 0) {
             targetModel = seatTargets[seatTargets.length - 1]
@@ -5078,17 +5291,19 @@ export default function Page() {
             })
           }
         }
-        
+
         if (targetModel) {
           // Get LIVE world-space bounding box from the target model's meshes
           const targetMeshes = scene.meshes.filter(
-            m => (m.parent === targetModel.rootNode || m.parent?.parent === targetModel.rootNode) &&
-                 m.isVisible && !m.name?.includes('_bbox')
+            m =>
+              (m.parent === targetModel.rootNode || m.parent?.parent === targetModel.rootNode) &&
+              m.isVisible &&
+              !m.name?.includes('_bbox')
           )
-          
+
           let targetMin = targetModel.boundingBox.min.clone()
           let targetMax = targetModel.boundingBox.max.clone()
-          
+
           if (targetMeshes.length > 0) {
             targetMeshes.forEach(m => m.computeWorldMatrix(true))
             targetMin = targetMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
@@ -5165,8 +5380,7 @@ export default function Page() {
                 if (score < bestScore - 0.01) {
                   bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
                 } else if (Math.abs(score - bestScore) <= 0.02) {
-                  const d =
-                    Math.abs(sampleX - targetCenterX) + Math.abs(sampleZ - targetCenterZ)
+                  const d = Math.abs(sampleX - targetCenterX) + Math.abs(sampleZ - targetCenterZ)
                   const bestD =
                     Math.abs(bestCushionSample.x - targetCenterX) +
                     Math.abs(bestCushionSample.z - targetCenterZ)
@@ -5183,13 +5397,18 @@ export default function Page() {
 
           const targetTopY =
             bestCushionSample?.y ??
-            findTopUpFacingSurfaceYAtXZ(scene, targetModel.rootNode, desiredCenterX, desiredCenterZ) ??
+            findTopUpFacingSurfaceYAtXZ(
+              scene,
+              targetModel.rootNode,
+              desiredCenterX,
+              desiredCenterZ
+            ) ??
             fallbackSeatTopY
 
           // Calculate current accessory center in world space
           const currentCenterX = (instMin.x + instMax.x) / 2
           const currentCenterZ = (instMin.z + instMax.z) / 2
-          
+
           if (enableDebugLogging) {
             console.log('Accessory placement debug:')
             console.log(
@@ -5202,58 +5421,58 @@ export default function Page() {
               `  Current root pos: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
             )
           }
-          
+
           // Move the root so that the accessory center ends up at the desired position
           // The accessory center in world space is: root.position + (center offset from root)
           // So: desiredCenter = root.position + centerOffset
           // Therefore: root.position = desiredCenter - centerOffset
           // But centerOffset = currentCenter - root.position (since currentCenter = root.position + centerOffset)
           // So we need: root.position += (desiredCenter - currentCenter)
-          instanceRoot.position.x += (desiredCenterX - currentCenterX)
-          instanceRoot.position.z += (desiredCenterZ - currentCenterZ)
-          
+          instanceRoot.position.x += desiredCenterX - currentCenterX
+          instanceRoot.position.z += desiredCenterZ - currentCenterZ
+
           if (enableDebugLogging) {
             console.log(
               `  New root pos after XZ: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
             )
           }
-          
+
           // CRITICAL: Update world matrices BEFORE calculating bottom offset
           // This ensures we get accurate world-space bounding box data
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
-          
+
           // Place bottom of accessory on the seat cushion surface.
           // Get the current bottom Y and calculate offset needed
           const { bottomY, bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
-          
+
           if (enableDebugLogging) {
             console.log(`  Target surface Y: ${targetTopY.toFixed(3)}`)
             console.log(`  Current bottom Y: ${bottomY.toFixed(3)}`)
             console.log(`  Bottom offset: ${bottomOffset.toFixed(3)}`)
           }
-          
+
           // We want bottomY to equal targetTopY
           // bottomY = root.position.y + bottomOffset
           // targetTopY = new_root.position.y + bottomOffset
           // new_root.position.y = targetTopY - bottomOffset
           instanceRoot.position.y = targetTopY - bottomOffset
-          
+
           if (enableDebugLogging) {
             console.log(`  Final root Y: ${instanceRoot.position.y.toFixed(3)}`)
           }
-          
+
           // Update world matrices again after Y positioning
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
 
@@ -5266,47 +5485,47 @@ export default function Page() {
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
           // User can drag it to desired location (ground or on top of models)
-          
+
           // Calculate current accessory center in world space
           const currentCenterX = (instMin.x + instMax.x) / 2
           const currentCenterZ = (instMin.z + instMax.z) / 2
-          
+
           let desiredX = 0
           let desiredZ = 0
-          
+
           if (sceneBounds) {
             // Place near the scene center
             desiredX = (sceneBounds.min.x + sceneBounds.max.x) / 2
             desiredZ = (sceneBounds.min.z + sceneBounds.max.z) / 2
           }
-          
+
           // Move the root so accessory center ends up at desired position
-          instanceRoot.position.x += (desiredX - currentCenterX)
-          instanceRoot.position.z += (desiredZ - currentCenterZ)
-          
+          instanceRoot.position.x += desiredX - currentCenterX
+          instanceRoot.position.z += desiredZ - currentCenterZ
+
           // CRITICAL: Update world matrices BEFORE calculating ground position
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
-          
+
           // Calculate the actual bottom offset using getAccessoryBottomData for consistency
           const { bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
           // Place bottom at ground level (Y = 0)
           instanceRoot.position.y = 0 - bottomOffset
-          
+
           // Update world matrices after Y positioning
           instanceRoot.computeWorldMatrix(true)
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
-          
+
           if (enableDebugLogging) {
             console.log('No SEAT found - placing accessory on ground. Drag to move.')
           }
@@ -5349,7 +5568,7 @@ export default function Page() {
       clonedMeshes.forEach(m => {
         m.computeWorldMatrix(true)
         if ('refreshBoundingInfo' in m) {
-          (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+          ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
         }
       })
 
@@ -5382,7 +5601,7 @@ export default function Page() {
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
 
@@ -5408,7 +5627,7 @@ export default function Page() {
           clonedMeshes.forEach(m => {
             m.computeWorldMatrix(true)
             if ('refreshBoundingInfo' in m) {
-              (m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
           })
 
@@ -5464,7 +5683,12 @@ export default function Page() {
         const renderList = shadowMap?.renderList
 
         if (enableDebugLogging) {
-          console.log('🌑 Adding shadow casters for model:', modelId, 'meshes:', clonedMeshes.length)
+          console.log(
+            '🌑 Adding shadow casters for model:',
+            modelId,
+            'meshes:',
+            clonedMeshes.length
+          )
         }
 
         // Add each mesh as shadow caster (not TransformNode - it doesn't have getBoundingInfo)
@@ -5560,7 +5784,7 @@ export default function Page() {
 
     // Update refs and state
     placedModelsRef.current = placedModelsRef.current.filter(m => !removedIds.has(m.id))
-    
+
     // Update placed counts
     const countUpdates: Record<number, number> = {}
     modelsToRemove.forEach(m => {
@@ -5593,7 +5817,12 @@ export default function Page() {
   }
 
   // Rotate model (or entire group if model is grouped)
-  const rotateModel = (instanceId: string, degrees: number, rotateEntireGroup: boolean = true, skipUndo: boolean = false) => {
+  const rotateModel = (
+    instanceId: string,
+    degrees: number,
+    rotateEntireGroup: boolean = true,
+    skipUndo: boolean = false
+  ) => {
     const scene = sceneRef.current
     if (!scene) return
 
@@ -5643,18 +5872,18 @@ export default function Page() {
       modelsToRotate.forEach(m => {
         // Calculate position relative to group center
         const relativePos = m.rootNode.position.subtract(groupCenter)
-        
+
         // Rotate the relative position around Y axis
         const newX = relativePos.x * Math.cos(radians) - relativePos.z * Math.sin(radians)
         const newZ = relativePos.x * Math.sin(radians) + relativePos.z * Math.cos(radians)
-        
+
         // Update position
         m.rootNode.position.x = groupCenter.x + newX
         m.rootNode.position.z = groupCenter.z + newZ
-        
+
         // Also rotate the model itself
         m.rootNode.rotation.y += radians
-        
+
         // Update matrices and bounds
         m.rootNode.computeWorldMatrix(true)
         m.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
@@ -5666,7 +5895,15 @@ export default function Page() {
     // Apply position snapping after rotation (if not being called during drag)
     // Apply snap for button-triggered rotations (45° increments)
     const absDeg = Math.abs(degrees)
-    if (absDeg === 45 || absDeg === 90 || absDeg === 135 || absDeg === 180 || absDeg === 225 || absDeg === 270 || absDeg === 315) {
+    if (
+      absDeg === 45 ||
+      absDeg === 90 ||
+      absDeg === 135 ||
+      absDeg === 180 ||
+      absDeg === 225 ||
+      absDeg === 270 ||
+      absDeg === 315
+    ) {
       modelsToRotate.forEach(m => {
         applyFinalSnap(m.rootNode, scene)
       })
@@ -5677,7 +5914,6 @@ export default function Page() {
 
   // Duplicate model (or entire group if model is grouped)
   const duplicateModel = async (instanceId: string, duplicateEntireGroup: boolean = true) => {
-
     const model = placedModelsRef.current.find(m => m.id === instanceId)
     if (!model) return
 
@@ -5690,7 +5926,7 @@ export default function Page() {
 
     // If duplicating a group, we need to create new models and group them together
     const newModelIds: string[] = []
-    
+
     // Calculate offset for duplicated models (place them slightly to the side)
     const offsetX = 2 // 2 meters to the right
 
@@ -5709,7 +5945,7 @@ export default function Page() {
 
       // Add the model - addModel now returns the instanceId and is mutex-protected
       const newInstanceId = await addModel(m.modelId, { applyLastFabric: false })
-      
+
       if (newInstanceId) {
         // Find the newly added model by its exact instanceId
         const newModel = placedModelsRef.current.find(pm => pm.id === newInstanceId)
@@ -5720,7 +5956,7 @@ export default function Page() {
           if (sourceTexturePath) {
             await applyMaterial(sourceTexturePath, { instanceId: newModel.id, silent: true })
           }
-          
+
           // Position it relative to original but with offset
           const scene = sceneRef.current
           if (scene) {
@@ -5728,13 +5964,18 @@ export default function Page() {
               // For groups, position relative to the first model's position plus offset
               const firstOriginalPos = modelsToDuplicate[0].rootNode.position
               const relativePos = m.rootNode.position.subtract(firstOriginalPos)
-              newModel.rootNode.position = firstOriginalPos.clone().add(relativePos).addInPlaceFromFloats(offsetX, 0, 0)
+              newModel.rootNode.position = firstOriginalPos
+                .clone()
+                .add(relativePos)
+                .addInPlaceFromFloats(offsetX, 0, 0)
             } else {
               // For single model, position with offset from original
-              newModel.rootNode.position = m.rootNode.position.clone().addInPlaceFromFloats(offsetX, 0, 0)
+              newModel.rootNode.position = m.rootNode.position
+                .clone()
+                .addInPlaceFromFloats(offsetX, 0, 0)
             }
             newModel.rootNode.rotation = m.rootNode.rotation.clone()
-            
+
             newModel.rootNode.computeWorldMatrix(true)
             newModel.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
             updateBoundingBoxPosition(newModel.rootNode, scene)
@@ -5747,7 +5988,7 @@ export default function Page() {
     // If duplicating a group, create a new group for the duplicated models
     if (modelsToDuplicate.length > 1 && newModelIds.length > 1) {
       const newGroupId = `group_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-      
+
       // Assign group ID to all new models
       newModelIds.forEach(id => {
         const newModel = placedModelsRef.current.find(m => m.id === id)
@@ -5784,10 +6025,13 @@ export default function Page() {
   // Group selected models together
   const groupSelectedModels = () => {
     // Need at least 2 models to group
-    const idsToGroup = selectedInstanceIds.length > 1 
-      ? selectedInstanceIds 
-      : (selectedInstanceId ? [selectedInstanceId, ...selectedInstanceIds.filter(id => id !== selectedInstanceId)] : [])
-    
+    const idsToGroup =
+      selectedInstanceIds.length > 1
+        ? selectedInstanceIds
+        : selectedInstanceId
+          ? [selectedInstanceId, ...selectedInstanceIds.filter(id => id !== selectedInstanceId)]
+          : []
+
     if (idsToGroup.length < 2) {
       setToast({
         open: true,
@@ -5809,7 +6053,7 @@ export default function Page() {
 
     // Create a new group ID
     const newGroupId = `group_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-    
+
     // If merging existing groups, collect all their model IDs
     let allModelIds = [...idsToGroup]
     existingGroupIds.forEach(groupId => {
@@ -5832,14 +6076,14 @@ export default function Page() {
 
     // Remove old groups that were merged
     const updatedGroups = modelGroupsRef.current.filter(g => !existingGroupIds.has(g.id))
-    
+
     // Add the new group
     const newGroup: ModelGroup = {
       id: newGroupId,
       modelIds: allModelIds,
       createdAt: Date.now(),
     }
-    
+
     setModelGroups(normalizeModelGroups([...updatedGroups, newGroup]))
     setSelectedInstanceIds(allModelIds) // Keep all grouped models selected
 
@@ -5861,10 +6105,12 @@ export default function Page() {
 
   // Ungroup a group of models
   const ungroupModels = (groupIdToRemove?: string) => {
-    const targetGroupId = groupIdToRemove || (selectedInstanceId 
-      ? placedModelsRef.current.find(m => m.id === selectedInstanceId)?.groupId 
-      : null)
-    
+    const targetGroupId =
+      groupIdToRemove ||
+      (selectedInstanceId
+        ? placedModelsRef.current.find(m => m.id === selectedInstanceId)?.groupId
+        : null)
+
     if (!targetGroupId) {
       setToast({
         open: true,
@@ -5926,7 +6172,10 @@ export default function Page() {
   }
 
   // Apply material to a model (defaults to selected model, can target any instance)
-  const applyMaterial = async (texturePath: string, options?: { instanceId?: string; silent?: boolean }) => {
+  const applyMaterial = async (
+    texturePath: string,
+    options?: { instanceId?: string; silent?: boolean }
+  ) => {
     const scene = sceneRef.current
     const targetInstanceId = options?.instanceId || selectedInstanceId
     if (!scene || !targetInstanceId) return
@@ -6145,7 +6394,7 @@ export default function Page() {
         ultra: { width: 7680, height: 4320 },
       }
       const { width, height } = qualityDimensions[quality]
-      
+
       console.log('Starting screenshot export...', { quality, width, height })
       const imageBlob = await generateHighResImage(scene, width, height)
       console.log('Screenshot generated, blob size:', imageBlob.size)
@@ -6190,11 +6439,12 @@ export default function Page() {
       const stlBlob = await exportSTL(scene)
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
       downloadBlob(stlBlob, `design-${timestamp}.stl`)
-      
+
       // Calculate file size for user feedback
       const fileSizeKB = Math.round(stlBlob.size / 1024)
-      const fileSizeStr = fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
-      
+      const fileSizeStr =
+        fileSizeKB > 1024 ? `${(fileSizeKB / 1024).toFixed(1)} MB` : `${fileSizeKB} KB`
+
       setToast({
         open: true,
         title: '3D Model Exported!',
@@ -6215,18 +6465,18 @@ export default function Page() {
   }
 
   const handleSendEmail = async (
-    email: string, 
-    message: string, 
-    options?: { includePdf: boolean; includeImage: boolean; imageQuality: 'standard' | 'high' | 'ultra' }
+    email: string,
+    message: string,
+    options?: {
+      includePdf: boolean
+      includeImage: boolean
+      imageQuality: 'standard' | 'high' | 'ultra'
+    }
   ) => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
 
-    const { 
-      includePdf = true, 
-      includeImage = true, 
-      imageQuality = 'high' 
-    } = options || {}
+    const { includePdf = true, includeImage = true, imageQuality = 'high' } = options || {}
 
     try {
       const attachments: Array<{ filename: string; content: string }> = []
@@ -6257,11 +6507,11 @@ export default function Page() {
         }
         const { width, height } = qualityDimensions[imageQuality]
         let imageBlob = await generateHighResImage(scene, width, height)
-        
+
         // Optimize for email by compressing high/ultra quality to JPEG
         const { optimizeImageForEmail } = await import('@/lib/exportUtils')
         imageBlob = await optimizeImageForEmail(imageBlob, imageQuality)
-        
+
         const imageBase64 = await blobToBase64(imageBlob)
         const extension = imageQuality === 'standard' ? 'png' : 'jpg'
         attachments.push({
@@ -6328,7 +6578,11 @@ export default function Page() {
   }
 
   // Generate email preview with scene thumbnail
-  const handleGenerateEmailPreview = async (): Promise<{ image: string; modelCount: number; dimensions: string }> => {
+  const handleGenerateEmailPreview = async (): Promise<{
+    image: string
+    modelCount: number
+    dimensions: string
+  }> => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
 
@@ -6340,7 +6594,10 @@ export default function Page() {
     const totalModels = Object.values(placedCounts).reduce((sum, count) => sum + count, 0)
 
     // Calculate approximate dimensions of the design
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity
     placedModelsRef.current.forEach(model => {
       const pos = model.rootNode.position
       minX = Math.min(minX, pos.x)
@@ -6348,7 +6605,7 @@ export default function Page() {
       minZ = Math.min(minZ, pos.z)
       maxZ = Math.max(maxZ, pos.z)
     })
-    
+
     const widthM = totalModels > 0 ? ((maxX - minX) / 1000).toFixed(1) : '0'
     const depthM = totalModels > 0 ? ((maxZ - minZ) / 1000).toFixed(1) : '0'
     const dimensions = totalModels > 0 ? `${widthM}m × ${depthM}m` : 'No models placed'
@@ -6547,7 +6804,7 @@ export default function Page() {
           try {
             const decodedData = decodeURIComponent(atob(designParam))
             const parsed = JSON.parse(decodedData)
-            
+
             if ((parsed.v === 1 || parsed.v === 2) && Array.isArray(parsed.d)) {
               modelsToLoad = parsed.d.map((m: any) => ({
                 modelId: m.m,
@@ -6556,7 +6813,7 @@ export default function Page() {
                 scale: { x: 1, y: 1, z: 1 },
                 fabric: m.f || null,
               }))
-              
+
               if (parsed.v === 2 && parsed.pl) {
                 designProductLine = parsed.pl
               } else {
@@ -6631,7 +6888,9 @@ export default function Page() {
             )
           }
           // Update catalog to include models from the design's product line
-          const designLineProducts = allProductsRef.current.filter(p => p.line === designProductLine)
+          const designLineProducts = allProductsRef.current.filter(
+            p => p.line === designProductLine
+          )
           catalogProductsRef.current = designLineProducts
           setProductLine(designProductLine)
         }
@@ -6674,7 +6933,7 @@ export default function Page() {
                 savedModel.scale.z
               )
             }
-            
+
             // Update matrices and bounds after transform changes
             placedModel.rootNode.computeWorldMatrix(true)
             placedModel.meshes.forEach(m => m.computeWorldMatrix(true))
@@ -6743,7 +7002,6 @@ export default function Page() {
       />
 
       <Box className="app-container" ref={appContainerRef}>
-
         {/* Logo in top-left corner */}
         <Box
           className="app-logo"
@@ -6772,7 +7030,7 @@ export default function Page() {
           (() => {
             const selectedModel = placedModelsRef.current.find(m => m.id === selectedInstanceId)
             if (!selectedModel) return null
-            
+
             const groupIds = selectedModel.groupId ? getGroupModelIds(selectedModel.groupId) : []
             const groupSize = groupIds.length
             const isGrouped = groupSize > 1
@@ -6798,7 +7056,9 @@ export default function Page() {
                       }}
                     >
                       {isGrouped ? <Group size={14} /> : <MousePointer2 size={14} />}
-                      <span>{isGrouped ? `Group (${groupSize})` : `${multiSelectCount} selected`}</span>
+                      <span>
+                        {isGrouped ? `Group (${groupSize})` : `${multiSelectCount} selected`}
+                      </span>
                     </Box>
                     <Box
                       className="divider"
@@ -6877,7 +7137,9 @@ export default function Page() {
                     // If the actively selected model belongs to a group,
                     // always duplicate that entire group.
                     if (primarySelectedId) {
-                      const selectedModel = placedModelsRef.current.find(m => m.id === primarySelectedId)
+                      const selectedModel = placedModelsRef.current.find(
+                        m => m.id === primarySelectedId
+                      )
                       const groupId = selectedModel?.groupId
                       if (groupId) {
                         const groupedCount = getGroupModelIds(groupId).length
@@ -6887,13 +7149,18 @@ export default function Page() {
                         }
                       }
                     }
-                    
+
                     if (allSelectedIds.size > 1) {
                       const idsToDuplicate = [...allSelectedIds]
                       for (const id of idsToDuplicate) {
                         await duplicateModel(id, false) // Don't duplicate as group, duplicate each individually
                       }
-                      setToast({ open: true, title: 'Duplicated', description: `${idsToDuplicate.length} models duplicated.`, type: 'success' })
+                      setToast({
+                        open: true,
+                        title: 'Duplicated',
+                        description: `${idsToDuplicate.length} models duplicated.`,
+                        type: 'success',
+                      })
                     } else if (primarySelectedId) {
                       await duplicateModel(primarySelectedId)
                     }
@@ -6918,7 +7185,7 @@ export default function Page() {
                     // If multiple models are selected, remove all of them
                     const allSelectedIds = new Set(selectedInstanceIds)
                     if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
-                    
+
                     if (allSelectedIds.size > 1) {
                       const idsToRemove = [...allSelectedIds]
                       idsToRemove.forEach(id => removeModelByInstanceId(id, false))
@@ -6977,7 +7244,8 @@ export default function Page() {
                     style={{
                       backgroundColor: selectedInstanceIds.length > 1 ? '#4caf50' : 'black',
                       color: 'white',
-                      border: selectedInstanceIds.length > 1 ? '1px solid #4caf50' : '1px solid white',
+                      border:
+                        selectedInstanceIds.length > 1 ? '1px solid #4caf50' : '1px solid white',
                       width: '44px',
                       height: '44px',
                       borderRadius: '8px',
@@ -6986,7 +7254,11 @@ export default function Page() {
                       flexShrink: 0,
                       opacity: selectedInstanceIds.length > 1 ? 1 : 0.6,
                     }}
-                    title={selectedInstanceIds.length > 1 ? `Group ${selectedInstanceIds.length} models` : "Group (Shift+click to select multiple)"}
+                    title={
+                      selectedInstanceIds.length > 1
+                        ? `Group ${selectedInstanceIds.length} models`
+                        : 'Group (Shift+click to select multiple)'
+                    }
                   >
                     <Group size={16} />
                   </IconButton>
@@ -7075,14 +7347,19 @@ export default function Page() {
                         // Combine selectedInstanceId with selectedInstanceIds to ensure all selected models get the material
                         const allSelectedIds = new Set(selectedInstanceIds)
                         if (selectedInstanceId) allSelectedIds.add(selectedInstanceId)
-                        
+
                         if (allSelectedIds.size > 1) {
                           allSelectedIds.forEach(id => {
                             applyMaterial(texture, { instanceId: id, silent: true })
                           })
                           setShowMaterialPicker(false)
                           const fabricName = texture.replace('_TILE.jpg', '').replace('.jpg', '')
-                          setToast({ open: true, title: 'Fabric Applied', description: `Applied ${fabricName} to ${allSelectedIds.size} models`, type: 'success' })
+                          setToast({
+                            open: true,
+                            title: 'Fabric Applied',
+                            description: `Applied ${fabricName} to ${allSelectedIds.size} models`,
+                            type: 'success',
+                          })
                         } else {
                           applyMaterial(texture)
                           setShowMaterialPicker(false)
@@ -7263,7 +7540,9 @@ export default function Page() {
                   const bboxMesh = scene.getMeshByName(`${model.id}_bbox`)
                   if (bboxMesh) bboxMesh.dispose()
                   model.rootNode.dispose()
-                  placedModelsRef.current = placedModelsRef.current.filter(m => m.id !== action.instanceId)
+                  placedModelsRef.current = placedModelsRef.current.filter(
+                    m => m.id !== action.instanceId
+                  )
                   setPlacedCounts(prev => ({
                     ...prev,
                     [action.modelId]: Math.max(0, (prev[action.modelId] || 0) - 1),
@@ -7275,7 +7554,11 @@ export default function Page() {
                   requestMeasurementUpdate()
                   setToast({ open: true, title: 'Undo: model removed', type: 'success' })
                 } else {
-                  setToast({ open: true, title: 'Undo: model not found (already removed?)', type: 'info' })
+                  setToast({
+                    open: true,
+                    title: 'Undo: model not found (already removed?)',
+                    type: 'info',
+                  })
                 }
               } else if (action.type === 'rotate') {
                 // Undo a rotation → restore previous rotation and position
@@ -7283,8 +7566,10 @@ export default function Page() {
                 const scene = sceneRef.current
                 if (model && scene && action.previousRotationY !== undefined) {
                   model.rootNode.rotation.y = action.previousRotationY
-                  if (action.previousPositionX !== undefined) model.rootNode.position.x = action.previousPositionX
-                  if (action.previousPositionZ !== undefined) model.rootNode.position.z = action.previousPositionZ
+                  if (action.previousPositionX !== undefined)
+                    model.rootNode.position.x = action.previousPositionX
+                  if (action.previousPositionZ !== undefined)
+                    model.rootNode.position.z = action.previousPositionZ
                   model.rootNode.computeWorldMatrix(true)
                   model.meshes.forEach(m => m.computeWorldMatrix(true))
                   updateBoundingBoxPosition(model.rootNode, scene)
@@ -7662,7 +7947,9 @@ export default function Page() {
                           const width = dims ? dims.width * 1000 : 0
                           const depth = dims ? dims.depth * 1000 : 0
                           const height = dims ? dims.height * 1000 : 0
-                          const dimensionStr = productDimensions || `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
+                          const dimensionStr =
+                            productDimensions ||
+                            `w${width.toFixed(0)} d${depth.toFixed(0)} h${height.toFixed(0)} (mm)`
 
                           return (
                             <Box
@@ -7693,8 +7980,6 @@ export default function Page() {
                               >
                                 {dimensionStr}
                               </Text>
-
-                
                             </Box>
                           )
                         })}
