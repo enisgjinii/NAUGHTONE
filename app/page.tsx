@@ -2502,7 +2502,13 @@ export default function Page() {
 
     model.rootNode.rotation.y = targetRotationY
     model.rootNode.computeWorldMatrix(true)
-    model.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+    model.meshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      // Refresh bounding info after rotation to ensure accurate bounds
+      if (mesh.refreshBoundingInfo) {
+        mesh.refreshBoundingInfo({ applySkeleton: false })
+      }
+    })
 
     const rotatedBounds = getWorldBoundsFromMeshes(model.meshes)
     if (!rotatedBounds) return
@@ -2522,7 +2528,13 @@ export default function Page() {
     }
 
     model.rootNode.computeWorldMatrix(true)
-    model.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+    model.meshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      // Refresh bounds again after position adjustment to ensure final bounds are accurate
+      if (mesh.refreshBoundingInfo) {
+        mesh.refreshBoundingInfo({ applySkeleton: false })
+      }
+    })
   }
 
   // ============================================================
@@ -3877,7 +3889,14 @@ export default function Page() {
     )
     if (meshes.length === 0 || !meshes[0] || !meshes[0].getBoundingInfo()) return
 
-    meshes.forEach(m => m.computeWorldMatrix(true))
+    meshes.forEach(m => {
+      m.computeWorldMatrix(true)
+      // CRITICAL: Refresh bounding info after transformation to ensure bounds are accurate
+      // Without this, snap calculations use stale bounds and modules misalign after rotation
+      if (m.refreshBoundingInfo) {
+        m.refreshBoundingInfo({ applySkeleton: false })
+      }
+    })
 
     let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
     let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
@@ -5956,9 +5975,15 @@ export default function Page() {
         // Also rotate the model itself
         m.rootNode.rotation.y += radians
 
-        // Update matrices and bounds
+        // Update matrices and refresh bounds for accurate snapping
         m.rootNode.computeWorldMatrix(true)
-        m.meshes.forEach(mesh => mesh.computeWorldMatrix(true))
+        m.meshes.forEach(mesh => {
+          mesh.computeWorldMatrix(true)
+          // Refresh bounding info after rotation to prevent misalignment
+          if (mesh.refreshBoundingInfo) {
+            mesh.refreshBoundingInfo({ applySkeleton: false })
+          }
+        })
         updateBoundingBoxPosition(m.rootNode, scene)
         updatePlacedModelBounds(m.rootNode)
       })
