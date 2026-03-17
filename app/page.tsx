@@ -3690,7 +3690,7 @@ export default function Page() {
   // Update bounding box wireframe position when dragging
   const updateBoundingBoxPosition = (root: TransformNode, scene: Scene) => {
     const instanceId = root.name
-    const bboxMesh = scene.getMeshByName(`${instanceId} _bbox`)
+    const bboxMesh = scene.getMeshByName(`${instanceId}_bbox`)
     if (!bboxMesh) return
 
     // Get current world bounds of the model
