@@ -2965,6 +2965,214 @@ export default function Page() {
     return segStart.add(seg.scale(t))
   }
 
+  type ConnectionAnchor = {
+    id: 'front' | 'back' | 'left' | 'right' | 'center'
+    kind: 'side' | 'center'
+    position: Vector3
+    normal: Vector3
+    tangent: Vector3
+  }
+
+  type AnchorSnapResult = {
+    offset: Vector3
+    rotationDelta: number
+    distance: number
+    score: number
+  }
+
+  const normalizeAngleRad = (angle: number) => {
+    let normalized = angle
+    while (normalized > Math.PI) normalized -= Math.PI * 2
+    while (normalized < -Math.PI) normalized += Math.PI * 2
+    return normalized
+  }
+
+  const signedAngleXZ = (from: Vector3, to: Vector3) => {
+    const from2 = new Vector3(from.x, 0, from.z).normalize()
+    const to2 = new Vector3(to.x, 0, to.z).normalize()
+    const dot = Math.max(-1, Math.min(1, Vector3.Dot(from2, to2)))
+    const crossY = from2.x * to2.z - from2.z * to2.x
+    return Math.atan2(crossY, dot)
+  }
+
+  const rotateDirectionAroundY = (direction: Vector3, angleRad: number) => {
+    const cos = Math.cos(angleRad)
+    const sin = Math.sin(angleRad)
+    return new Vector3(
+      direction.x * cos - direction.z * sin,
+      direction.y,
+      direction.x * sin + direction.z * cos
+    )
+  }
+
+  const rotatePointAroundY = (point: Vector3, pivot: Vector3, angleRad: number) => {
+    const relative = point.subtract(pivot)
+    const rotated = rotateDirectionAroundY(relative, angleRad)
+    return pivot.add(rotated)
+  }
+
+  const isTableLikeModel = (modelId?: number) => {
+    if (modelId === undefined) return false
+    const name = productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || ''
+    return name.includes('table')
+  }
+
+  const getConnectionAnchors = (obb: NonNullable<ReturnType<typeof getOBBData>>, modelId?: number) => {
+    const axisX = obb.axes[0].normalize()
+    const axisZ = obb.axes[2].normalize()
+    const halfX = obb.halfExtents.x
+    const halfZ = obb.halfExtents.z
+    const center = obb.center
+
+    const sideAnchors: ConnectionAnchor[] = [
+      {
+        id: 'right',
+        kind: 'side',
+        position: center.add(axisX.scale(halfX)),
+        normal: axisX,
+        tangent: axisZ,
+      },
+      {
+        id: 'left',
+        kind: 'side',
+        position: center.subtract(axisX.scale(halfX)),
+        normal: axisX.scale(-1),
+        tangent: axisZ.scale(-1),
+      },
+      {
+        id: 'front',
+        kind: 'side',
+        position: center.add(axisZ.scale(halfZ)),
+        normal: axisZ,
+        tangent: axisX.scale(-1),
+      },
+      {
+        id: 'back',
+        kind: 'side',
+        position: center.subtract(axisZ.scale(halfZ)),
+        normal: axisZ.scale(-1),
+        tangent: axisX,
+      },
+    ]
+
+    // Table-like modules can expose a center anchor for deterministic center attachments.
+    if (isTableLikeModel(modelId)) {
+      sideAnchors.push({
+        id: 'center',
+        kind: 'center',
+        position: center.clone(),
+        normal: axisZ,
+        tangent: axisX,
+      })
+    }
+
+    return sideAnchors
+  }
+
+  const anchorsCompatible = (
+    anchorA: ConnectionAnchor,
+    anchorB: ConnectionAnchor,
+    modelAId?: number,
+    modelBId?: number
+  ) => {
+    if (anchorA.kind !== anchorB.kind) return false
+    if (anchorA.kind === 'center') {
+      const aIsTable = isTableLikeModel(modelAId)
+      const bIsTable = isTableLikeModel(modelBId)
+      return aIsTable || bIsTable
+    }
+    return true
+  }
+
+  const tryAnchorSnap = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number,
+    allowRotationAdjust: boolean
+  ): AnchorSnapResult | null => {
+    const rootModelId = (root as any).metadata?.modelId as number | undefined
+    const rootOBB = getOBBData(root, scene)
+    if (!rootOBB) return null
+
+    const delta = proposedPos.subtract(root.position)
+    const pivot = proposedPos.clone()
+    const rootAnchors = getConnectionAnchors(rootOBB, rootModelId).map(anchor => ({
+      ...anchor,
+      position: anchor.position.add(delta),
+    }))
+
+    let bestResult: AnchorSnapResult | null = null
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const otherOBB = getOBBData(model.rootNode, scene)
+      if (!otherOBB) continue
+
+      const otherAnchors = getConnectionAnchors(otherOBB, model.modelId)
+
+      for (const rootAnchor of rootAnchors) {
+        for (const otherAnchor of otherAnchors) {
+          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) continue
+
+          const preDist = Vector3.Distance(
+            new Vector3(rootAnchor.position.x, 0, rootAnchor.position.z),
+            new Vector3(otherAnchor.position.x, 0, otherAnchor.position.z)
+          )
+          if (preDist > maxDist * 1.5) continue
+
+          let rotationDelta = 0
+          if (allowRotationAdjust) {
+            const desiredNormal = otherAnchor.normal.scale(-1)
+            rotationDelta = normalizeAngleRad(signedAngleXZ(rootAnchor.normal, desiredNormal))
+
+            // Keep auto-rotation small to avoid surprising jumps while preserving frame alignment.
+            if (Math.abs(rotationDelta) > Math.PI / 6) continue
+          }
+
+          const rotatedPosition =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotatePointAroundY(rootAnchor.position, pivot, rotationDelta)
+              : rootAnchor.position
+
+          const rotatedNormal =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotateDirectionAroundY(rootAnchor.normal, rotationDelta).normalize()
+              : rootAnchor.normal.normalize()
+
+          const rotatedTangent =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotateDirectionAroundY(rootAnchor.tangent, rotationDelta).normalize()
+              : rootAnchor.tangent.normalize()
+
+          const normalDot = Vector3.Dot(rotatedNormal, otherAnchor.normal.normalize())
+          if (normalDot > -0.98) continue
+
+          const tangentDot = Math.abs(Vector3.Dot(rotatedTangent, otherAnchor.tangent.normalize()))
+          if (tangentDot < 0.8) continue
+
+          const offset = otherAnchor.position.subtract(rotatedPosition)
+          offset.y = 0
+          const distance = Math.hypot(offset.x, offset.z)
+          if (distance > maxDist) continue
+
+          const score =
+            (1 - distance / Math.max(maxDist, 0.0001)) * 12 +
+            (-normalDot) * 5 +
+            tangentDot * 2 -
+            Math.abs(rotationDelta) * 0.5
+
+          if (!bestResult || score > bestResult.score) {
+            bestResult = { offset, rotationDelta, distance, score }
+          }
+        }
+      }
+    }
+
+    return bestResult
+  }
+
   // Calculate perpendicular distance from a point to a line (infinite line, not segment)
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const _pointToLineDistance = (point: Vector3, lineStart: Vector3, lineEnd: Vector3): number => {
@@ -2983,6 +3191,12 @@ export default function Page() {
   ): Vector3 | null => {
     const delta = proposedPos.subtract(root.position)
     const rootModelId = (root as any).metadata?.modelId as number | undefined
+
+    // LEVEL 0: Deterministic anchor-frame snap. This avoids AABB/OBB heuristic drift.
+    const anchorSnap = tryAnchorSnap(root, proposedPos, scene, maxDist, false)
+    if (anchorSnap) {
+      return anchorSnap.offset
+    }
 
     let bestVec: Vector3 | null = null
     let bestDist = maxDist
@@ -3829,6 +4043,27 @@ export default function Page() {
     // Use larger snap distance for easier snapping - 5x during drag release, 8x for auto placement
     const minSnapDist = opts?.auto ? baseSnapDist * 8 : baseSnapDist * 5
     if (minSnapDist <= 0) {
+      ensureModelOnGround(root, scene)
+      return
+    }
+
+    // Finalize with anchor constraints first so both anchor position and face orientation
+    // are deterministic at release time.
+    const anchorSnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
+    if (anchorSnap) {
+      if (Math.abs(anchorSnap.rotationDelta) > 0.0001) {
+        const model = placedModelsRef.current.find(m => m.rootNode === root)
+        if (model) {
+          rotateSingleModelPreservingPivot(model, scene, root.rotation.y + anchorSnap.rotationDelta)
+        } else {
+          root.rotation.y += anchorSnap.rotationDelta
+        }
+      }
+
+      root.position.x += anchorSnap.offset.x
+      root.position.z += anchorSnap.offset.z
+      updatePlacedModelBounds(root)
+      triggerHapticFeedback('snap')
       ensureModelOnGround(root, scene)
       return
     }
