@@ -636,6 +636,8 @@ export default function Page() {
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null)
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null)
   const [selectedInstanceIds, setSelectedInstanceIds] = useState<string[]>([]) // Multi-selection for grouping
+  const selectedInstanceIdRef = useRef<string | null>(null)
+  const selectedInstanceIdsRef = useRef<string[]>([])
   const [modelGroups, setModelGroups] = useState<ModelGroup[]>([]) // Track model groups
   const modelGroupsRef = useRef<ModelGroup[]>([]) // Ref for accessing in event handlers
   const [placedCounts, setPlacedCounts] = useState<Record<number, number>>({})
@@ -1178,6 +1180,14 @@ export default function Page() {
     }
   }, [selectedInstanceId, selectedInstanceIds])
 
+  useEffect(() => {
+    selectedInstanceIdRef.current = selectedInstanceId
+  }, [selectedInstanceId])
+
+  useEffect(() => {
+    selectedInstanceIdsRef.current = selectedInstanceIds
+  }, [selectedInstanceIds])
+
   // ============================================================
   // MOBILE HAPTIC FEEDBACK AND TOUCH UTILITIES
   // ============================================================
@@ -1561,6 +1571,8 @@ export default function Page() {
       // Clicking on empty space clears all selections
       setSelectedInstanceId(null)
       setSelectedInstanceIds([])
+      selectedInstanceIdRef.current = null
+      selectedInstanceIdsRef.current = []
       updateBoundingBoxColors(scene, null, [])
       camera.attachControl(canvas, true)
       canvas.style.cursor = 'default'
@@ -1582,6 +1594,8 @@ export default function Page() {
     if (!foundRoot) {
       setSelectedInstanceId(null)
       setSelectedInstanceIds([])
+      selectedInstanceIdRef.current = null
+      selectedInstanceIdsRef.current = []
       updateBoundingBoxColors(scene, null, [])
       camera.attachControl(canvas, true)
       canvas.style.cursor = 'default'
@@ -1593,35 +1607,46 @@ export default function Page() {
 
     // Handle multi-selection with Shift key
     if (isShiftHeld) {
-      setSelectedInstanceIds(prev => {
-        if (prev.includes(clickedInstanceId)) {
-          // Remove from selection
-          const newSelection = prev.filter(id => id !== clickedInstanceId)
-          updateBoundingBoxColors(
-            scene,
-            newSelection.length === 1 ? newSelection[0] : null,
-            newSelection
-          )
-          return newSelection
-        } else {
-          // Add to selection
-          const newSelection = [...prev, clickedInstanceId]
-          // If current selectedInstanceId is not in the list, add it too
-          if (selectedInstanceId && !newSelection.includes(selectedInstanceId)) {
-            newSelection.unshift(selectedInstanceId)
-          }
-          updateBoundingBoxColors(scene, null, newSelection)
-          return newSelection
+      const prev = selectedInstanceIdsRef.current
+      let newSelection: string[]
+
+      if (prev.includes(clickedInstanceId)) {
+        // Remove from selection
+        newSelection = prev.filter(id => id !== clickedInstanceId)
+        updateBoundingBoxColors(
+          scene,
+          newSelection.length === 1 ? newSelection[0] : null,
+          newSelection
+        )
+      } else {
+        // Add to selection
+        newSelection = [...prev, clickedInstanceId]
+        // If current selectedInstanceId is not in the list, add it too
+        const currentPrimary = selectedInstanceIdRef.current
+        if (currentPrimary && !newSelection.includes(currentPrimary)) {
+          newSelection.unshift(currentPrimary)
         }
-      })
+        updateBoundingBoxColors(scene, null, newSelection)
+      }
+
+      selectedInstanceIdsRef.current = newSelection
+      setSelectedInstanceIds(newSelection)
       // Don't start dragging when shift-clicking to select
       return
     }
 
-    // Check if clicked model is part of a group - if so, select all models in the group
-    // Use ref to avoid stale closure issues
+    // Preserve existing ad-hoc multi-selection when dragging a selected item.
+    // If not dragging from an active multi-selection, fall back to group-aware selection.
+    const currentSelection = new Set(selectedInstanceIdsRef.current)
+    if (selectedInstanceIdRef.current) currentSelection.add(selectedInstanceIdRef.current)
+
     let modelsToSelect: string[] = [clickedInstanceId]
-    if (clickedModel?.groupId) {
+    if (currentSelection.size > 1 && currentSelection.has(clickedInstanceId)) {
+      modelsToSelect = [
+        clickedInstanceId,
+        ...Array.from(currentSelection).filter(id => id !== clickedInstanceId),
+      ]
+    } else if (clickedModel?.groupId) {
       const groupedIds = getGroupModelIds(clickedModel.groupId)
       if (groupedIds.length > 1) modelsToSelect = groupedIds
     }
@@ -1649,11 +1674,14 @@ export default function Page() {
 
     // Set selection - if grouped, show all in selection
     setSelectedInstanceId(foundRoot.name)
+    selectedInstanceIdRef.current = foundRoot.name
     if (modelsToSelect.length > 1) {
       setSelectedInstanceIds(modelsToSelect)
+      selectedInstanceIdsRef.current = modelsToSelect
       updateBoundingBoxColors(scene, foundRoot.name, modelsToSelect)
     } else {
       setSelectedInstanceIds([])
+      selectedInstanceIdsRef.current = []
       updateBoundingBoxColors(scene, foundRoot.name, [])
     }
 
