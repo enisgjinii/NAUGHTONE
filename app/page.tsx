@@ -2437,13 +2437,55 @@ export default function Page() {
     return bestPoint
   }
 
+  const getSharpCornerCandidatesLocal = (
+    localPerimeterPoints: Vector3[],
+    maxInteriorAngleDeg: number = 150
+  ): Vector3[] => {
+    if (localPerimeterPoints.length < 3) return []
+
+    const cx = localPerimeterPoints.reduce((s, p) => s + p.x, 0) / localPerimeterPoints.length
+    const cz = localPerimeterPoints.reduce((s, p) => s + p.z, 0) / localPerimeterPoints.length
+    const sorted = [...localPerimeterPoints].sort(
+      (a, b) => Math.atan2(a.z - cz, a.x - cx) - Math.atan2(b.z - cz, b.x - cx)
+    )
+
+    const maxInteriorAngle = (maxInteriorAngleDeg * Math.PI) / 180
+    const candidates: Vector3[] = []
+
+    for (let i = 0; i < sorted.length; i++) {
+      const prev = sorted[(i - 1 + sorted.length) % sorted.length]
+      const curr = sorted[i]
+      const next = sorted[(i + 1) % sorted.length]
+
+      const toPrev = new Vector3(prev.x - curr.x, 0, prev.z - curr.z)
+      const toNext = new Vector3(next.x - curr.x, 0, next.z - curr.z)
+      if (toPrev.lengthSquared() < 1e-6 || toNext.lengthSquared() < 1e-6) continue
+
+      toPrev.normalize()
+      toNext.normalize()
+
+      const dot = Vector3.Dot(toPrev, toNext)
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
+
+      // Keep only sharper turns so pivot selection prefers real connector corners.
+      if (angle <= maxInteriorAngle) {
+        candidates.push(curr)
+      }
+    }
+
+    return candidates
+  }
+
   const getRotationPivotPointLocal = (model: PlacedModel, scene: Scene): Vector3 | null => {
     if (!usesCornerPivotRotation(model.modelId)) return null
 
     model.rootNode.computeWorldMatrix(true)
     const rootMatrix = model.rootNode.getWorldMatrix()
-    const localPerimeterPoints = getLocalMeshPerimeterPoints(model.rootNode, scene, 32)
+    const localPerimeterPoints = getLocalMeshPerimeterPoints(model.rootNode, scene, 64)
     if (localPerimeterPoints.length === 0) return null
+
+    const sharpCornerCandidates = getSharpCornerCandidatesLocal(localPerimeterPoints)
+    const searchPoints = sharpCornerCandidates.length > 0 ? sharpCornerCandidates : localPerimeterPoints
 
     // Use a generous attach distance for corner pivot models
     const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 4, 0.35), 0.8)
@@ -2456,7 +2498,7 @@ export default function Page() {
       const otherPoints = getMeshPerimeterPoints(otherModel.rootNode, scene, Vector3.Zero(), 16)
       if (otherPoints.length === 0) return
 
-      localPerimeterPoints.forEach(localPoint => {
+      searchPoints.forEach(localPoint => {
         const worldPoint = Vector3.TransformCoordinates(localPoint, rootMatrix)
         otherPoints.forEach(point => {
           const dx = worldPoint.x - point.x
