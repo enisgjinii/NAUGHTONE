@@ -118,15 +118,82 @@ const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 const CORNER_PIVOT_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
 const FLUSH_EDGE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
-  // The oak tabletop overhang should not drive snap alignment for the 45-degree console.
-  // The GLB material is named "13 - Default" (not "OAK"), so both tokens are needed.
   [101, ['OAK', '13 - DEFAULT']],
 ])
-// Height-limited silhouette: only project vertices below this fraction of the
-// model's total height.  For the Console 45 DEG the backrest extends well above
-// the tabletop — projecting every vertex inflates the snap profile and creates
-// a gap.  0.45 keeps the base + tabletop outline while excluding the backrest.
+const SNAP_PROFILE_MESH_INCLUDES = new Map<number, string[]>([
+  [101, ['Solid9']],
+  [108, ['P3-MOD-240-MIDDLE-DEC008']],
+])
 const SILHOUETTE_HEIGHT_FRACTION = 0.45
+
+// ========================================================================
+// ANCHOR-BASED DETERMINISTIC ASSEMBLY SYSTEM
+// Models are constrained modular pieces, not generic objects.
+// Each piece has typed anchors; transforms are forced from anchor frames.
+// The corner piece (console) is the reference root — everything attaches
+// relative to it, never incrementally, eliminating angular drift.
+// ========================================================================
+
+type AnchorRole = 'seat-side' | 'table-center'
+
+// Runtime anchor computed from mesh geometry at identity pose
+type RuntimeAnchor = {
+  id: string
+  role: AnchorRole
+  localPosition: Vector3 // model-local (root at origin, rotation=0)
+  localDirection: Vector3 // outward normal, model-local
+}
+
+// Connection graph edge
+type AnchorConnection = {
+  fromInstanceId: string
+  fromAnchorId: string
+  toInstanceId: string
+  toAnchorId: string
+}
+
+// Per-instance anchor data stored alongside the placed model
+type InstanceAnchorData = {
+  instanceId: string
+  modelId: number
+  anchors: RuntimeAnchor[]
+  isRoot: boolean // corner/console pieces are roots
+}
+
+// Which connection-face meshes define anchors for each model.
+// meshNames: mesh name(s) to look for in the GLB.
+// role: what kind of connection this anchor provides.
+const ANCHOR_MESH_CONFIG = new Map<
+  number,
+  { meshNames: string[]; role: AnchorRole }
+>([
+  [101, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE 45DEG
+  [102, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE LEFT
+  [103, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE MIDDLE
+  [104, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE RIGHT
+  [108, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT 90DEG
+  [109, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT BOOTH
+  [110, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT END LEFT
+  [111, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT END RIGHT
+  [112, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT MIDDLE
+])
+
+// Which roles can snap to which
+const ANCHOR_ROLE_COMPAT: Record<AnchorRole, AnchorRole[]> = {
+  'seat-side': ['seat-side'],
+  'table-center': ['table-center'],
+}
+
+// Root model IDs — corner/console pieces that act as the reference frame.
+// Chain recomputation always starts from a root.
+const ANCHOR_ROOT_MODEL_IDS = new Set([101, 102, 103, 104])
+
+// Rotate a Vector3 around Y axis by angle (Babylon left-handed convention)
+const rotateAroundY = (v: Vector3, angle: number): Vector3 => {
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  return new Vector3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+}
 
 type ProductMetadataEntry = {
   name?: string
@@ -335,6 +402,9 @@ export default function Page() {
   }
 
   const placedModelsRef = useRef<PlacedModel[]>([])
+  // Anchor-based connection graph for deterministic modular assembly
+  const anchorDataRef = useRef<Map<string, InstanceAnchorData>>(new Map())
+  const anchorConnectionsRef = useRef<AnchorConnection[]>([])
   const draggingRef = useRef<{
     root: TransformNode
     offset: Vector3
@@ -997,8 +1067,10 @@ export default function Page() {
 
   const resetForProductLine = (line: 'product1' | 'product2') => {
     setProductLine(line)
-    // Clear placed models when switching product lines
+    // Clear placed models and anchor graph when switching product lines
     placedModelsRef.current = []
+    anchorDataRef.current.clear()
+    anchorConnectionsRef.current = []
     setPlacedCounts({})
     setSelectedModelId(null)
     setSelectedInstanceId(null)
@@ -1781,48 +1853,37 @@ export default function Page() {
     const rotationY = root.rotation.y
     const rootPos = root.position.clone()
 
-    // Get the world bounds of all meshes first
-    let worldMin = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-    let worldMax = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-    for (let i = 1; i < meshes.length; i++) {
-      const bb = meshes[i].getBoundingInfo().boundingBox
-      worldMin = Vector3.Minimize(worldMin, bb.minimumWorld)
-      worldMax = Vector3.Maximize(worldMax, bb.maximumWorld)
-    }
-
-    // For snapping, we need to find the LOCAL bounds (before rotation was applied)
-    // Since mesh transforms are baked, we need to un-rotate the world bounds
-    // to get the original local extent of the model
-
-    // Create inverse rotation matrix
+    // Compute true root-local bounds by transforming each mesh's LOCAL bounding box corners
+    // through its world matrix, then un-rotating back to root-local space.
+    // This is correct for any rotation angle and does NOT modify scene state.
+    // (Un-rotating the world AABB is wrong because the AABB inflates under rotation.)
     const cosR = Math.cos(-rotationY)
     const sinR = Math.sin(-rotationY)
 
-    // Un-rotate all 8 corners of world AABB relative to root position
-    const worldCorners = [
-      new Vector3(worldMin.x, worldMin.y, worldMin.z),
-      new Vector3(worldMax.x, worldMin.y, worldMin.z),
-      new Vector3(worldMin.x, worldMax.y, worldMin.z),
-      new Vector3(worldMax.x, worldMax.y, worldMin.z),
-      new Vector3(worldMin.x, worldMin.y, worldMax.z),
-      new Vector3(worldMax.x, worldMin.y, worldMax.z),
-      new Vector3(worldMin.x, worldMax.y, worldMax.z),
-      new Vector3(worldMax.x, worldMax.y, worldMax.z),
-    ]
-
-    // Find local bounds by un-rotating world corners
     let localMin = new Vector3(Infinity, Infinity, Infinity)
     let localMax = new Vector3(-Infinity, -Infinity, -Infinity)
 
-    for (const wc of worldCorners) {
-      // Translate to origin (relative to root position)
-      const rel = wc.subtract(rootPos)
-      // Un-rotate around Y axis
-      const localX = rel.x * cosR - rel.z * sinR
-      const localZ = rel.x * sinR + rel.z * cosR
-      const local = new Vector3(localX, rel.y, localZ)
-      localMin = Vector3.Minimize(localMin, local)
-      localMax = Vector3.Maximize(localMax, local)
+    for (const mesh of meshes) {
+      const bb = mesh.getBoundingInfo().boundingBox
+      const bMin = bb.minimum // mesh local-space min
+      const bMax = bb.maximum // mesh local-space max
+      const wm = mesh.getWorldMatrix()
+      // m[col*4+row] layout: iterate all 8 corners of the local bounding box
+      for (let ci = 0; ci < 8; ci++) {
+        const lx = ci & 1 ? bMax.x : bMin.x
+        const ly = ci & 2 ? bMax.y : bMin.y
+        const lz = ci & 4 ? bMax.z : bMin.z
+        // Transform local corner → world space
+        const wx = wm.m[0] * lx + wm.m[4] * ly + wm.m[8] * lz + wm.m[12]
+        const wy = wm.m[1] * lx + wm.m[5] * ly + wm.m[9] * lz + wm.m[13]
+        const wz = wm.m[2] * lx + wm.m[6] * ly + wm.m[10] * lz + wm.m[14]
+        // Un-rotate world corner back to root-local space (remove root translation + rotation)
+        const rx = wx - rootPos.x
+        const rz = wz - rootPos.z
+        const loc = new Vector3(rx * cosR - rz * sinR, wy - rootPos.y, rx * sinR + rz * cosR)
+        localMin = Vector3.Minimize(localMin, loc)
+        localMax = Vector3.Maximize(localMax, loc)
+      }
     }
 
     // Local half extents (the true size of the model without rotation)
@@ -2241,8 +2302,18 @@ export default function Page() {
     if (visibleMeshes.length === 0) return visibleMeshes
 
     const modelId = (root as any).metadata?.modelId as number | undefined
-    const excludedMaterialTokens = modelId ? SNAP_PROFILE_MATERIAL_EXCLUDES.get(modelId) : undefined
 
+    // If explicit connection-face mesh names are defined, use only those meshes.
+    const includedMeshNames = modelId ? SNAP_PROFILE_MESH_INCLUDES.get(modelId) : undefined
+    if (includedMeshNames && includedMeshNames.length > 0) {
+      const included = visibleMeshes.filter(mesh =>
+        includedMeshNames.some(name => mesh.name === name)
+      )
+      if (included.length > 0) return included
+    }
+
+    // Otherwise fall back to material-based exclusion.
+    const excludedMaterialTokens = modelId ? SNAP_PROFILE_MATERIAL_EXCLUDES.get(modelId) : undefined
     if (!excludedMaterialTokens || excludedMaterialTokens.length === 0) {
       return visibleMeshes
     }
@@ -2598,7 +2669,14 @@ export default function Page() {
     const floorY = root.position.y // Use root Y as reference floor level
     const tolerance = 0.15 // 15cm tolerance for "floor level"
     const modelId = (root as any).metadata?.modelId as number | undefined
-    const useSilhouetteSampling = modelId !== undefined && SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
+    // When snap-profile mesh includes are defined, every vertex of those meshes
+    // defines the connection boundary — project them all onto XZ (no height filter).
+    const useConnectionFaceSampling =
+      modelId !== undefined && SNAP_PROFILE_MESH_INCLUDES.has(modelId)
+    const useSilhouetteSampling =
+      !useConnectionFaceSampling &&
+      modelId !== undefined &&
+      SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
 
     // For height-limited silhouette we need to know the model's total height so
     // we can cap projection to the lower portion (base + tabletop, excluding
@@ -2637,7 +2715,13 @@ export default function Page() {
         const localPos = new Vector3(positions[i], positions[i + 1], positions[i + 2])
         const worldPos = Vector3.TransformCoordinates(localPos, worldMatrix)
 
-        if (useSilhouetteSampling) {
+        if (useConnectionFaceSampling) {
+          // Connection-face meshes: project ALL vertices onto the floor plane.
+          // The mesh itself defines the connection boundary.
+          floorPoints.push(
+            new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z)
+          )
+        } else if (useSilhouetteSampling) {
           // Height-limited silhouette: only project vertices in the lower
           // portion of the model so the backrest / tall panel doesn't inflate
           // the snap profile beyond the actual base footprint.
@@ -2696,6 +2780,494 @@ export default function Page() {
     }
 
     return sampledPoints
+  }
+
+  // ========================================================================
+  // Connection-face connector system for precise QUL model auto-placement.
+  // Each connector represents a connection face: a center point + outward normal.
+  // ========================================================================
+  type FaceConnector = { center: Vector3; normal: Vector3 }
+
+  const getConnectionFaceConnectors = (
+    root: TransformNode,
+    scene: Scene
+  ): FaceConnector[] => {
+    const modelId = (root as any).metadata?.modelId as number | undefined
+    if (!modelId || !SNAP_PROFILE_MESH_INCLUDES.has(modelId)) return []
+
+    const meshNames = SNAP_PROFILE_MESH_INCLUDES.get(modelId)!
+    const matchingMeshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        meshNames.some(name => m.name === name)
+    ) as Mesh[]
+    if (matchingMeshes.length === 0) return []
+
+    // Compute model center in XZ from all visible meshes for outward normal direction
+    const allVisible = getVisibleModelMeshes(root, scene)
+    let mMinX = Infinity,
+      mMaxX = -Infinity,
+      mMinZ = Infinity,
+      mMaxZ = -Infinity
+    for (const m of allVisible) {
+      const bb = m.getBoundingInfo().boundingBox
+      if (bb.minimumWorld.x < mMinX) mMinX = bb.minimumWorld.x
+      if (bb.maximumWorld.x > mMaxX) mMaxX = bb.maximumWorld.x
+      if (bb.minimumWorld.z < mMinZ) mMinZ = bb.minimumWorld.z
+      if (bb.maximumWorld.z > mMaxZ) mMaxZ = bb.maximumWorld.z
+    }
+    const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
+
+    const connectors: FaceConnector[] = []
+
+    for (const mesh of matchingMeshes) {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions || positions.length < 9) continue
+
+      const wm = mesh.getWorldMatrix()
+
+      // Collect world XZ positions
+      const worldXZ: Vector3[] = []
+      for (let i = 0; i < positions.length; i += 3) {
+        const wp = Vector3.TransformCoordinates(
+          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+          wm
+        )
+        worldXZ.push(new Vector3(wp.x, 0, wp.z))
+      }
+      if (worldXZ.length < 3) continue
+
+      // Cluster vertices by XZ proximity to separate disjoint parts
+      // (e.g. one mesh named Solid9 with left + right connection faces)
+      const clusters = clusterPointsXZ(worldXZ, 0.25)
+
+      for (const cluster of clusters) {
+        if (cluster.length < 3) continue
+
+        // Centroid
+        const cx = cluster.reduce((s, p) => s + p.x, 0) / cluster.length
+        const cz = cluster.reduce((s, p) => s + p.z, 0) / cluster.length
+        const center = new Vector3(cx, 0, cz)
+
+        // Face edge direction: between two most distant points
+        let maxD = 0,
+          bp1 = cluster[0],
+          bp2 = cluster[1]
+        const step = Math.max(1, Math.floor(cluster.length / 40))
+        for (let i = 0; i < cluster.length; i += step) {
+          for (let j = i + 1; j < cluster.length; j += step) {
+            const d = Vector3.Distance(cluster[i], cluster[j])
+            if (d > maxD) {
+              maxD = d
+              bp1 = cluster[i]
+              bp2 = cluster[j]
+            }
+          }
+        }
+        if (maxD < 0.01) continue
+
+        const edgeDir = bp2.subtract(bp1).normalize()
+        // Normal = perpendicular to edge in XZ plane
+        let normal = new Vector3(-edgeDir.z, 0, edgeDir.x)
+        // Ensure outward (away from model center)
+        if (Vector3.Dot(normal, center.subtract(modelCenter)) < 0) normal = normal.scale(-1)
+
+        connectors.push({ center, normal })
+      }
+    }
+
+    return connectors
+  }
+
+  // Cluster points in XZ by proximity (simple BFS / DBSCAN-style)
+  const clusterPointsXZ = (points: Vector3[], radius: number): Vector3[][] => {
+    const clusters: Vector3[][] = []
+    const assigned = new Set<number>()
+
+    for (let i = 0; i < points.length; i++) {
+      if (assigned.has(i)) continue
+      const cluster = [points[i]]
+      assigned.add(i)
+
+      const queue = [i]
+      while (queue.length > 0) {
+        const cur = queue.shift()!
+        for (let j = 0; j < points.length; j++) {
+          if (assigned.has(j)) continue
+          if (Vector3.Distance(points[cur], points[j]) < radius) {
+            cluster.push(points[j])
+            assigned.add(j)
+            queue.push(j)
+          }
+        }
+      }
+      clusters.push(cluster)
+    }
+    return clusters
+  }
+
+  // ========================================================================
+  // ANCHOR SYSTEM: Compute, store, snap, and recompute anchor connections
+  // ========================================================================
+
+  /**
+   * Compute RuntimeAnchors for a model from its connection-face meshes.
+   * MUST be called when the model is at identity pose (position=origin, rotation.y=0)
+   * so that localPosition/localDirection are in true model-local space.
+   */
+  const computeModelAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    modelId: number
+  ): RuntimeAnchor[] => {
+    const config = ANCHOR_MESH_CONFIG.get(modelId)
+    if (!config) return []
+
+    const meshes = scene.meshes.filter(
+      m =>
+        (m.parent === root || m.parent?.parent === root) &&
+        m.isVisible &&
+        config.meshNames.some(name => m.name === name)
+    ) as Mesh[]
+    if (meshes.length === 0) return []
+
+    // Compute model center in XZ from ALL visible meshes (for outward normal direction)
+    const allVisible = getVisibleModelMeshes(root, scene)
+    let mMinX = Infinity,
+      mMaxX = -Infinity,
+      mMinZ = Infinity,
+      mMaxZ = -Infinity
+    for (const m of allVisible) {
+      m.computeWorldMatrix(true)
+      const bb = m.getBoundingInfo().boundingBox
+      if (bb.minimumWorld.x < mMinX) mMinX = bb.minimumWorld.x
+      if (bb.maximumWorld.x > mMaxX) mMaxX = bb.maximumWorld.x
+      if (bb.minimumWorld.z < mMinZ) mMinZ = bb.minimumWorld.z
+      if (bb.maximumWorld.z > mMaxZ) mMaxZ = bb.maximumWorld.z
+    }
+    const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
+
+    // Collect all connection-face vertices in world space (which IS local space at identity)
+    const allVerts: Vector3[] = []
+    for (const mesh of meshes) {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) continue
+      const wm = mesh.getWorldMatrix()
+      for (let i = 0; i < positions.length; i += 3) {
+        const wp = Vector3.TransformCoordinates(
+          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+          wm
+        )
+        allVerts.push(new Vector3(wp.x, 0, wp.z))
+      }
+    }
+    if (allVerts.length < 3) return []
+
+    // Cluster vertices by XZ proximity to find separate connection faces
+    // (e.g., Solid9 may be one mesh with left+right disjoint parts, or two separate meshes)
+    const clusters = clusterPointsXZ(allVerts, 0.25)
+
+    const anchors: RuntimeAnchor[] = []
+    let anchorIdx = 0
+
+    for (const cluster of clusters) {
+      if (cluster.length < 3) continue
+
+      // Centroid
+      const cx = cluster.reduce((s, p) => s + p.x, 0) / cluster.length
+      const cz = cluster.reduce((s, p) => s + p.z, 0) / cluster.length
+      const center = new Vector3(cx, 0, cz)
+
+      // Face edge direction: between two most distant points in XZ
+      let maxD = 0,
+        bp1 = cluster[0],
+        bp2 = cluster[1]
+      for (let i = 0; i < cluster.length; i++) {
+        for (let j = i + 1; j < cluster.length; j++) {
+          const d = Vector3.Distance(cluster[i], cluster[j])
+          if (d > maxD) {
+            maxD = d
+            bp1 = cluster[i]
+            bp2 = cluster[j]
+          }
+        }
+      }
+      if (maxD < 0.01) continue
+
+      const edgeDir = bp2.subtract(bp1).normalize()
+      // Normal = perpendicular to edge in XZ
+      let normal = new Vector3(-edgeDir.z, 0, edgeDir.x)
+      // Ensure outward (pointing away from model center)
+      if (Vector3.Dot(normal, center.subtract(modelCenter)) < 0) {
+        normal = normal.scale(-1)
+      }
+
+      anchors.push({
+        id: `anchor_${anchorIdx++}`,
+        role: config.role,
+        localPosition: center,
+        localDirection: normal,
+      })
+    }
+
+    return anchors
+  }
+
+  /**
+   * Get the world-space position and direction of an anchor given the model's
+   * current rotation.y and position.
+   */
+  const getAnchorWorldTransform = (
+    anchor: RuntimeAnchor,
+    modelPos: Vector3,
+    modelRotY: number
+  ): { position: Vector3; direction: Vector3 } => {
+    const worldPos = modelPos.add(rotateAroundY(anchor.localPosition, modelRotY))
+    const worldDir = rotateAroundY(anchor.localDirection, modelRotY)
+    return {
+      position: new Vector3(worldPos.x, 0, worldPos.z),
+      direction: new Vector3(worldDir.x, 0, worldDir.z),
+    }
+  }
+
+  /**
+   * Find the best compatible anchor pair between a new model and all existing models.
+   * Returns null if no compatible pair found within maxDist.
+   */
+  const findBestAnchorMatch = (
+    newInstanceId: string,
+    newAnchors: RuntimeAnchor[],
+    newModelPos: Vector3,
+    newModelRotY: number,
+    maxDist: number
+  ): {
+    newAnchor: RuntimeAnchor
+    existAnchor: RuntimeAnchor
+    existInstanceId: string
+    existPos: Vector3
+    existRotY: number
+    distance: number
+  } | null => {
+    let best: ReturnType<typeof findBestAnchorMatch> = null
+
+    for (const [existId, existData] of anchorDataRef.current) {
+      if (existId === newInstanceId) continue
+
+      // Check which of this instance's anchors are already occupied
+      const occupiedAnchors = new Set(
+        anchorConnectionsRef.current
+          .filter(c => c.fromInstanceId === existId || c.toInstanceId === existId)
+          .flatMap(c => {
+            const ids: string[] = []
+            if (c.fromInstanceId === existId) ids.push(c.fromAnchorId)
+            if (c.toInstanceId === existId) ids.push(c.toAnchorId)
+            return ids
+          })
+      )
+
+      const existModel = placedModelsRef.current.find(m => m.id === existId)
+      if (!existModel) continue
+      const existPos = existModel.rootNode.position
+      const existRotY = existModel.rootNode.rotation.y
+
+      for (const ea of existData.anchors) {
+        if (occupiedAnchors.has(ea.id)) continue
+
+        // Check role compatibility
+        for (const na of newAnchors) {
+          const compatRoles = ANCHOR_ROLE_COMPAT[na.role]
+          if (!compatRoles || !compatRoles.includes(ea.role)) continue
+
+          const eWorld = getAnchorWorldTransform(ea, existPos, existRotY)
+          const nWorld = getAnchorWorldTransform(na, newModelPos, newModelRotY)
+          const dist = Vector3.Distance(eWorld.position, nWorld.position)
+
+          if (dist < maxDist && (!best || dist < best.distance)) {
+            best = {
+              newAnchor: na,
+              existAnchor: ea,
+              existInstanceId: existId,
+              existPos,
+              existRotY,
+              distance: dist,
+            }
+          }
+        }
+      }
+    }
+
+    return best
+  }
+
+  /**
+   * Compute the exact rotation.y and position for model B so that its anchor
+   * aligns face-to-face with model A's anchor. Deterministic, no drift.
+   *
+   * rotation: B.rotation.y = anchorB.localAngle - (existAnchorWorldAngle + π)
+   * position: B.position = existAnchorWorldPos - rotateY(anchorB.localPos, B.rotation.y)
+   */
+  const computeAnchorSnapTransform = (
+    newAnchor: RuntimeAnchor,
+    existAnchor: RuntimeAnchor,
+    existModelPos: Vector3,
+    existModelRotY: number
+  ): { position: Vector3; rotationY: number } => {
+    // Existing anchor in world space
+    const eWorld = getAnchorWorldTransform(existAnchor, existModelPos, existModelRotY)
+
+    // Target: new anchor's world direction must equal -eWorld.direction (face-to-face)
+    const targetAngle = Math.atan2(-eWorld.direction.z, -eWorld.direction.x)
+    const localAngle = Math.atan2(newAnchor.localDirection.z, newAnchor.localDirection.x)
+
+    // In Babylon.js: worldAngle = localAngle - rotation.y
+    // So: rotation.y = localAngle - targetAngle
+    let rotY = localAngle - targetAngle
+    // Normalize to [-π, π]
+    while (rotY > Math.PI) rotY -= 2 * Math.PI
+    while (rotY < -Math.PI) rotY += 2 * Math.PI
+
+    // Position: anchor world pos = modelPos + rotateY(anchor.localPos, rotY)
+    // We want anchor world pos = eWorld.position
+    // So: modelPos = eWorld.position - rotateY(anchor.localPos, rotY)
+    const rotatedLocal = rotateAroundY(newAnchor.localPosition, rotY)
+    const position = new Vector3(
+      eWorld.position.x - rotatedLocal.x,
+      0, // Y handled separately by ensureModelOnGround
+      eWorld.position.z - rotatedLocal.z
+    )
+
+    return { position, rotationY: rotY }
+  }
+
+  /**
+   * Register an anchor connection in the graph.
+   */
+  const addAnchorConnection = (
+    fromInstanceId: string,
+    fromAnchorId: string,
+    toInstanceId: string,
+    toAnchorId: string
+  ) => {
+    // Remove any existing connection on either anchor
+    anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
+      c =>
+        !(c.fromInstanceId === fromInstanceId && c.fromAnchorId === fromAnchorId) &&
+        !(c.toInstanceId === toInstanceId && c.toAnchorId === toAnchorId) &&
+        !(c.fromInstanceId === toInstanceId && c.fromAnchorId === toAnchorId) &&
+        !(c.toInstanceId === fromInstanceId && c.toAnchorId === fromAnchorId)
+    )
+    anchorConnectionsRef.current.push({
+      fromInstanceId,
+      fromAnchorId,
+      toInstanceId,
+      toAnchorId,
+    })
+  }
+
+  /**
+   * Remove all anchor connections for a given instance (when deleting a model).
+   */
+  const removeInstanceAnchors = (instanceId: string) => {
+    anchorDataRef.current.delete(instanceId)
+    anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
+      c => c.fromInstanceId !== instanceId && c.toInstanceId !== instanceId
+    )
+  }
+
+  /**
+   * Recompute the entire connection chain from root nodes outward.
+   * This eliminates cumulative drift by computing each transform directly
+   * from the root, not incrementally from the previous piece.
+   */
+  const recomputeConnectionChain = (scene: Scene) => {
+    const connections = anchorConnectionsRef.current
+    if (connections.length === 0) return
+
+    // Build adjacency graph
+    const adj = new Map<string, { neighborId: string; myAnchorId: string; theirAnchorId: string }[]>()
+    for (const c of connections) {
+      if (!adj.has(c.fromInstanceId)) adj.set(c.fromInstanceId, [])
+      if (!adj.has(c.toInstanceId)) adj.set(c.toInstanceId, [])
+      adj.get(c.fromInstanceId)!.push({
+        neighborId: c.toInstanceId,
+        myAnchorId: c.fromAnchorId,
+        theirAnchorId: c.toAnchorId,
+      })
+      adj.get(c.toInstanceId)!.push({
+        neighborId: c.fromInstanceId,
+        myAnchorId: c.toAnchorId,
+        theirAnchorId: c.fromAnchorId,
+      })
+    }
+
+    // Find root nodes (corners/consoles) or pick the first connected node
+    const roots: string[] = []
+    for (const id of adj.keys()) {
+      const data = anchorDataRef.current.get(id)
+      if (data?.isRoot) roots.push(id)
+    }
+    if (roots.length === 0 && adj.size > 0) {
+      roots.push(adj.keys().next().value!)
+    }
+
+    // BFS from each root, computing exact transforms
+    const visited = new Set<string>()
+
+    for (const rootId of roots) {
+      if (visited.has(rootId)) continue
+      visited.add(rootId)
+
+      const queue = [rootId]
+      while (queue.length > 0) {
+        const currentId = queue.shift()!
+        const currentModel = placedModelsRef.current.find(m => m.id === currentId)
+        const currentAnchors = anchorDataRef.current.get(currentId)
+        if (!currentModel || !currentAnchors) continue
+
+        const neighbors = adj.get(currentId) || []
+        for (const neighbor of neighbors) {
+          if (visited.has(neighbor.neighborId)) continue
+          visited.add(neighbor.neighborId)
+
+          const neighborModel = placedModelsRef.current.find(m => m.id === neighbor.neighborId)
+          const neighborAnchors = anchorDataRef.current.get(neighbor.neighborId)
+          if (!neighborModel || !neighborAnchors) continue
+
+          const myAnchor = currentAnchors.anchors.find(a => a.id === neighbor.myAnchorId)
+          const theirAnchor = neighborAnchors.anchors.find(a => a.id === neighbor.theirAnchorId)
+          if (!myAnchor || !theirAnchor) continue
+
+          // Compute exact transform for the neighbor relative to current
+          const { position, rotationY } = computeAnchorSnapTransform(
+            theirAnchor,
+            myAnchor,
+            currentModel.rootNode.position,
+            currentModel.rootNode.rotation.y
+          )
+
+          neighborModel.rootNode.rotation.y = rotationY
+          neighborModel.rootNode.position.x = position.x
+          neighborModel.rootNode.position.z = position.z
+
+          // Refresh world matrices
+          neighborModel.rootNode.computeWorldMatrix(true)
+          neighborModel.meshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+            }
+          })
+
+          ensureModelOnGround(neighborModel.rootNode, scene)
+          updatePlacedModelBounds(neighborModel.rootNode)
+
+          queue.push(neighbor.neighborId)
+        }
+      }
+    }
   }
 
   // Get edge segments from perimeter points
@@ -3225,6 +3797,96 @@ export default function Page() {
     return perpendicular.length()
   }
 
+  // Mesh-edge based snap: uses actual mesh perimeter edges (not OBB/AABB) for both position
+  // and rotation correction. Returns the best face-to-face edge pair match.
+  const tryMeshEdgeSnap = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number,
+    allowRotationAdjust: boolean
+  ): { offset: Vector3; rotationDelta: number; score: number } | null => {
+    const delta = proposedPos.subtract(root.position)
+    const rootPoints = getMeshPerimeterPoints(root, scene, delta, 32)
+    if (rootPoints.length < 2) return null
+
+    const rootCenter = rootPoints
+      .reduce((acc, p) => acc.add(p), Vector3.Zero())
+      .scale(1 / rootPoints.length)
+    const rootEdges = getPerimeterEdges(rootPoints)
+
+    let best: { offset: Vector3; rotationDelta: number; score: number } | null = null
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const otherPoints = getMeshPerimeterPoints(model.rootNode, scene, Vector3.Zero(), 32)
+      if (otherPoints.length < 2) continue
+
+      const otherCenter = otherPoints
+        .reduce((acc, p) => acc.add(p), Vector3.Zero())
+        .scale(1 / otherPoints.length)
+      const otherEdges = getPerimeterEdges(otherPoints)
+
+      if (Vector3.Distance(rootCenter, otherCenter) > maxDist * 12) continue
+
+      for (const eA of rootEdges) {
+        const lenA = Vector3.Distance(eA.start, eA.end)
+        if (lenA < 0.05) continue
+        const dirA = eA.end.subtract(eA.start).normalize()
+        const midA = eA.start.add(eA.end).scale(0.5)
+        // Outward normal: perpendicular to edge in XZ, pointing away from model center
+        let nA = new Vector3(-dirA.z, 0, dirA.x)
+        if (Vector3.Dot(nA, midA.subtract(rootCenter)) < 0) nA = nA.scale(-1)
+
+        for (const eB of otherEdges) {
+          const lenB = Vector3.Distance(eB.start, eB.end)
+          if (lenB < 0.05) continue
+          const dirB = eB.end.subtract(eB.start).normalize()
+          const midB = eB.start.add(eB.end).scale(0.5)
+          let nB = new Vector3(-dirB.z, 0, dirB.x)
+          if (Vector3.Dot(nB, midB.subtract(otherCenter)) < 0) nB = nB.scale(-1)
+
+          // Edges must be roughly parallel
+          const parallelism = Math.abs(Vector3.Dot(dirA, dirB))
+          if (parallelism < 0.6) continue
+
+          // Face-to-face: outward normals must point toward each other
+          const normalDot = Vector3.Dot(nA, nB)
+          if (normalDot > -0.3) continue
+
+          const { distance, point1, point2 } = segmentToSegmentDistance(
+            eA.start,
+            eA.end,
+            eB.start,
+            eB.end
+          )
+          if (distance > maxDist) continue
+
+          let rotationDelta = 0
+          if (allowRotationAdjust) {
+            rotationDelta = normalizeAngleRad(signedAngleXZ(nA, nB.scale(-1)))
+            if (Math.abs(rotationDelta) > Math.PI / 4) continue
+          }
+
+          const snapVec = new Vector3(point2.x - point1.x, 0, point2.z - point1.z)
+          const score =
+            parallelism * 4 +
+            -normalDot * 2 +
+            (1 - distance / Math.max(maxDist, 0.001)) * 3 +
+            Math.min(lenA, lenB) * 0.3 -
+            Math.abs(rotationDelta) * 0.5
+
+          if (!best || score > best.score) {
+            best = { offset: snapVec, rotationDelta, score }
+          }
+        }
+      }
+    }
+
+    return best
+  }
+
   const getSnapVector = (
     root: TransformNode,
     proposedPos: Vector3,
@@ -3233,12 +3895,6 @@ export default function Page() {
   ): Vector3 | null => {
     const delta = proposedPos.subtract(root.position)
     const rootModelId = (root as any).metadata?.modelId as number | undefined
-
-    // LEVEL 0: Deterministic anchor-frame snap. This avoids AABB/OBB heuristic drift.
-    const anchorSnap = tryAnchorSnap(root, proposedPos, scene, maxDist, false)
-    if (anchorSnap) {
-      return anchorSnap.offset
-    }
 
     let bestVec: Vector3 | null = null
     let bestDist = maxDist
@@ -3349,196 +4005,8 @@ export default function Page() {
         }
       }
 
-      // ============================================================
-      // LEVEL 2: OBB-based snapping (good for rectangular furniture)
-      // Skip for models with snap-profile material exclusions (e.g. Console 45 DEG)
-      // because their OBB includes excluded geometry (tabletop overhang) that would
-      // push the snap position outward and prevent flush alignment.
-      // ============================================================
+      // Levels 2 (OBB) and 3 (AABB) removed — mesh perimeter (Level 1) is the sole snap source.
 
-      const rootHasSnapExclusions =
-        rootModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(rootModelId)
-      const otherModelId = (model.rootNode as any).metadata?.modelId as number | undefined
-      const otherHasSnapExclusions =
-        otherModelId !== undefined && SNAP_PROFILE_MATERIAL_EXCLUDES.has(otherModelId)
-      const skipOBBSnap = rootHasSnapExclusions || otherHasSnapExclusions
-
-      if (rootOBB && otherOBB && !skipOBBSnap) {
-        const rootEdges = getOBBFloorEdges(rootOBB, delta)
-        const otherEdges = getOBBFloorEdges(otherOBB)
-
-        // Check if models are at different angles
-        const angleDiff = Math.abs(rootOBB.rotationY - otherOBB.rotationY)
-        const isAngled = angleDiff > 0.1 && angleDiff < Math.PI - 0.1
-
-        // Edge-to-edge (flush) snapping
-        for (const rEdge of rootEdges) {
-          for (const oEdge of otherEdges) {
-            const { distance, point1, point2 } = segmentToSegmentDistance(
-              rEdge.start,
-              rEdge.end,
-              oEdge.start,
-              oEdge.end
-            )
-
-            if (distance <= maxDist * 1.5 && distance < bestDist) {
-              const rDir = rEdge.end.subtract(rEdge.start).normalize()
-              const oDir = oEdge.end.subtract(oEdge.start).normalize()
-              const dot = Math.abs(Vector3.Dot(rDir, oDir))
-
-              // Calculate edge lengths for overlap bonus
-              const rLen = Vector3.Distance(rEdge.start, rEdge.end)
-              const oLen = Vector3.Distance(oEdge.start, oEdge.end)
-              const overlapBonus = Math.min(rLen, oLen) * 0.3
-
-              // Parallel edges get highest priority
-              if (dot > 0.85) {
-                const snapVec = point2.subtract(point1)
-                snapVec.y = 0
-                const score = 3 + dot * 2 + overlapBonus - distance * 0.5
-                if (score > bestScore) {
-                  bestScore = score
-                  bestDist = distance
-                  bestVec = snapVec
-                }
-              } else if (dot > 0.5 || distance < maxDist * 0.5) {
-                // Non-parallel but close
-                const snapVec = point2.subtract(point1)
-                snapVec.y = 0
-                const score = 2 + overlapBonus - distance * 0.5
-                if (score > bestScore) {
-                  bestScore = score
-                  bestDist = distance
-                  bestVec = snapVec
-                }
-              }
-            }
-          }
-        }
-
-        // Corner-to-corner snapping
-        const rootCorners = rootOBB.corners.slice(0, 4).map(c => c.add(delta))
-        const otherCorners = otherOBB.corners.slice(0, 4)
-        const cornerBonus = preferFlushSnap ? -1 : isAngled ? 3 : 1
-
-        for (const rc of rootCorners) {
-          for (const oc of otherCorners) {
-            const dist = Vector3.Distance(new Vector3(rc.x, 0, rc.z), new Vector3(oc.x, 0, oc.z))
-            if (dist < maxDist * 2 && dist < bestDist) {
-              const score = 2 + cornerBonus - dist * 0.3
-              if (score > bestScore) {
-                bestScore = score
-                bestDist = dist
-                bestVec = new Vector3(oc.x - rc.x, 0, oc.z - rc.z)
-              }
-            }
-          }
-        }
-
-        // Corner-to-edge and edge-to-corner (T-joints)
-        for (const rc of rootCorners) {
-          for (const oEdge of otherEdges) {
-            const closest = closestPointOnSegment(rc, oEdge.start, oEdge.end)
-            const dist = Vector3.Distance(
-              new Vector3(rc.x, 0, rc.z),
-              new Vector3(closest.x, 0, closest.z)
-            )
-            if (dist < maxDist * 1.5 && dist < bestDist) {
-              const score = 1.8 + (isAngled ? 1.5 : 0.5) - dist * 0.3
-              if (score > bestScore) {
-                bestScore = score
-                bestDist = dist
-                bestVec = new Vector3(closest.x - rc.x, 0, closest.z - rc.z)
-              }
-            }
-          }
-        }
-
-        for (const oc of otherCorners) {
-          for (const rEdge of rootEdges) {
-            const closest = closestPointOnSegment(oc, rEdge.start, rEdge.end)
-            const dist = Vector3.Distance(
-              new Vector3(oc.x, 0, oc.z),
-              new Vector3(closest.x, 0, closest.z)
-            )
-            if (dist < maxDist * 1.5 && dist < bestDist) {
-              const score = 1.8 + (isAngled ? 1.5 : 0.5) - dist * 0.3
-              if (score > bestScore) {
-                bestScore = score
-                bestDist = dist
-                bestVec = new Vector3(oc.x - closest.x, 0, oc.z - closest.z)
-              }
-            }
-          }
-        }
-      }
-
-      // ============================================================
-      // LEVEL 3: AABB fallback (axis-aligned bounding box)
-      // ============================================================
-
-      const rootAABB = getWorldAABBEdges(root, scene, delta)
-      const otherAABB = getWorldAABBEdges(model.rootNode, scene)
-      if (!rootAABB || !otherAABB) continue
-
-      // Simple axis-aligned snapping
-      const xOverlap = !(
-        rootAABB.max.z < otherAABB.min.z - maxDist || rootAABB.min.z > otherAABB.max.z + maxDist
-      )
-      if (xOverlap) {
-        const dx1 = otherAABB.min.x - rootAABB.max.x
-        if (Math.abs(dx1) < maxDist && Math.abs(dx1) < bestDist) {
-          const zOverlapAmount =
-            Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
-          const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
-          if (score > bestScore) {
-            bestDist = Math.abs(dx1)
-            bestVec = new Vector3(dx1, 0, 0)
-            bestScore = score
-          }
-        }
-
-        const dx2 = otherAABB.max.x - rootAABB.min.x
-        if (Math.abs(dx2) < maxDist && Math.abs(dx2) < bestDist) {
-          const zOverlapAmount =
-            Math.min(rootAABB.max.z, otherAABB.max.z) - Math.max(rootAABB.min.z, otherAABB.min.z)
-          const score = 0.5 + (zOverlapAmount > 0 ? zOverlapAmount * 0.1 : 0)
-          if (score > bestScore) {
-            bestDist = Math.abs(dx2)
-            bestVec = new Vector3(dx2, 0, 0)
-            bestScore = score
-          }
-        }
-      }
-
-      const zOverlap = !(
-        rootAABB.max.x < otherAABB.min.x - maxDist || rootAABB.min.x > otherAABB.max.x + maxDist
-      )
-      if (zOverlap) {
-        const dz1 = otherAABB.min.z - rootAABB.max.z
-        if (Math.abs(dz1) < maxDist && Math.abs(dz1) < bestDist) {
-          const xOverlapAmount =
-            Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
-          const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
-          if (score > bestScore) {
-            bestDist = Math.abs(dz1)
-            bestVec = new Vector3(0, 0, dz1)
-            bestScore = score
-          }
-        }
-
-        const dz2 = otherAABB.max.z - rootAABB.min.z
-        if (Math.abs(dz2) < maxDist && Math.abs(dz2) < bestDist) {
-          const xOverlapAmount =
-            Math.min(rootAABB.max.x, otherAABB.max.x) - Math.max(rootAABB.min.x, otherAABB.min.x)
-          const score = 0.5 + (xOverlapAmount > 0 ? xOverlapAmount * 0.1 : 0)
-          if (score > bestScore) {
-            bestDist = Math.abs(dz2)
-            bestVec = new Vector3(0, 0, dz2)
-            bestScore = score
-          }
-        }
-      }
     }
 
     return bestVec
@@ -4089,34 +4557,105 @@ export default function Page() {
       return
     }
 
-    // Finalize with anchor constraints first so both anchor position and face orientation
-    // are deterministic at release time.
-    const anchorSnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
-    if (anchorSnap) {
-      if (Math.abs(anchorSnap.rotationDelta) > 0.0001) {
-        const model = placedModelsRef.current.find(m => m.rootNode === root)
-        if (model) {
-          rotateSingleModelPreservingPivot(model, scene, root.rotation.y + anchorSnap.rotationDelta)
-        } else {
-          root.rotation.y += anchorSnap.rotationDelta
+    const rootModelId = (root as any).metadata?.modelId as number | undefined
+
+    // CONNECTION-FACE CONNECTOR SNAP: for models with defined connection faces,
+    // try connector-based alignment first (more precise than perimeter snapping).
+    if (rootModelId !== undefined && SNAP_PROFILE_MESH_INCLUDES.has(rootModelId)) {
+      const myConnectors = getConnectionFaceConnectors(root, scene)
+      if (myConnectors.length > 0) {
+        let bestMatch: {
+          nc: FaceConnector
+          ec: FaceConnector
+          dist: number
+        } | null = null
+        for (const model of placedModelsRef.current) {
+          if (model.rootNode === root) continue
+          const ecList = getConnectionFaceConnectors(model.rootNode, scene)
+          for (const ec of ecList) {
+            for (const nc of myConnectors) {
+              const dist = Vector3.Distance(nc.center, ec.center)
+              if (dist < minSnapDist * 3 && (!bestMatch || dist < bestMatch.dist)) {
+                bestMatch = { nc, ec, dist }
+              }
+            }
+          }
+        }
+
+        if (bestMatch) {
+          // Rotation: align normals face-to-face (skip for free-rotate during drag)
+          const isFreeRotate = modelSupportsFreeRotation(rootModelId)
+          if (!isFreeRotate) {
+            const targetA = Math.atan2(-bestMatch.ec.normal.z, -bestMatch.ec.normal.x)
+            const currentA = Math.atan2(bestMatch.nc.normal.z, bestMatch.nc.normal.x)
+            let rotD = targetA - currentA
+            while (rotD > Math.PI) rotD -= 2 * Math.PI
+            while (rotD < -Math.PI) rotD += 2 * Math.PI
+            if (Math.abs(rotD) > 0.01 && Math.abs(rotD) < Math.PI / 3) {
+              const model = placedModelsRef.current.find(m => m.rootNode === root)
+              if (model) {
+                rotateSingleModelPreservingPivot(model, scene, root.rotation.y + rotD)
+              } else {
+                root.rotation.y += rotD
+              }
+              root.computeWorldMatrix(true)
+            }
+          }
+
+          // Position: recompute connectors after rotation, align centers
+          const rotConns = getConnectionFaceConnectors(root, scene)
+          let mc = rotConns[0]
+          let bd = 1
+          for (const rc of rotConns) {
+            const d = Vector3.Dot(rc.normal, bestMatch.ec.normal)
+            if (d < bd) {
+              bd = d
+              mc = rc
+            }
+          }
+          if (mc) {
+            const dx = bestMatch.ec.center.x - mc.center.x
+            const dz = bestMatch.ec.center.z - mc.center.z
+            if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
+              root.position.x += dx
+              root.position.z += dz
+            }
+          }
+
+          updatePlacedModelBounds(root)
+          triggerHapticFeedback('snap')
+          ensureModelOnGround(root, scene)
+          return
         }
       }
-
-      root.position.x += anchorSnap.offset.x
-      root.position.z += anchorSnap.offset.z
-      updatePlacedModelBounds(root)
-      triggerHapticFeedback('snap')
-      ensureModelOnGround(root, scene)
-      return
     }
 
+    // Step 1: Rotation correction via mesh edge analysis (geometry-based, no OBB/AABB).
+    // Skip rotation correction for free-rotate models — the user controls their angle.
+    const isFreeRotate = modelSupportsFreeRotation(rootModelId)
+    const edgeSnap = isFreeRotate
+      ? null
+      : tryMeshEdgeSnap(root, root.position.clone(), scene, minSnapDist, true)
+    if (edgeSnap && Math.abs(edgeSnap.rotationDelta) > 0.0001) {
+      const model = placedModelsRef.current.find(m => m.rootNode === root)
+      if (model) {
+        rotateSingleModelPreservingPivot(model, scene, root.rotation.y + edgeSnap.rotationDelta)
+      } else {
+        root.rotation.y += edgeSnap.rotationDelta
+      }
+      root.computeWorldMatrix(true)
+    }
+
+    // Step 2: Position correction via mesh perimeter after rotation is applied.
     const snapVec = getSnapVector(root, root.position.clone(), scene, minSnapDist)
-    if (snapVec) {
-      root.position.x += snapVec.x
-      root.position.z += snapVec.z
-      // Update bounds after snapping
+    const snapped = snapVec && (Math.abs(snapVec.x) > 0.001 || Math.abs(snapVec.z) > 0.001)
+    if (snapped) {
+      root.position.x += snapVec!.x
+      root.position.z += snapVec!.z
+    }
+
+    if (edgeSnap || snapped) {
       updatePlacedModelBounds(root)
-      // Trigger haptic feedback for snap
       triggerHapticFeedback('snap')
     }
 
@@ -5608,9 +6147,22 @@ export default function Page() {
         instMax = Vector3.Maximize(instMax, bb.maximumWorld)
       }
 
+      // ANCHOR COMPUTATION: model is at identity pose (origin, rotation.y=0).
+      // Compute anchors now so localPosition/localDirection are in true model-local space.
+      const modelAnchors = computeModelAnchors(instanceRoot, scene, modelId)
+      if (modelAnchors.length > 0) {
+        anchorDataRef.current.set(instanceId, {
+          instanceId,
+          modelId,
+          anchors: modelAnchors,
+          isRoot: ANCHOR_ROOT_MODEL_IDS.has(modelId),
+        })
+      }
+
       // Calculate where to position this model
       const sceneBounds = calculateSceneBounds()
       const gap = 0.1 // Small gap between models to prevent overlap
+      let connectorPlaced = false // Track if anchor-based placement was used
 
       // ACCESSORY PLACEMENT: If this is an accessory, place it on top of a SEAT model
       // (not consoles, partitions, etc.) using bounding-box alignment
@@ -5899,32 +6451,79 @@ export default function Page() {
           }
         }
       } else if (sceneBounds && placedModelsRef.current.length > 0) {
-        // We have existing models - snap edge to edge with small gap
-        if (placementMode === 'left') {
-          // Snap new model's RIGHT edge to scene's LEFT edge with gap
-          const offsetX = sceneBounds.min.x - instMax.x - gap
-          instanceRoot.position.x += offsetX
-        } else if (placementMode === 'alternate') {
-          const totalPlaced = placedModelsRef.current.length
-          if (totalPlaced % 2 === 0) {
-            // Snap to RIGHT with gap
-            const offsetX = sceneBounds.max.x - instMin.x + gap
-            instanceRoot.position.x += offsetX
-          } else {
-            // Snap to LEFT with gap
-            const offsetX = sceneBounds.min.x - instMax.x - gap
-            instanceRoot.position.x += offsetX
+        // ================================================================
+        // ANCHOR-BASED PLACEMENT (deterministic, drift-free)
+        // ================================================================
+        // Model is currently at identity (origin, rotation=0) after centering.
+        // Compute anchors at identity pose so localPosition/localDirection are correct.
+        const newAnchors = computeModelAnchors(instanceRoot, scene, modelId)
+
+        if (newAnchors.length > 0 && anchorDataRef.current.size > 0) {
+          // Find best compatible anchor on an existing model
+          const match = findBestAnchorMatch(
+            instanceId,
+            newAnchors,
+            instanceRoot.position,
+            instanceRoot.rotation.y,
+            Infinity // No distance limit for auto-placement
+          )
+
+          if (match) {
+            // Compute exact transform from anchor frames
+            const snap = computeAnchorSnapTransform(
+              match.newAnchor,
+              match.existAnchor,
+              match.existPos,
+              match.existRotY
+            )
+
+            instanceRoot.rotation.y = snap.rotationY
+            instanceRoot.position.x = snap.position.x
+            instanceRoot.position.z = snap.position.z
+            instanceRoot.computeWorldMatrix(true)
+            clonedMeshes.forEach(m => {
+              m.computeWorldMatrix(true)
+              if ('refreshBoundingInfo' in m) {
+                ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
+              }
+            })
+
+            // Register the connection in the graph
+            addAnchorConnection(
+              match.existInstanceId,
+              match.existAnchor.id,
+              instanceId,
+              match.newAnchor.id
+            )
+            connectorPlaced = true
+
+            // Recompute entire chain from root to eliminate drift
+            recomputeConnectionChain(scene)
           }
-        } else {
-          // Default 'right': Snap new model's LEFT edge to scene's RIGHT edge with gap
-          const offsetX = sceneBounds.max.x - instMin.x + gap
-          instanceRoot.position.x += offsetX
         }
 
-        // Align Z center of new model with Z center of scene
-        const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
-        const instZCenter = (instMin.z + instMax.z) / 2
-        instanceRoot.position.z += sceneZCenter - instZCenter
+        // If no anchor match, try rough AABB placement as fallback
+        if (!connectorPlaced) {
+          if (placementMode === 'left') {
+            const offsetX = sceneBounds.min.x - instMax.x - gap
+            instanceRoot.position.x += offsetX
+          } else if (placementMode === 'alternate') {
+            const totalPlaced = placedModelsRef.current.length
+            if (totalPlaced % 2 === 0) {
+              const offsetX = sceneBounds.max.x - instMin.x + gap
+              instanceRoot.position.x += offsetX
+            } else {
+              const offsetX = sceneBounds.min.x - instMax.x - gap
+              instanceRoot.position.x += offsetX
+            }
+          } else {
+            const offsetX = sceneBounds.max.x - instMin.x + gap
+            instanceRoot.position.x += offsetX
+          }
+          const sceneZCenter = (sceneBounds.min.z + sceneBounds.max.z) / 2
+          const instZCenter = (instMin.z + instMax.z) / 2
+          instanceRoot.position.z += sceneZCenter - instZCenter
+        }
       } else {
         // First model - place at origin
         instanceRoot.position.x = 0
@@ -6040,7 +6639,8 @@ export default function Page() {
       updateBoundingBoxColors(scene, instanceId, [])
 
       // Auto snap newly added model to nearest neighbor
-      if (!isAccessory) {
+      // Skip for connector-placed models — they're already precisely aligned.
+      if (!isAccessory && !connectorPlaced) {
         applyFinalSnap(instanceRoot, scene, { auto: true })
       }
 
@@ -6149,6 +6749,9 @@ export default function Page() {
 
     // Get IDs of removed models
     const removedIds = new Set(modelsToRemove.map(m => m.id))
+
+    // Clean up anchor graph for removed models
+    removedIds.forEach(id => removeInstanceAnchors(id))
 
     // Update refs and state
     placedModelsRef.current = placedModelsRef.current.filter(m => !removedIds.has(m.id))
@@ -6661,6 +7264,8 @@ export default function Page() {
     })
 
     placedModelsRef.current = []
+    anchorDataRef.current.clear()
+    anchorConnectionsRef.current = []
     setPlacedCounts({})
     setSelectedInstanceId(null)
     setSelectedInstanceIds([]) // Clear multi-selection
