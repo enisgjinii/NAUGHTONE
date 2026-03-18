@@ -143,11 +143,11 @@ const SILHOUETTE_HEIGHT_FRACTION = 0.45
 
 type AnchorRole = 'seat-side' | 'table-center'
 
-// Runtime anchor computed from mesh geometry at identity pose
+// Runtime anchor stored in model-local space
 type RuntimeAnchor = {
   id: string
   role: AnchorRole
-  localPosition: Vector3 // model-local (root at origin, rotation=0)
+  localPosition: Vector3 // model-local
   localDirection: Vector3 // outward normal, model-local
 }
 
@@ -167,22 +167,26 @@ type InstanceAnchorData = {
   isRoot: boolean // corner/console pieces are roots
 }
 
-// Which connection-face meshes define anchors for each model.
-// meshNames: mesh name(s) to look for in the GLB.
+// Per-model anchor extraction rules.
+// meshNames: explicit connection-face mesh name(s) when the GLB still has them.
+// strategy: procedural perimeter extraction for special corner modules whose
+// compressed GLBs no longer expose clean helper meshes.
 // role: what kind of connection this anchor provides.
+type AnchorComputationStrategy = 'mesh-clusters' | 'corner-perimeter' | 'wedge-perimeter'
+
 const ANCHOR_MESH_CONFIG = new Map<
   number,
-  { meshNames: string[]; role: AnchorRole }
+  { role: AnchorRole; strategy?: AnchorComputationStrategy; meshNames?: string[] }
 >([
-  [101, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE 45DEG
-  [102, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE LEFT
-  [103, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE MIDDLE
-  [104, { meshNames: ['Solid9'], role: 'seat-side' }], // QUL CONSOLE RIGHT
-  [108, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT 90DEG
-  [109, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT BOOTH
-  [110, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT END LEFT
-  [111, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT END RIGHT
-  [112, { meshNames: ['P3-MOD-240-MIDDLE-DEC008'], role: 'seat-side' }], // QUL SEAT MIDDLE
+  [101, { role: 'seat-side', strategy: 'wedge-perimeter' }], // QUL CONSOLE 45DEG
+  [102, { meshNames: ['Solid1'], role: 'seat-side' }], // QUL CONSOLE LEFT
+  [103, { meshNames: ['Solid008'], role: 'seat-side' }], // QUL CONSOLE MIDDLE
+  [104, { meshNames: ['P3-MOD-240-MIDDLE-DEC002'], role: 'seat-side' }], // QUL CONSOLE RIGHT
+  [108, { role: 'seat-side', strategy: 'corner-perimeter' }], // QUL SEAT 90DEG
+  [109, { meshNames: ['P3-MOD-240-MIDDLE-DEC011'], role: 'seat-side' }], // QUL SEAT BOOTH
+  [110, { meshNames: ['Solid032'], role: 'seat-side' }], // QUL SEAT END LEFT
+  [111, { meshNames: ['P3-MOD-240-MIDDLE-DEC013'], role: 'seat-side' }], // QUL SEAT END RIGHT
+  [112, { meshNames: ['P3-MOD-240-MIDDLE-DEC014'], role: 'seat-side' }], // QUL SEAT MIDDLE
 ])
 
 // Which roles can snap to which
@@ -1767,6 +1771,10 @@ export default function Page() {
     // Trigger haptic feedback for selection
     triggerHapticFeedback('select')
 
+    if (!clickedModel?.isAccessory) {
+      detachAnchorConnectionsForInstances(modelsToSelect)
+    }
+
     if (freeRotateModeRef.current && modelSupportsFreeRotation(clickedModel?.modelId)) {
       rotateDragRef.current = {
         root: foundRoot,
@@ -2789,14 +2797,273 @@ export default function Page() {
     return sampledPoints
   }
 
+  type LocalPerimeterEdge = {
+    start: Vector3
+    end: Vector3
+    midpoint: Vector3
+    tangent: Vector3
+    normal: Vector3
+    length: number
+  }
+
+  const buildLocalPerimeterEdge = (
+    start: Vector3,
+    end: Vector3,
+    center: Vector3
+  ): LocalPerimeterEdge | null => {
+    const delta = end.subtract(start)
+    delta.y = 0
+    const length = Math.hypot(delta.x, delta.z)
+    if (length < 0.01) return null
+
+    const tangent = new Vector3(delta.x / length, 0, delta.z / length)
+    const midpoint = start.add(end).scale(0.5)
+    let normal = new Vector3(-tangent.z, 0, tangent.x)
+    if (Vector3.Dot(normal, midpoint.subtract(center)) < 0) {
+      normal = normal.scale(-1)
+    }
+
+    return {
+      start,
+      end,
+      midpoint,
+      tangent,
+      normal,
+      length,
+    }
+  }
+
+  const getMergedLocalPerimeterEdges = (root: TransformNode, scene: Scene, numSamples: number = 96) => {
+    const localPoints = getLocalMeshPerimeterPoints(root, scene, numSamples)
+    if (localPoints.length < 3) {
+      return {
+        center: null as Vector3 | null,
+        points: localPoints,
+        edges: [] as LocalPerimeterEdge[],
+      }
+    }
+
+    const center = localPoints
+      .reduce((acc, point) => acc.add(point), Vector3.Zero())
+      .scale(1 / localPoints.length)
+
+    const points = [...localPoints].sort(
+      (a, b) => Math.atan2(a.z - center.z, a.x - center.x) - Math.atan2(b.z - center.z, b.x - center.x)
+    )
+
+    const baseEdges = points
+      .map((point, index) => buildLocalPerimeterEdge(point, points[(index + 1) % points.length], center))
+      .filter((edge): edge is LocalPerimeterEdge => !!edge)
+
+    if (baseEdges.length === 0) {
+      return { center, points, edges: [] as LocalPerimeterEdge[] }
+    }
+
+    const mergeDotThreshold = Math.cos((18 * Math.PI) / 180)
+    const mergedEdges: LocalPerimeterEdge[] = []
+    let currentEdge = baseEdges[0]
+
+    for (let index = 1; index < baseEdges.length; index++) {
+      const nextEdge = baseEdges[index]
+      if (Math.abs(Vector3.Dot(currentEdge.tangent, nextEdge.tangent)) >= mergeDotThreshold) {
+        currentEdge =
+          buildLocalPerimeterEdge(currentEdge.start, nextEdge.end, center) ?? currentEdge
+      } else {
+        mergedEdges.push(currentEdge)
+        currentEdge = nextEdge
+      }
+    }
+    mergedEdges.push(currentEdge)
+
+    if (mergedEdges.length > 1) {
+      const first = mergedEdges[0]
+      const last = mergedEdges[mergedEdges.length - 1]
+      if (Math.abs(Vector3.Dot(first.tangent, last.tangent)) >= mergeDotThreshold) {
+        const wrapped = buildLocalPerimeterEdge(last.start, first.end, center)
+        if (wrapped) {
+          mergedEdges[0] = wrapped
+          mergedEdges.pop()
+        }
+      }
+    }
+
+    return {
+      center,
+      points,
+      edges: mergedEdges,
+    }
+  }
+
+  const dedupeRuntimeAnchors = (anchors: RuntimeAnchor[]): RuntimeAnchor[] => {
+    return anchors.filter(
+      (anchor, index) =>
+        !anchors.slice(0, index).some(existing => {
+          const positionGap = Vector3.Distance(existing.localPosition, anchor.localPosition)
+          const directionDot = Vector3.Dot(existing.localDirection, anchor.localDirection)
+          return positionGap < 1 && directionDot > 0.95
+        })
+    )
+  }
+
+  const computeWedgePerimeterAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    role: AnchorRole
+  ): RuntimeAnchor[] => {
+    const { center, edges } = getMergedLocalPerimeterEdges(root, scene)
+    if (!center || edges.length === 0) return []
+
+    const edgeScore = (edge: LocalPerimeterEdge) =>
+      edge.length + Math.abs(edge.normal.x) * 18 + Math.max(0, edge.midpoint.z - center.z) * 0.35
+
+    const candidateEdges = edges.filter(
+      edge => edge.length > 12 && Math.abs(edge.normal.x) > 0.2 && edge.midpoint.z > center.z - 6
+    )
+
+    const leftEdge = [...candidateEdges]
+      .filter(edge => edge.midpoint.x < center.x)
+      .sort((a, b) => edgeScore(b) - edgeScore(a))[0]
+    const rightEdge = [...candidateEdges]
+      .filter(edge => edge.midpoint.x > center.x)
+      .sort((a, b) => edgeScore(b) - edgeScore(a))[0]
+
+    const selectedEdges = [leftEdge, rightEdge].filter((edge): edge is LocalPerimeterEdge => !!edge)
+    if (selectedEdges.length < 2) {
+      edges
+        .slice()
+        .sort((a, b) => edgeScore(b) - edgeScore(a))
+        .forEach(edge => {
+          const sharesDirection = selectedEdges.some(
+            selected => Math.abs(Vector3.Dot(selected.tangent, edge.tangent)) > 0.9
+          )
+          if (sharesDirection) return
+          selectedEdges.push(edge)
+        })
+    }
+
+    return dedupeRuntimeAnchors(
+      selectedEdges.slice(0, 2).map((edge, index) => ({
+        id: `anchor_${index}`,
+        role,
+        localPosition: edge.midpoint.clone(),
+        localDirection: edge.normal.clone(),
+      }))
+    )
+  }
+
+  const computeCornerPerimeterAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    role: AnchorRole
+  ): RuntimeAnchor[] => {
+    const { points, edges } = getMergedLocalPerimeterEdges(root, scene)
+    if (points.length < 3 || edges.length === 0) return []
+
+    const concaveCorner = findConcaveCornerLocal(points)
+    if (!concaveCorner) return []
+
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    points.forEach(point => {
+      minX = Math.min(minX, point.x)
+      maxX = Math.max(maxX, point.x)
+      minZ = Math.min(minZ, point.z)
+      maxZ = Math.max(maxZ, point.z)
+    })
+
+    const cornerTolerance = Math.max(Math.min(maxX - minX, maxZ - minZ) * 0.12, 4)
+
+    const rankedEdges = edges
+      .map(edge => {
+        const cornerDistance = Math.min(
+          Vector3.Distance(edge.start, concaveCorner),
+          Vector3.Distance(edge.end, concaveCorner)
+        )
+        return {
+          edge,
+          score: edge.length * 5 - cornerDistance * 1.2,
+          cornerDistance,
+        }
+      })
+      .filter(candidate => candidate.cornerDistance <= cornerTolerance * 2)
+      .sort((a, b) => b.score - a.score)
+
+    const selectedEdges: LocalPerimeterEdge[] = []
+    for (const candidate of rankedEdges) {
+      const sharesDirection = selectedEdges.some(
+        edge => Math.abs(Vector3.Dot(edge.tangent, candidate.edge.tangent)) > 0.82
+      )
+      if (sharesDirection) continue
+      selectedEdges.push(candidate.edge)
+      if (selectedEdges.length === 2) break
+    }
+
+    if (selectedEdges.length < 2) {
+      edges
+        .slice()
+        .sort((a, b) => b.length - a.length)
+        .forEach(edge => {
+          const sharesDirection = selectedEdges.some(
+            selected => Math.abs(Vector3.Dot(selected.tangent, edge.tangent)) > 0.82
+          )
+          if (sharesDirection) return
+          selectedEdges.push(edge)
+        })
+    }
+
+    return dedupeRuntimeAnchors(
+      selectedEdges.slice(0, 2).map((edge, index) => ({
+        id: `anchor_${index}`,
+        role,
+        localPosition: edge.midpoint.clone(),
+        localDirection: edge.normal.clone(),
+      }))
+    )
+  }
+
+  const clusterPointsXZ = (points: Vector3[], radius: number): Vector3[][] => {
+    const clusters: Vector3[][] = []
+    const assigned = new Set<number>()
+
+    for (let index = 0; index < points.length; index++) {
+      if (assigned.has(index)) continue
+
+      const cluster: Vector3[] = [points[index]]
+      assigned.add(index)
+      const queue = [index]
+
+      while (queue.length > 0) {
+        const currentIndex = queue.shift()
+        if (currentIndex === undefined) continue
+
+        for (let otherIndex = 0; otherIndex < points.length; otherIndex++) {
+          if (assigned.has(otherIndex)) continue
+          const dx = points[currentIndex].x - points[otherIndex].x
+          const dz = points[currentIndex].z - points[otherIndex].z
+          if (Math.hypot(dx, dz) <= radius) {
+            cluster.push(points[otherIndex])
+            assigned.add(otherIndex)
+            queue.push(otherIndex)
+          }
+        }
+      }
+
+      clusters.push(cluster)
+    }
+
+    return clusters
+  }
+
   // ========================================================================
   // ANCHOR SYSTEM: Compute, store, snap, and recompute anchor connections
   // ========================================================================
 
   /**
-   * Compute RuntimeAnchors for a model from its connection-face meshes.
-   * MUST be called when the model is at identity pose (position=origin, rotation.y=0)
-   * so that localPosition/localDirection are in true model-local space.
+   * Compute RuntimeAnchors for a model from its connection-face meshes or
+   * procedural perimeter analysis. Local anchor frames are derived in root-local
+   * space so this remains valid even after the model has moved or rotated.
    */
   const computeModelAnchors = (
     root: TransformNode,
@@ -2806,13 +3073,28 @@ export default function Page() {
     const config = ANCHOR_MESH_CONFIG.get(modelId)
     if (!config) return []
 
+    if (config.strategy === 'corner-perimeter') {
+      return computeCornerPerimeterAnchors(root, scene, config.role)
+    }
+
+    if (config.strategy === 'wedge-perimeter') {
+      return computeWedgePerimeterAnchors(root, scene, config.role)
+    }
+
+    const meshNames = config.meshNames
+    if (!meshNames || meshNames.length === 0) return []
+
     const meshes = scene.meshes.filter(
       m =>
         (m.parent === root || m.parent?.parent === root) &&
         m.isVisible &&
-        config.meshNames.some(name => m.name === name)
+        meshNames.some(name => m.name === name)
     ) as Mesh[]
     if (meshes.length === 0) return []
+
+    root.computeWorldMatrix(true)
+    const inverseRootMatrix = root.getWorldMatrix().clone()
+    inverseRootMatrix.invert()
 
     // Compute model center in XZ from ALL visible meshes (for outward normal direction)
     const allVisible = getVisibleModelMeshes(root, scene)
@@ -2822,15 +3104,25 @@ export default function Page() {
       mMaxZ = -Infinity
     for (const m of allVisible) {
       m.computeWorldMatrix(true)
-      const bb = m.getBoundingInfo().boundingBox
-      if (bb.minimumWorld.x < mMinX) mMinX = bb.minimumWorld.x
-      if (bb.maximumWorld.x > mMaxX) mMaxX = bb.maximumWorld.x
-      if (bb.minimumWorld.z < mMinZ) mMinZ = bb.minimumWorld.z
-      if (bb.maximumWorld.z > mMaxZ) mMaxZ = bb.maximumWorld.z
+      const positions = m.getVerticesData('position')
+      if (!positions) continue
+      const worldMatrix = m.getWorldMatrix()
+      for (let i = 0; i < positions.length; i += 3) {
+        const worldPos = Vector3.TransformCoordinates(
+          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+          worldMatrix
+        )
+        const rootLocalPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+        if (rootLocalPos.x < mMinX) mMinX = rootLocalPos.x
+        if (rootLocalPos.x > mMaxX) mMaxX = rootLocalPos.x
+        if (rootLocalPos.z < mMinZ) mMinZ = rootLocalPos.z
+        if (rootLocalPos.z > mMaxZ) mMaxZ = rootLocalPos.z
+      }
     }
+    if (!Number.isFinite(mMinX) || !Number.isFinite(mMinZ)) return []
     const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
 
-    // Collect all connection-face vertices in world space (which IS local space at identity)
+    // Collect all connection-face vertices in root-local space.
     const allVerts: Vector3[] = []
     for (const mesh of meshes) {
       mesh.computeWorldMatrix(true)
@@ -2842,7 +3134,8 @@ export default function Page() {
           new Vector3(positions[i], positions[i + 1], positions[i + 2]),
           wm
         )
-        allVerts.push(new Vector3(wp.x, 0, wp.z))
+        const rootLocalPos = Vector3.TransformCoordinates(wp, inverseRootMatrix)
+        allVerts.push(new Vector3(rootLocalPos.x, 0, rootLocalPos.z))
       }
     }
     if (allVerts.length < 3) return []
@@ -3056,6 +3349,79 @@ export default function Page() {
     anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
       c => c.fromInstanceId !== instanceId && c.toInstanceId !== instanceId
     )
+  }
+
+  const detachAnchorConnectionsForInstances = (instanceIds: string[]) => {
+    if (instanceIds.length === 0) return
+    const instanceIdSet = new Set(instanceIds)
+    anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
+      c => !instanceIdSet.has(c.fromInstanceId) && !instanceIdSet.has(c.toInstanceId)
+    )
+  }
+
+  const ensureInstanceAnchorData = (
+    root: TransformNode,
+    scene: Scene
+  ): InstanceAnchorData | null => {
+    const instanceId = root.name
+    const existing = anchorDataRef.current.get(instanceId)
+    if (existing && existing.anchors.length > 0) {
+      return existing
+    }
+
+    const placedModel = placedModelsRef.current.find(model => model.id === instanceId)
+    if (!placedModel) return null
+
+    const anchors = computeModelAnchors(root, scene, placedModel.modelId)
+    if (anchors.length === 0) return null
+
+    const anchorData = {
+      instanceId,
+      modelId: placedModel.modelId,
+      anchors,
+      isRoot: ANCHOR_ROOT_MODEL_IDS.has(placedModel.modelId),
+    }
+    anchorDataRef.current.set(instanceId, anchorData)
+    return anchorData
+  }
+
+  const tryRuntimeAnchorSnap = (
+    root: TransformNode,
+    scene: Scene,
+    maxDist: number
+  ): {
+    position: Vector3
+    rotationY: number
+    match: NonNullable<ReturnType<typeof findBestAnchorMatch>>
+  } | null => {
+    const anchorData = ensureInstanceAnchorData(root, scene)
+    if (!anchorData) return null
+
+    placedModelsRef.current.forEach(model => {
+      ensureInstanceAnchorData(model.rootNode, scene)
+    })
+
+    const match = findBestAnchorMatch(
+      root.name,
+      anchorData.anchors,
+      root.position.clone(),
+      root.rotation.y,
+      maxDist
+    )
+    if (!match) return null
+
+    const snap = computeAnchorSnapTransform(
+      match.newAnchor,
+      match.existAnchor,
+      match.existPos,
+      match.existRotY
+    )
+
+    return {
+      position: snap.position,
+      rotationY: snap.rotationY,
+      match,
+    }
   }
 
   /**
@@ -4438,13 +4804,41 @@ export default function Page() {
       return
     }
 
-    const rootModelId = (root as any).metadata?.modelId as number | undefined
+    const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
+    if (runtimeAnchorSnap) {
+      root.rotation.y = runtimeAnchorSnap.rotationY
+      root.position.x = runtimeAnchorSnap.position.x
+      root.position.z = runtimeAnchorSnap.position.z
+      root.computeWorldMatrix(true)
+
+      scene.meshes
+        .filter(m => m.parent === root || m.parent?.parent === root)
+        .forEach(m => {
+          m.computeWorldMatrix(true)
+          if (m.refreshBoundingInfo) {
+            m.refreshBoundingInfo({ applySkeleton: false })
+          }
+        })
+
+      addAnchorConnection(
+        runtimeAnchorSnap.match.existInstanceId,
+        runtimeAnchorSnap.match.existAnchor.id,
+        root.name,
+        runtimeAnchorSnap.match.newAnchor.id
+      )
+
+      recomputeConnectionChain(scene)
+      updatePlacedModelBounds(root)
+      ensureModelOnGround(root, scene)
+      triggerHapticFeedback('snap')
+      return
+    }
 
     // Step 1: Rotation correction via mesh edge analysis (geometry-based, no OBB/AABB).
     // We run this for ALL models (even free-rotate ones) because if they are pushed
     // close enough to have matching edges, they should mate flush.
     const edgeSnap = tryMeshEdgeSnap(root, root.position.clone(), scene, minSnapDist, true)
-    
+
     if (edgeSnap && Math.abs(edgeSnap.rotationDelta) > 0.0001) {
       const model = placedModelsRef.current.find(m => m.rootNode === root)
       if (model) {
