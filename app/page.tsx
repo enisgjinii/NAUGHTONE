@@ -116,13 +116,20 @@ const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
 const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
 const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 const CORNER_PIVOT_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
-const FLUSH_EDGE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
+const FLUSH_EDGE_SNAP_MODEL_IDS = new Set([101, 102, 103, 104, 108, 109, 110, 111, 112]) // QUL modules
 const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
   [101, ['OAK', '13 - DEFAULT']],
 ])
 const SNAP_PROFILE_MESH_INCLUDES = new Map<number, string[]>([
   [101, ['Solid9']],
+  [102, ['Solid1']],
+  [103, ['Solid008']],
+  [104, ['P3-MOD-240-MIDDLE-DEC002']],
   [108, ['P3-MOD-240-MIDDLE-DEC008']],
+  [109, ['P3-MOD-240-MIDDLE-DEC011']],
+  [110, ['Solid032']],
+  [111, ['P3-MOD-240-MIDDLE-DEC013']],
+  [112, ['P3-MOD-240-MIDDLE-DEC014']],
 ])
 const SILHOUETTE_HEIGHT_FRACTION = 0.45
 
@@ -2783,132 +2790,6 @@ export default function Page() {
   }
 
   // ========================================================================
-  // Connection-face connector system for precise QUL model auto-placement.
-  // Each connector represents a connection face: a center point + outward normal.
-  // ========================================================================
-  type FaceConnector = { center: Vector3; normal: Vector3 }
-
-  const getConnectionFaceConnectors = (
-    root: TransformNode,
-    scene: Scene
-  ): FaceConnector[] => {
-    const modelId = (root as any).metadata?.modelId as number | undefined
-    if (!modelId || !SNAP_PROFILE_MESH_INCLUDES.has(modelId)) return []
-
-    const meshNames = SNAP_PROFILE_MESH_INCLUDES.get(modelId)!
-    const matchingMeshes = scene.meshes.filter(
-      m =>
-        (m.parent === root || m.parent?.parent === root) &&
-        m.isVisible &&
-        meshNames.some(name => m.name === name)
-    ) as Mesh[]
-    if (matchingMeshes.length === 0) return []
-
-    // Compute model center in XZ from all visible meshes for outward normal direction
-    const allVisible = getVisibleModelMeshes(root, scene)
-    let mMinX = Infinity,
-      mMaxX = -Infinity,
-      mMinZ = Infinity,
-      mMaxZ = -Infinity
-    for (const m of allVisible) {
-      const bb = m.getBoundingInfo().boundingBox
-      if (bb.minimumWorld.x < mMinX) mMinX = bb.minimumWorld.x
-      if (bb.maximumWorld.x > mMaxX) mMaxX = bb.maximumWorld.x
-      if (bb.minimumWorld.z < mMinZ) mMinZ = bb.minimumWorld.z
-      if (bb.maximumWorld.z > mMaxZ) mMaxZ = bb.maximumWorld.z
-    }
-    const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
-
-    const connectors: FaceConnector[] = []
-
-    for (const mesh of matchingMeshes) {
-      mesh.computeWorldMatrix(true)
-      const positions = mesh.getVerticesData('position')
-      if (!positions || positions.length < 9) continue
-
-      const wm = mesh.getWorldMatrix()
-
-      // Collect world XZ positions
-      const worldXZ: Vector3[] = []
-      for (let i = 0; i < positions.length; i += 3) {
-        const wp = Vector3.TransformCoordinates(
-          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
-          wm
-        )
-        worldXZ.push(new Vector3(wp.x, 0, wp.z))
-      }
-      if (worldXZ.length < 3) continue
-
-      // Cluster vertices by XZ proximity to separate disjoint parts
-      // (e.g. one mesh named Solid9 with left + right connection faces)
-      const clusters = clusterPointsXZ(worldXZ, 0.25)
-
-      for (const cluster of clusters) {
-        if (cluster.length < 3) continue
-
-        // Centroid
-        const cx = cluster.reduce((s, p) => s + p.x, 0) / cluster.length
-        const cz = cluster.reduce((s, p) => s + p.z, 0) / cluster.length
-        const center = new Vector3(cx, 0, cz)
-
-        // Face edge direction: between two most distant points
-        let maxD = 0,
-          bp1 = cluster[0],
-          bp2 = cluster[1]
-        const step = Math.max(1, Math.floor(cluster.length / 40))
-        for (let i = 0; i < cluster.length; i += step) {
-          for (let j = i + 1; j < cluster.length; j += step) {
-            const d = Vector3.Distance(cluster[i], cluster[j])
-            if (d > maxD) {
-              maxD = d
-              bp1 = cluster[i]
-              bp2 = cluster[j]
-            }
-          }
-        }
-        if (maxD < 0.01) continue
-
-        const edgeDir = bp2.subtract(bp1).normalize()
-        // Normal = perpendicular to edge in XZ plane
-        let normal = new Vector3(-edgeDir.z, 0, edgeDir.x)
-        // Ensure outward (away from model center)
-        if (Vector3.Dot(normal, center.subtract(modelCenter)) < 0) normal = normal.scale(-1)
-
-        connectors.push({ center, normal })
-      }
-    }
-
-    return connectors
-  }
-
-  // Cluster points in XZ by proximity (simple BFS / DBSCAN-style)
-  const clusterPointsXZ = (points: Vector3[], radius: number): Vector3[][] => {
-    const clusters: Vector3[][] = []
-    const assigned = new Set<number>()
-
-    for (let i = 0; i < points.length; i++) {
-      if (assigned.has(i)) continue
-      const cluster = [points[i]]
-      assigned.add(i)
-
-      const queue = [i]
-      while (queue.length > 0) {
-        const cur = queue.shift()!
-        for (let j = 0; j < points.length; j++) {
-          if (assigned.has(j)) continue
-          if (Vector3.Distance(points[cur], points[j]) < radius) {
-            cluster.push(points[j])
-            assigned.add(j)
-            queue.push(j)
-          }
-        }
-      }
-      clusters.push(cluster)
-    }
-    return clusters
-  }
-
-  // ========================================================================
   // ANCHOR SYSTEM: Compute, store, snap, and recompute anchor connections
   // ========================================================================
 
@@ -4559,83 +4440,11 @@ export default function Page() {
 
     const rootModelId = (root as any).metadata?.modelId as number | undefined
 
-    // CONNECTION-FACE CONNECTOR SNAP: for models with defined connection faces,
-    // try connector-based alignment first (more precise than perimeter snapping).
-    if (rootModelId !== undefined && SNAP_PROFILE_MESH_INCLUDES.has(rootModelId)) {
-      const myConnectors = getConnectionFaceConnectors(root, scene)
-      if (myConnectors.length > 0) {
-        let bestMatch: {
-          nc: FaceConnector
-          ec: FaceConnector
-          dist: number
-        } | null = null
-        for (const model of placedModelsRef.current) {
-          if (model.rootNode === root) continue
-          const ecList = getConnectionFaceConnectors(model.rootNode, scene)
-          for (const ec of ecList) {
-            for (const nc of myConnectors) {
-              const dist = Vector3.Distance(nc.center, ec.center)
-              if (dist < minSnapDist * 3 && (!bestMatch || dist < bestMatch.dist)) {
-                bestMatch = { nc, ec, dist }
-              }
-            }
-          }
-        }
-
-        if (bestMatch) {
-          // Rotation: align normals face-to-face (skip for free-rotate during drag)
-          const isFreeRotate = modelSupportsFreeRotation(rootModelId)
-          if (!isFreeRotate) {
-            const targetA = Math.atan2(-bestMatch.ec.normal.z, -bestMatch.ec.normal.x)
-            const currentA = Math.atan2(bestMatch.nc.normal.z, bestMatch.nc.normal.x)
-            let rotD = targetA - currentA
-            while (rotD > Math.PI) rotD -= 2 * Math.PI
-            while (rotD < -Math.PI) rotD += 2 * Math.PI
-            if (Math.abs(rotD) > 0.01 && Math.abs(rotD) < Math.PI / 3) {
-              const model = placedModelsRef.current.find(m => m.rootNode === root)
-              if (model) {
-                rotateSingleModelPreservingPivot(model, scene, root.rotation.y + rotD)
-              } else {
-                root.rotation.y += rotD
-              }
-              root.computeWorldMatrix(true)
-            }
-          }
-
-          // Position: recompute connectors after rotation, align centers
-          const rotConns = getConnectionFaceConnectors(root, scene)
-          let mc = rotConns[0]
-          let bd = 1
-          for (const rc of rotConns) {
-            const d = Vector3.Dot(rc.normal, bestMatch.ec.normal)
-            if (d < bd) {
-              bd = d
-              mc = rc
-            }
-          }
-          if (mc) {
-            const dx = bestMatch.ec.center.x - mc.center.x
-            const dz = bestMatch.ec.center.z - mc.center.z
-            if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
-              root.position.x += dx
-              root.position.z += dz
-            }
-          }
-
-          updatePlacedModelBounds(root)
-          triggerHapticFeedback('snap')
-          ensureModelOnGround(root, scene)
-          return
-        }
-      }
-    }
-
     // Step 1: Rotation correction via mesh edge analysis (geometry-based, no OBB/AABB).
-    // Skip rotation correction for free-rotate models — the user controls their angle.
-    const isFreeRotate = modelSupportsFreeRotation(rootModelId)
-    const edgeSnap = isFreeRotate
-      ? null
-      : tryMeshEdgeSnap(root, root.position.clone(), scene, minSnapDist, true)
+    // We run this for ALL models (even free-rotate ones) because if they are pushed
+    // close enough to have matching edges, they should mate flush.
+    const edgeSnap = tryMeshEdgeSnap(root, root.position.clone(), scene, minSnapDist, true)
+    
     if (edgeSnap && Math.abs(edgeSnap.rotationDelta) > 0.0001) {
       const model = placedModelsRef.current.find(m => m.rootNode === root)
       if (model) {
