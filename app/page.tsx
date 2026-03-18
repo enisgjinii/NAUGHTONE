@@ -883,6 +883,11 @@ export default function Page() {
     return `/thumbnails/${folder}/${stem}.png`
   }
 
+  // Some models have locally updated GLBs whose baked PNG thumbnails are stale.
+  // For these, prefer live generated thumbnails so the catalog always shows the
+  // full current mesh set instead of an old render.
+  const LIVE_MODEL_THUMBNAIL_IDS = new Set([101]) // QUL CONSOLE 45DEG
+
   // Hard-coded accessory IDs (matching products.json)
   const ACCESSORY_IDS = new Set([106]) // QUL POWER
 
@@ -909,7 +914,9 @@ export default function Page() {
         code: productMeta?.code,
         line: 'product1' as const,
         file: `models-compressed/${file}`,
-        thumbnail: getThumbnailPath(`models-compressed/${file}`),
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
+          ? undefined
+          : getThumbnailPath(`models-compressed/${file}`),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -927,7 +934,9 @@ export default function Page() {
         code: productMeta?.code,
         line: 'product2' as const,
         file: `models-compressed/${file}`,
-        thumbnail: getThumbnailPath(`models-compressed/${file}`),
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
+          ? undefined
+          : getThumbnailPath(`models-compressed/${file}`),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
