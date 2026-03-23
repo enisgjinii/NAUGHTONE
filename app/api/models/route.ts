@@ -23,6 +23,7 @@ type ProductEntry = {
 }
 
 const staticProductsRecord = staticProductsData as Record<string, ProductEntry>
+const LIVE_MODEL_THUMBNAIL_IDS = new Set([101, 108])
 
 const getThumbnailPath = (file: string): string | undefined => {
   if (!file) return undefined
@@ -73,14 +74,15 @@ export async function GET() {
         ...staticProductsRecord[String(id)],
         ...productsRecord[String(id)],
       }
+      const resolvedFile = productMeta?.file || `${MODELS_BASE_DIR}/${file}`
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
         code: productMeta?.code || undefined,
         dimensions: productMeta?.dimensions || '',
         line: 'product1',
-        file: `${MODELS_BASE_DIR}/${file}`,
-        thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
+        file: resolvedFile,
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id) ? undefined : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? false,
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -94,14 +96,15 @@ export async function GET() {
         ...staticProductsRecord[String(id)],
         ...productsRecord[String(id)],
       }
+      const resolvedFile = productMeta?.file || `${MODELS_BASE_DIR}/${file}`
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
         code: productMeta?.code || undefined,
         dimensions: productMeta?.dimensions || '',
         line: 'product2',
-        file: `${MODELS_BASE_DIR}/${file}`,
-        thumbnail: getThumbnailPath(`${MODELS_BASE_DIR}/${file}`),
+        file: resolvedFile,
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id) ? undefined : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? false,
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,

@@ -21,6 +21,7 @@ import {
   Plane,
   Matrix,
   Ray,
+  Quaternion,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
@@ -94,7 +95,7 @@ interface SurfaceHit {
 // Store model templates
 const modelTemplates: Map<
   number,
-  { meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 } }
+  { meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 }; sourcePath: string }
 > = new Map()
 
 // Preloaded textures cache
@@ -115,22 +116,12 @@ const SINGLE_SELECTION_COLOR = new Color3(0, 0.6, 1)
 const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
 const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
 const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
-const CORNER_PIVOT_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
-const FLUSH_EDGE_SNAP_MODEL_IDS = new Set([101, 102, 103, 104, 108, 109, 110, 111, 112]) // QUL modules
+// Reserved for true elbow/corner modules whose rotation should preserve an inner corner pivot.
+const CORNER_PIVOT_MODEL_IDS = new Set<number>()
 const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
   [101, ['OAK', '13 - DEFAULT']],
 ])
-const SNAP_PROFILE_MESH_INCLUDES = new Map<number, string[]>([
-  [101, ['Solid9']],
-  [102, ['Solid1']],
-  [103, ['Solid008']],
-  [104, ['P3-MOD-240-MIDDLE-DEC002']],
-  [108, ['P3-MOD-240-MIDDLE-DEC008']],
-  [109, ['P3-MOD-240-MIDDLE-DEC011']],
-  [110, ['Solid032']],
-  [111, ['P3-MOD-240-MIDDLE-DEC013']],
-  [112, ['P3-MOD-240-MIDDLE-DEC014']],
-])
+const SNAP_PROFILE_MESH_INCLUDES = new Map<number, string[]>([])
 const SILHOUETTE_HEIGHT_FRACTION = 0.45
 
 // ========================================================================
@@ -149,6 +140,7 @@ type RuntimeAnchor = {
   role: AnchorRole
   localPosition: Vector3 // model-local
   localDirection: Vector3 // outward normal, model-local
+  surfaceInset?: number
 }
 
 // Connection graph edge
@@ -177,17 +169,7 @@ type AnchorComputationStrategy = 'mesh-clusters' | 'corner-perimeter' | 'wedge-p
 const ANCHOR_MESH_CONFIG = new Map<
   number,
   { role: AnchorRole; strategy?: AnchorComputationStrategy; meshNames?: string[] }
->([
-  [101, { role: 'seat-side', strategy: 'wedge-perimeter' }], // QUL CONSOLE 45DEG
-  [102, { meshNames: ['Solid1'], role: 'seat-side' }], // QUL CONSOLE LEFT
-  [103, { meshNames: ['Solid008'], role: 'seat-side' }], // QUL CONSOLE MIDDLE
-  [104, { meshNames: ['P3-MOD-240-MIDDLE-DEC002'], role: 'seat-side' }], // QUL CONSOLE RIGHT
-  [108, { role: 'seat-side', strategy: 'corner-perimeter' }], // QUL SEAT 90DEG
-  [109, { meshNames: ['P3-MOD-240-MIDDLE-DEC011'], role: 'seat-side' }], // QUL SEAT BOOTH
-  [110, { meshNames: ['Solid032'], role: 'seat-side' }], // QUL SEAT END LEFT
-  [111, { meshNames: ['P3-MOD-240-MIDDLE-DEC013'], role: 'seat-side' }], // QUL SEAT END RIGHT
-  [112, { meshNames: ['P3-MOD-240-MIDDLE-DEC014'], role: 'seat-side' }], // QUL SEAT MIDDLE
-])
+>([])
 
 // Which roles can snap to which
 const ANCHOR_ROLE_COMPAT: Record<AnchorRole, AnchorRole[]> = {
@@ -197,7 +179,63 @@ const ANCHOR_ROLE_COMPAT: Record<AnchorRole, AnchorRole[]> = {
 
 // Root model IDs — corner/console pieces that act as the reference frame.
 // Chain recomputation always starts from a root.
-const ANCHOR_ROOT_MODEL_IDS = new Set([101, 102, 103, 104])
+const ANCHOR_ROOT_MODEL_IDS = new Set([101, 102, 103, 104, 108])
+const TABLE_CENTER_PROVIDER_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
+const TABLE_CENTER_ATTACH_MODEL_IDS = new Set([113, 114]) // QUL TABLE BOOTH / FOCUS
+const QUILL_CORNER_MODEL_IDS = new Set([101, 108])
+const QUILL_CORNER_BOUNDS_ANCHOR_SPECS = new Map<
+  number,
+  { positionXRatio: number; positionZRatio: number; directionX: number; directionZ: number }
+>([
+  // Ratios are relative to half extents so anchors stay stable if source bounds shift slightly.
+  [101, { positionXRatio: 0.77, positionZRatio: 0.1, directionX: 0.95, directionZ: 0.31 }],
+  [108, { positionXRatio: 0.655, positionZRatio: 0.2, directionX: 0.672, directionZ: 0.74 }],
+])
+const QUILL_LINEAR_ANCHOR_SIDES = new Map<number, ('left' | 'right')[]>([
+  [102, ['right']], // QUL CONSOLE LEFT
+  [103, ['left', 'right']], // QUL CONSOLE MIDDLE
+  [104, ['left']], // QUL CONSOLE RIGHT
+  [109, ['left', 'right']], // QUL SEAT BOOTH
+  [110, ['right']], // QUL SEAT END LEFT
+  [111, ['left']], // QUL SEAT END RIGHT
+  [112, ['left', 'right']], // QUL SEAT MIDDLE
+])
+const QUILL_SEAM_ANCHOR_OFFSETS = new Map<number, Partial<Record<string, number>>>([
+  [101, { left: 0, right: 0 }],
+  [102, { right: 0 }],
+  [103, { left: 0, right: 0 }],
+  [104, { left: 0 }],
+  [108, { left: 0, right: 0 }],
+  [109, { left: 0, right: 0 }],
+  [110, { right: 0 }],
+  [111, { left: 0 }],
+  [112, { left: 0, right: 0 }],
+])
+const QUILL_PAIR_SNAP_OFFSETS = new Map<string, number>([
+  ['101:108', 0.006],
+  ['108:101', 0.006],
+])
+const QUILL_DYNAMIC_CLEARANCE_MODEL_IDS = new Set<number>([101, 108])
+
+const getProductNameLower = (modelId?: number | null) =>
+  typeof modelId === 'number' ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || '' : ''
+
+const isQuillModel = (modelId?: number | null) =>
+  typeof modelId === 'number' && modelId >= 101
+
+const isReferenceRootModel = (modelId?: number | null) => {
+  if (!isQuillModel(modelId)) return false
+  if (typeof modelId !== 'number') return false
+  if (ANCHOR_ROOT_MODEL_IDS.has(modelId)) return true
+
+  const name = getProductNameLower(modelId)
+  return (
+    name.includes('console') ||
+    name.includes('90deg') ||
+    name.includes('full left') ||
+    name.includes('full right')
+  )
+}
 
 // Rotate a Vector3 around Y axis by angle (Babylon left-handed convention)
 const rotateAroundY = (v: Vector3, angle: number): Vector3 => {
@@ -886,7 +924,7 @@ export default function Page() {
   // Some models have locally updated GLBs whose baked PNG thumbnails are stale.
   // For these, prefer live generated thumbnails so the catalog always shows the
   // full current mesh set instead of an old render.
-  const LIVE_MODEL_THUMBNAIL_IDS = new Set([101]) // QUL CONSOLE 45DEG
+  const LIVE_MODEL_THUMBNAIL_IDS = new Set([101, 108]) // QUL CONSOLE 45DEG / QUL SEAT 90DEG
 
   // Hard-coded accessory IDs (matching products.json)
   const ACCESSORY_IDS = new Set([106]) // QUL POWER
@@ -907,16 +945,17 @@ export default function Page() {
       const id = index + 1
       const filename = file.replace('P4/', '')
       const productMeta = productsMetadataRecord[String(id)]
+      const resolvedFile = productMeta?.file || `models-compressed/${file}`
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: productMeta?.dimensions || '',
         code: productMeta?.code,
         line: 'product1' as const,
-        file: `models-compressed/${file}`,
+        file: resolvedFile,
         thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
           ? undefined
-          : getThumbnailPath(`models-compressed/${file}`),
+          : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -927,16 +966,17 @@ export default function Page() {
       const id = 101 + index
       const filename = file.replace('P3/', '')
       const productMeta = productsMetadataRecord[String(id)]
+      const resolvedFile = productMeta?.file || `models-compressed/${file}`
       return {
         id,
         name: productMeta?.name || filename.replace('.glb', '').replace(/-/g, ' '),
         dimensions: productMeta?.dimensions || '',
         code: productMeta?.code,
         line: 'product2' as const,
-        file: `models-compressed/${file}`,
+        file: resolvedFile,
         thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
           ? undefined
-          : getThumbnailPath(`models-compressed/${file}`),
+          : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -2311,6 +2351,382 @@ export default function Page() {
     ]
   }
 
+  // ============================================================
+  // OBB + SAT SNAPPING SYSTEM
+  // ============================================================
+
+  /** 2D OBB projected onto XZ floor plane */
+  type OBBFloor2D = {
+    center: { x: number; z: number }
+    axes: [{ x: number; z: number }, { x: number; z: number }]
+    halfExtents: [number, number]
+    corners: { x: number; z: number }[]
+    rotationY: number
+  }
+
+  type SATAxisResult = {
+    axis: { x: number; z: number }
+    depth: number // positive = overlap, negative = gap
+    perpOverlap: number // overlap on perpendicular axis (contact area)
+    sourceOBB: 'A' | 'B'
+  }
+
+  type OBBSnapCandidate = {
+    snapX: number
+    snapZ: number
+    rotationDelta: number
+    score: number
+    type: 'face' | 'edge' | 'corner'
+  }
+
+  /** Project a 3D OBB down to a 2D floor rectangle on XZ plane */
+  const projectOBBToFloor2D = (
+    obb: NonNullable<ReturnType<typeof getOBBData>>,
+    offset: Vector3 = Vector3.Zero()
+  ): OBBFloor2D => {
+    const cx = obb.center.x + offset.x
+    const cz = obb.center.z + offset.z
+    // axes[0] = local X in world, axes[2] = local Z in world
+    const ax0 = { x: obb.axes[0].x, z: obb.axes[0].z }
+    const ax1 = { x: obb.axes[2].x, z: obb.axes[2].z }
+    const he0 = obb.halfExtents.x
+    const he1 = obb.halfExtents.z
+    // Floor corners (indices 0-3 from getOBBData)
+    const corners = obb.corners.slice(0, 4).map(c => ({
+      x: c.x + offset.x,
+      z: c.z + offset.z,
+    }))
+    return { center: { x: cx, z: cz }, axes: [ax0, ax1], halfExtents: [he0, he1], corners, rotationY: obb.rotationY }
+  }
+
+  /** Core 2D SAT test between two floor OBBs. Returns per-axis results. */
+  const satTestOBB2D = (
+    a: OBBFloor2D,
+    b: OBBFloor2D,
+    maxGap: number
+  ): { separated: boolean; axisResults: SATAxisResult[] } => {
+    const allAxes: { ax: { x: number; z: number }; src: 'A' | 'B' }[] = [
+      { ax: a.axes[0], src: 'A' },
+      { ax: a.axes[1], src: 'A' },
+      { ax: b.axes[0], src: 'B' },
+      { ax: b.axes[1], src: 'B' },
+    ]
+    const results: SATAxisResult[] = []
+
+    for (const { ax, src } of allAxes) {
+      // Project all corners of A and B onto this axis
+      let minA = Infinity, maxA = -Infinity
+      let minB = Infinity, maxB = -Infinity
+      for (const c of a.corners) {
+        const p = c.x * ax.x + c.z * ax.z
+        if (p < minA) minA = p
+        if (p > maxA) maxA = p
+      }
+      for (const c of b.corners) {
+        const p = c.x * ax.x + c.z * ax.z
+        if (p < minB) minB = p
+        if (p > maxB) maxB = p
+      }
+      // depth > 0 → overlap, depth < 0 → gap
+      const depth = Math.min(maxA, maxB) - Math.max(minA, minB)
+      if (depth < -maxGap) return { separated: true, axisResults: results }
+
+      // Perpendicular overlap (contact area along the perpendicular direction)
+      const perp = { x: -ax.z, z: ax.x }
+      let pMinA = Infinity, pMaxA = -Infinity
+      let pMinB = Infinity, pMaxB = -Infinity
+      for (const c of a.corners) {
+        const p = c.x * perp.x + c.z * perp.z
+        if (p < pMinA) pMinA = p
+        if (p > pMaxA) pMaxA = p
+      }
+      for (const c of b.corners) {
+        const p = c.x * perp.x + c.z * perp.z
+        if (p < pMinB) pMinB = p
+        if (p > pMaxB) pMaxB = p
+      }
+      const perpOverlap = Math.min(pMaxA, pMaxB) - Math.max(pMinA, pMinB)
+
+      results.push({ axis: ax, depth, perpOverlap, sourceOBB: src })
+    }
+    return { separated: false, axisResults: results }
+  }
+
+  /** Find snap candidates between two 2D floor OBBs using SAT results */
+  const findOBBSnapCandidates = (
+    draggedOBB: OBBFloor2D,
+    targetOBB: OBBFloor2D,
+    maxDist: number
+  ): OBBSnapCandidate[] => {
+    const sat = satTestOBB2D(draggedOBB, targetOBB, maxDist)
+    if (sat.separated) return []
+
+    const candidates: OBBSnapCandidate[] = []
+    const results = sat.axisResults
+
+    // Classify axes: gaps (small negative depth) vs overlaps (positive depth)
+    const gaps = results.filter(r => r.depth < 0 && r.depth >= -maxDist)
+    const overlaps = results.filter(r => r.depth >= 0)
+
+    // === FACE-TO-FACE SNAP (1 gap axis, all others overlap) ===
+    if (gaps.length === 1 && overlaps.length >= 2) {
+      const gap = gaps[0]
+      if (gap.perpOverlap > 0.02) {
+        // Determine snap direction: move dragged toward target along gap axis
+        const projCenterA = draggedOBB.center.x * gap.axis.x + draggedOBB.center.z * gap.axis.z
+        const projCenterB = targetOBB.center.x * gap.axis.x + targetOBB.center.z * gap.axis.z
+        const sign = projCenterA < projCenterB ? 1 : -1
+        const gapMag = Math.abs(gap.depth) // depth is negative for gap
+
+        const snapX = gap.axis.x * gapMag * sign
+        const snapZ = gap.axis.z * gapMag * sign
+
+        // Score: contact area ratio + proximity
+        const minEdgeLen = Math.min(
+          draggedOBB.halfExtents[0] * 2,
+          draggedOBB.halfExtents[1] * 2,
+          targetOBB.halfExtents[0] * 2,
+          targetOBB.halfExtents[1] * 2
+        )
+        const contactRatio = Math.min(gap.perpOverlap / Math.max(minEdgeLen, 0.01), 1)
+        const proximityScore = 1 - gapMag / Math.max(maxDist, 0.001)
+        const score = 15 + contactRatio * 5 + proximityScore * 3
+
+        candidates.push({ snapX, snapZ, rotationDelta: 0, score, type: 'face' })
+      }
+    }
+
+    // === EDGE-TO-EDGE SNAP (2 gap axes, 2 overlaps) ===
+    if (gaps.length === 2 && overlaps.length >= 1) {
+      // Snap along the axis with the smallest gap
+      const sorted = [...gaps].sort((a, b) => Math.abs(a.depth) - Math.abs(b.depth))
+      const primaryGap = sorted[0]
+
+      const projCenterA = draggedOBB.center.x * primaryGap.axis.x + draggedOBB.center.z * primaryGap.axis.z
+      const projCenterB = targetOBB.center.x * primaryGap.axis.x + targetOBB.center.z * primaryGap.axis.z
+      const sign = projCenterA < projCenterB ? 1 : -1
+      const gapMag = Math.abs(primaryGap.depth)
+
+      const snapX = primaryGap.axis.x * gapMag * sign
+      const snapZ = primaryGap.axis.z * gapMag * sign
+
+      const proximityScore = 1 - gapMag / Math.max(maxDist, 0.001)
+      const score = 8 + proximityScore * 3
+
+      candidates.push({ snapX, snapZ, rotationDelta: 0, score, type: 'edge' })
+    }
+
+    // === CORNER-TO-CORNER SNAP (closest floor corners) ===
+    for (const cA of draggedOBB.corners) {
+      for (const cB of targetOBB.corners) {
+        const dx = cB.x - cA.x
+        const dz = cB.z - cA.z
+        const dist = Math.hypot(dx, dz)
+        if (dist < maxDist && dist > 0.001) {
+          const score = 3 + (1 - dist / maxDist) * 2
+          candidates.push({ snapX: dx, snapZ: dz, rotationDelta: 0, score, type: 'corner' })
+        }
+      }
+    }
+
+    return candidates.sort((a, b) => b.score - a.score)
+  }
+
+  /** Compute auto-rotation to align OBB axes between dragged and target model */
+  const computeOBBAutoRotation = (
+    draggedOBB: NonNullable<ReturnType<typeof getOBBData>>,
+    targetOBB: NonNullable<ReturnType<typeof getOBBData>>,
+    maxRotationRad: number
+  ): { rotationDelta: number; score: number } | null => {
+    // Compare 2 horizontal axes of each OBB (4 pairings)
+    const dAxes = [
+      new Vector3(draggedOBB.axes[0].x, 0, draggedOBB.axes[0].z),
+      new Vector3(draggedOBB.axes[2].x, 0, draggedOBB.axes[2].z),
+    ]
+    const tAxes = [
+      new Vector3(targetOBB.axes[0].x, 0, targetOBB.axes[0].z),
+      new Vector3(targetOBB.axes[2].x, 0, targetOBB.axes[2].z),
+    ]
+
+    let best: { rotationDelta: number; score: number } | null = null
+
+    for (const dAx of dAxes) {
+      for (const tAx of tAxes) {
+        // Try parallel alignment
+        const angleParallel = normalizeAngleRad(signedAngleXZ(dAx, tAx))
+        // Try anti-parallel alignment (face-to-face)
+        const angleAnti = normalizeAngleRad(signedAngleXZ(dAx, tAx.scale(-1)))
+
+        for (const angle of [angleParallel, angleAnti]) {
+          if (Math.abs(angle) <= maxRotationRad && Math.abs(angle) > 0.001) {
+            // Prefer smaller rotations; boost score for anti-parallel (face-to-face)
+            const isAnti = Math.abs(angle - angleAnti) < 0.001
+            const score = (1 - Math.abs(angle) / maxRotationRad) * 5 + (isAnti ? 3 : 0)
+            if (!best || score > best.score) {
+              best = { rotationDelta: angle, score }
+            }
+          }
+        }
+      }
+    }
+    return best
+  }
+
+  /** Apply a virtual rotation and offset to an OBBFloor2D for simulation */
+  const virtualRotateOBB2D = (
+    obb: OBBFloor2D,
+    rotationDelta: number,
+    pivotX: number,
+    pivotZ: number
+  ): OBBFloor2D => {
+    const cos = Math.cos(rotationDelta)
+    const sin = Math.sin(rotationDelta)
+
+    const rotXZ = (x: number, z: number) => ({
+      x: pivotX + (x - pivotX) * cos - (z - pivotZ) * sin,
+      z: pivotZ + (x - pivotX) * sin + (z - pivotZ) * cos,
+    })
+
+    const newCenter = rotXZ(obb.center.x, obb.center.z)
+    const newCorners = obb.corners.map(c => rotXZ(c.x, c.z))
+
+    // Rotate axes
+    const rotAxis = (ax: { x: number; z: number }) => ({
+      x: ax.x * cos - ax.z * sin,
+      z: ax.x * sin + ax.z * cos,
+    })
+    const newAxes: [{ x: number; z: number }, { x: number; z: number }] = [
+      rotAxis(obb.axes[0]),
+      rotAxis(obb.axes[1]),
+    ]
+
+    return {
+      center: newCenter,
+      axes: newAxes,
+      halfExtents: obb.halfExtents,
+      corners: newCorners,
+      rotationY: obb.rotationY + rotationDelta,
+    }
+  }
+
+  /** Main OBB snap vector computation — replaces getSnapVector */
+  const getOBBSnapVector = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number
+  ): Vector3 | null => {
+    const draggedOBB = getOBBData(root, scene)
+    if (!draggedOBB) return null
+
+    const delta = proposedPos.subtract(root.position)
+    const draggedFloor = projectOBBToFloor2D(draggedOBB, delta)
+
+    let bestVec: Vector3 | null = null
+    let bestScore = -1
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const targetOBB = getOBBData(model.rootNode, scene)
+      if (!targetOBB) continue
+
+      // Broad-phase: skip distant models
+      const dx = draggedFloor.center.x - targetOBB.center.x
+      const dz = draggedFloor.center.z - targetOBB.center.z
+      const centerDist = Math.hypot(dx, dz)
+      const maxReach = draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 2
+      if (centerDist > maxReach) continue
+
+      const targetFloor = projectOBBToFloor2D(targetOBB)
+      const candidates = findOBBSnapCandidates(draggedFloor, targetFloor, maxDist)
+
+      if (candidates.length > 0 && candidates[0].score > bestScore) {
+        bestScore = candidates[0].score
+        bestVec = new Vector3(candidates[0].snapX, 0, candidates[0].snapZ)
+      }
+    }
+
+    return bestVec
+  }
+
+  /** OBB snap with rotation — replaces tryMeshEdgeSnap */
+  const tryOBBSnap = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number,
+    allowRotationAdjust: boolean,
+    maxRotationRad: number = Math.PI / 12
+  ): { offset: Vector3; rotationDelta: number; score: number } | null => {
+    const draggedOBB = getOBBData(root, scene)
+    if (!draggedOBB) return null
+
+    const delta = proposedPos.subtract(root.position)
+    const draggedFloor = projectOBBToFloor2D(draggedOBB, delta)
+
+    let best: { offset: Vector3; rotationDelta: number; score: number } | null = null
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const targetOBB = getOBBData(model.rootNode, scene)
+      if (!targetOBB) continue
+
+      // Broad-phase
+      const dx = draggedFloor.center.x - targetOBB.center.x
+      const dz = draggedFloor.center.z - targetOBB.center.z
+      const centerDist = Math.hypot(dx, dz)
+      const maxReach = draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 3
+      if (centerDist > maxReach) continue
+
+      const targetFloor = projectOBBToFloor2D(targetOBB)
+
+      // Try without rotation first
+      const directCandidates = findOBBSnapCandidates(draggedFloor, targetFloor, maxDist)
+      if (directCandidates.length > 0) {
+        const c = directCandidates[0]
+        if (!best || c.score > best.score) {
+          best = { offset: new Vector3(c.snapX, 0, c.snapZ), rotationDelta: 0, score: c.score }
+        }
+      }
+
+      // Try with rotation if allowed
+      if (allowRotationAdjust) {
+        const rotResult = computeOBBAutoRotation(draggedOBB, targetOBB, maxRotationRad)
+        if (rotResult) {
+          // Simulate rotated OBB
+          const rotatedFloor = virtualRotateOBB2D(
+            draggedFloor,
+            rotResult.rotationDelta,
+            draggedFloor.center.x,
+            draggedFloor.center.z
+          )
+          const rotCandidates = findOBBSnapCandidates(rotatedFloor, targetFloor, maxDist)
+          if (rotCandidates.length > 0) {
+            const c = rotCandidates[0]
+            // Penalize rotation in score
+            const rotPenalty = Math.abs(rotResult.rotationDelta) * 3
+            const adjustedScore = c.score + rotResult.score - rotPenalty
+            if (!best || adjustedScore > best.score) {
+              best = {
+                offset: new Vector3(c.snapX, 0, c.snapZ),
+                rotationDelta: rotResult.rotationDelta,
+                score: adjustedScore,
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return best
+  }
+
+  // ============================================================
+  // END OBB + SAT SNAPPING SYSTEM
+  // ============================================================
+
   const getVisibleModelMeshes = (root: TransformNode, scene: Scene) =>
     scene.meshes.filter(
       m =>
@@ -2370,8 +2786,54 @@ export default function Page() {
     return CORNER_PIVOT_MODEL_IDS.has(modelId)
   }
 
-  const prefersFlushEdgeSnap = (modelId?: number | null) => {
-    return typeof modelId === 'number' && FLUSH_EDGE_SNAP_MODEL_IDS.has(modelId)
+  // ============================================================
+  // CONVEX HULL - 2D on XZ plane using Andrew's Monotone Chain.
+  // Returns vertices in counter-clockwise order.  O(n log n).
+  // ============================================================
+  const convexHullXZ = (points: Vector3[]): Vector3[] => {
+    if (points.length <= 2) return [...points]
+
+    const sorted = [...points].sort((a, b) =>
+      Math.abs(a.x - b.x) > 1e-6 ? a.x - b.x : a.z - b.z
+    )
+
+    // Remove near-duplicates (within 5 mm)
+    const unique: Vector3[] = [sorted[0]]
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = unique[unique.length - 1]
+      if (Math.abs(sorted[i].x - prev.x) > 0.005 || Math.abs(sorted[i].z - prev.z) > 0.005) {
+        unique.push(sorted[i])
+      }
+    }
+    if (unique.length <= 2) return unique
+
+    const cross = (o: Vector3, a: Vector3, b: Vector3) =>
+      (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x)
+
+    // Lower hull
+    const lower: Vector3[] = []
+    for (const p of unique) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+        lower.pop()
+      }
+      lower.push(p)
+    }
+    // Upper hull
+    const upper: Vector3[] = []
+    for (let i = unique.length - 1; i >= 0; i--) {
+      while (
+        upper.length >= 2 &&
+        cross(upper[upper.length - 2], upper[upper.length - 1], unique[i]) <= 0
+      ) {
+        upper.pop()
+      }
+      upper.push(unique[i])
+    }
+
+    // Remove last point of each half (duplicated at junction)
+    lower.pop()
+    upper.pop()
+    return [...lower, ...upper]
   }
 
   const getLocalMeshPerimeterPoints = (
@@ -2434,38 +2896,8 @@ export default function Page() {
 
     if (floorPoints.length === 0) return []
 
-    const center = floorPoints
-      .reduce((acc, p) => acc.add(p), Vector3.Zero())
-      .scale(1 / floorPoints.length)
-    const sampledPoints: Vector3[] = []
-
-    for (let i = 0; i < numSamples; i++) {
-      const angle = (i / numSamples) * Math.PI * 2
-      const dir = new Vector3(Math.cos(angle), 0, Math.sin(angle))
-
-      let maxDist = 0
-      let farthestPoint: Vector3 | null = null
-
-      for (const point of floorPoints) {
-        const toPoint = point.subtract(center)
-        const dot = Vector3.Dot(toPoint, dir)
-        if (dot > maxDist) {
-          maxDist = dot
-          farthestPoint = point
-        }
-      }
-
-      if (!farthestPoint) continue
-
-      const isDuplicate = sampledPoints.some(
-        sampled => Vector3.Distance(sampled, farthestPoint!) < 0.05
-      )
-      if (!isDuplicate) {
-        sampledPoints.push(farthestPoint.clone())
-      }
-    }
-
-    return sampledPoints
+    // Use convex hull for a proper ordered polygon instead of angular sampling
+    return convexHullXZ(floorPoints.map(p => new Vector3(p.x, localFloorY, p.z)))
   }
 
   /**
@@ -2590,14 +3022,16 @@ export default function Page() {
     placedModelsRef.current.forEach(otherModel => {
       if (otherModel.id === model.id) return
 
-      const otherPoints = getMeshPerimeterPoints(otherModel.rootNode, scene, Vector3.Zero(), 16)
-      if (otherPoints.length === 0) return
+      // Use OBB floor corners instead of mesh perimeter points
+      const otherOBB = getOBBData(otherModel.rootNode, scene)
+      if (!otherOBB) return
+      const otherCorners = otherOBB.corners.slice(0, 4)
 
       searchPoints.forEach(localPoint => {
         const worldPoint = Vector3.TransformCoordinates(localPoint, rootMatrix)
-        otherPoints.forEach(point => {
-          const dx = worldPoint.x - point.x
-          const dz = worldPoint.z - point.z
+        otherCorners.forEach(corner => {
+          const dx = worldPoint.x - corner.x
+          const dz = worldPoint.z - corner.z
           const distance = Math.hypot(dx, dz)
           if (distance < bestDistance) {
             bestDistance = distance
@@ -2677,134 +3111,6 @@ export default function Page() {
   // ============================================================
   // ADVANCED MESH-BASED SNAP POINT EXTRACTION
   // ============================================================
-
-  // Get perimeter points from mesh geometry for more accurate snapping
-  const getMeshPerimeterPoints = (
-    root: TransformNode,
-    scene: Scene,
-    offset: Vector3 = Vector3.Zero(),
-    numSamples: number = 24
-  ): Vector3[] => {
-    const meshes = getSnapProfileMeshes(root, scene)
-    if (meshes.length === 0) return []
-
-    // Collect floor-level vertices from all meshes
-    const floorPoints: Vector3[] = []
-    const floorY = root.position.y // Use root Y as reference floor level
-    const tolerance = 0.15 // 15cm tolerance for "floor level"
-    const modelId = (root as any).metadata?.modelId as number | undefined
-    // When snap-profile mesh includes are defined, every vertex of those meshes
-    // defines the connection boundary — project them all onto XZ (no height filter).
-    const useConnectionFaceSampling =
-      modelId !== undefined && SNAP_PROFILE_MESH_INCLUDES.has(modelId)
-    const useSilhouetteSampling =
-      !useConnectionFaceSampling &&
-      modelId !== undefined &&
-      SILHOUETTE_SNAP_MODEL_IDS.has(modelId)
-
-    // For height-limited silhouette we need to know the model's total height so
-    // we can cap projection to the lower portion (base + tabletop, excluding
-    // the backrest which inflates the snap profile).
-    let silhouetteMaxY = Infinity
-    if (useSilhouetteSampling) {
-      let modelMinY = Infinity
-      let modelMaxY = -Infinity
-      meshes.forEach(mesh => {
-        mesh.computeWorldMatrix(true)
-        const positions = mesh.getVerticesData('position')
-        if (!positions) return
-        const wm = mesh.getWorldMatrix()
-        for (let i = 0; i < positions.length; i += 3) {
-          const wp = Vector3.TransformCoordinates(
-            new Vector3(positions[i], positions[i + 1], positions[i + 2]),
-            wm
-          )
-          if (wp.y < modelMinY) modelMinY = wp.y
-          if (wp.y > modelMaxY) modelMaxY = wp.y
-        }
-      })
-      if (Number.isFinite(modelMinY) && Number.isFinite(modelMaxY)) {
-        silhouetteMaxY = modelMinY + (modelMaxY - modelMinY) * SILHOUETTE_HEIGHT_FRACTION
-      }
-    }
-
-    meshes.forEach(mesh => {
-      mesh.computeWorldMatrix(true)
-      const positions = mesh.getVerticesData('position')
-      if (!positions) return
-
-      const worldMatrix = mesh.getWorldMatrix()
-
-      for (let i = 0; i < positions.length; i += 3) {
-        const localPos = new Vector3(positions[i], positions[i + 1], positions[i + 2])
-        const worldPos = Vector3.TransformCoordinates(localPos, worldMatrix)
-
-        if (useConnectionFaceSampling) {
-          // Connection-face meshes: project ALL vertices onto the floor plane.
-          // The mesh itself defines the connection boundary.
-          floorPoints.push(
-            new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z)
-          )
-        } else if (useSilhouetteSampling) {
-          // Height-limited silhouette: only project vertices in the lower
-          // portion of the model so the backrest / tall panel doesn't inflate
-          // the snap profile beyond the actual base footprint.
-          if (worldPos.y <= silhouetteMaxY) {
-            floorPoints.push(
-              new Vector3(worldPos.x + offset.x, floorY + offset.y, worldPos.z + offset.z)
-            )
-          }
-        } else if (Math.abs(worldPos.y - floorY) < tolerance) {
-          // Default behavior: snap based on the floor-contact footprint.
-          floorPoints.push(worldPos.add(offset))
-        }
-      }
-    })
-
-    if (floorPoints.length === 0) {
-      // Fallback: use bounding box corners
-      const obb = getOBBData(root, scene)
-      if (obb) {
-        return obb.corners.slice(0, 4).map(c => c.add(offset))
-      }
-      return []
-    }
-
-    // Find the convex hull perimeter points (simplified: use angular sampling from center)
-    const center = floorPoints
-      .reduce((acc, p) => acc.add(p), Vector3.Zero())
-      .scale(1 / floorPoints.length)
-
-    // Sample points at regular angles around the center
-    const sampledPoints: Vector3[] = []
-    for (let i = 0; i < numSamples; i++) {
-      const angle = (i / numSamples) * Math.PI * 2
-      const dir = new Vector3(Math.cos(angle), 0, Math.sin(angle))
-
-      // Find the farthest point in this direction
-      let maxDist = 0
-      let farthestPoint: Vector3 | null = null
-
-      for (const p of floorPoints) {
-        const toPoint = p.subtract(center)
-        const dot = Vector3.Dot(toPoint, dir)
-        if (dot > maxDist) {
-          maxDist = dot
-          farthestPoint = p
-        }
-      }
-
-      if (farthestPoint) {
-        // Avoid duplicates
-        const isDuplicate = sampledPoints.some(sp => Vector3.Distance(sp, farthestPoint!) < 0.05)
-        if (!isDuplicate) {
-          sampledPoints.push(farthestPoint)
-        }
-      }
-    }
-
-    return sampledPoints
-  }
 
   type LocalPerimeterEdge = {
     start: Vector3
@@ -2914,19 +3220,577 @@ export default function Page() {
     )
   }
 
+  const getRootLocalModelBounds = (root: TransformNode, scene: Scene) => {
+    const visibleMeshes = getVisibleModelMeshes(root, scene)
+    if (visibleMeshes.length === 0) return null
+
+    root.computeWorldMatrix(true)
+    const inverseRootMatrix = root.getWorldMatrix().clone()
+    inverseRootMatrix.invert()
+
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+
+    visibleMeshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) return
+
+      const worldMatrix = mesh.getWorldMatrix()
+      for (let index = 0; index < positions.length; index += 3) {
+        const worldPos = Vector3.TransformCoordinates(
+          new Vector3(positions[index], positions[index + 1], positions[index + 2]),
+          worldMatrix
+        )
+        const localPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+        minX = Math.min(minX, localPos.x)
+        maxX = Math.max(maxX, localPos.x)
+        minY = Math.min(minY, localPos.y)
+        maxY = Math.max(maxY, localPos.y)
+        minZ = Math.min(minZ, localPos.z)
+        maxZ = Math.max(maxZ, localPos.z)
+      }
+    })
+
+    if (!Number.isFinite(minX) || !Number.isFinite(minZ)) return null
+
+    return {
+      min: new Vector3(minX, minY, minZ),
+      max: new Vector3(maxX, maxY, maxZ),
+      center: new Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2),
+      width: maxX - minX,
+      depth: maxZ - minZ,
+    }
+  }
+
+  const computeCenterRoleAnchor = (
+    root: TransformNode,
+    scene: Scene,
+    id: string,
+    role: AnchorRole,
+    localDirection: Vector3
+  ): RuntimeAnchor | null => {
+    const bounds = getRootLocalModelBounds(root, scene)
+    if (!bounds) return null
+
+    const direction = new Vector3(localDirection.x, 0, localDirection.z)
+    if (direction.lengthSquared() < 1e-6) return null
+    direction.normalize()
+
+    return {
+      id,
+      role,
+      localPosition: new Vector3(bounds.center.x, 0, bounds.center.z),
+      localDirection: direction,
+    }
+  }
+
+  const computeLinearBoundsAnchors = (root: TransformNode, scene: Scene, role: AnchorRole) => {
+    const bounds = getRootLocalModelBounds(root, scene)
+    if (!bounds) return []
+
+    const useXAxis = bounds.width >= bounds.depth
+    const halfSpan = (useXAxis ? bounds.width : bounds.depth) / 2
+    if (halfSpan <= 0.05) return []
+
+    const inset = Math.min(0.12, halfSpan * 0.22)
+    const offset = Math.max(0, halfSpan - inset)
+
+    const leftPosition = useXAxis
+      ? new Vector3(bounds.center.x - offset, 0, bounds.center.z)
+      : new Vector3(bounds.center.x, 0, bounds.center.z - offset)
+    const rightPosition = useXAxis
+      ? new Vector3(bounds.center.x + offset, 0, bounds.center.z)
+      : new Vector3(bounds.center.x, 0, bounds.center.z + offset)
+
+    const leftDirection = useXAxis ? new Vector3(-1, 0, 0) : new Vector3(0, 0, -1)
+    const rightDirection = useXAxis ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1)
+
+    return dedupeRuntimeAnchors([
+      { id: 'left', role, localPosition: leftPosition, localDirection: leftDirection },
+      { id: 'right', role, localPosition: rightPosition, localDirection: rightDirection },
+    ])
+  }
+
+  const computeQuillCornerBoundsAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    modelId: number
+  ): RuntimeAnchor[] => {
+    const spec = QUILL_CORNER_BOUNDS_ANCHOR_SPECS.get(modelId)
+    if (!spec) return []
+
+    const bounds = getRootLocalModelBounds(root, scene)
+    if (!bounds) return []
+
+    const halfWidth = bounds.width / 2
+    const halfDepth = bounds.depth / 2
+    if (halfWidth <= 0.05 || halfDepth <= 0.05) return []
+
+    const directionX = Math.abs(spec.directionX)
+    const directionZ = Math.abs(spec.directionZ)
+    const zPosition = bounds.center.z + halfDepth * spec.positionZRatio
+    const xOffset = halfWidth * spec.positionXRatio
+
+    return dedupeRuntimeAnchors([
+      {
+        id: 'left',
+        role: 'seat-side',
+        localPosition: new Vector3(bounds.center.x - xOffset, 0, zPosition),
+        localDirection: new Vector3(-directionX, 0, directionZ).normalize(),
+      },
+      {
+        id: 'right',
+        role: 'seat-side',
+        localPosition: new Vector3(bounds.center.x + xOffset, 0, zPosition),
+        localDirection: new Vector3(directionX, 0, directionZ).normalize(),
+      },
+    ])
+  }
+
+  const computeBoundsExitDistanceXZ = (
+    bounds: NonNullable<ReturnType<typeof getRootLocalModelBounds>>,
+    origin: Vector3,
+    direction: Vector3
+  ): number | null => {
+    let bestT = Infinity
+
+    const axisDistances: [number, number, number, number][] = [
+      [direction.x, origin.x, bounds.min.x, bounds.max.x],
+      [direction.z, origin.z, bounds.min.z, bounds.max.z],
+    ]
+
+    axisDistances.forEach(([dir, pos, min, max]) => {
+      if (Math.abs(dir) < 1e-6) return
+      const boundary = dir > 0 ? max : min
+      const t = (boundary - pos) / dir
+      if (t >= 1e-5 && t < bestT) {
+        bestT = t
+      }
+    })
+
+    return Number.isFinite(bestT) ? bestT : null
+  }
+
+  const computePerimeterExitDistanceXZ = (
+    root: TransformNode,
+    scene: Scene,
+    origin: Vector3,
+    direction: Vector3
+  ): number | null => {
+    const { edges } = getMergedLocalPerimeterEdges(root, scene)
+    if (edges.length === 0) return null
+
+    const cross2D = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx
+    let bestT = Infinity
+
+    edges.forEach(edge => {
+      const segX = edge.end.x - edge.start.x
+      const segZ = edge.end.z - edge.start.z
+      const denom = cross2D(direction.x, direction.z, segX, segZ)
+      if (Math.abs(denom) < 1e-6) return
+
+      const relX = edge.start.x - origin.x
+      const relZ = edge.start.z - origin.z
+      const t = cross2D(relX, relZ, segX, segZ) / denom
+      const u = cross2D(relX, relZ, direction.x, direction.z) / denom
+
+      if (t >= 1e-5 && u >= -1e-4 && u <= 1 + 1e-4 && t < bestT) {
+        bestT = t
+      }
+    })
+
+    return Number.isFinite(bestT) ? bestT : null
+  }
+
+  const computeAnchorSurfaceInset = (
+    root: TransformNode,
+    scene: Scene,
+    modelId: number,
+    anchor: RuntimeAnchor
+  ): number => {
+    if (anchor.role !== 'seat-side' || !QUILL_DYNAMIC_CLEARANCE_MODEL_IDS.has(modelId)) {
+      return 0
+    }
+
+    const direction = new Vector3(anchor.localDirection.x, 0, anchor.localDirection.z)
+    if (direction.lengthSquared() < 1e-6) return 0
+    direction.normalize()
+
+    const bounds = getRootLocalModelBounds(root, scene)
+    if (!bounds) return 0
+
+    const perimeterInset = computePerimeterExitDistanceXZ(root, scene, anchor.localPosition, direction)
+    const boundsInset = computeBoundsExitDistanceXZ(bounds, anchor.localPosition, direction)
+    const rawInset = perimeterInset ?? boundsInset ?? 0
+    const maxInset = Math.max(bounds.width, bounds.depth) * 0.5
+
+    return Math.max(0, Math.min(rawInset, maxInset))
+  }
+
+  const applyAnchorSurfaceInsets = (
+    root: TransformNode,
+    scene: Scene,
+    modelId: number,
+    anchors: RuntimeAnchor[]
+  ): RuntimeAnchor[] =>
+    anchors.map(anchor => ({
+      ...anchor,
+      surfaceInset: computeAnchorSurfaceInset(root, scene, modelId, anchor),
+    }))
+
+  type PreferredPerimeterAnchorProfile = {
+    id: string
+    role: AnchorRole
+    preferredDirection: Vector3
+    side?: 'min-x' | 'max-x'
+    minDirectionDot?: number
+    minLengthRatio?: number
+    requireForwardHalf?: boolean
+  }
+
+  const computePreferredPerimeterAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    profiles: PreferredPerimeterAnchorProfile[]
+  ): RuntimeAnchor[] => {
+    if (profiles.length === 0) return []
+
+    const bounds = getRootLocalModelBounds(root, scene)
+    const { center, edges } = getMergedLocalPerimeterEdges(root, scene)
+    if (!bounds || !center || edges.length === 0) return []
+    const _debugModelId = (root as any).metadata?.modelId as number | undefined
+    if (_debugModelId === 101 || _debugModelId === 108) {
+      console.log('[PERIM DEBUG] modelId=' + _debugModelId + ' bounds w=' + bounds.width.toFixed(3) + ' d=' + bounds.depth.toFixed(3) + ' center=(' + bounds.center.x.toFixed(3) + ',' + bounds.center.z.toFixed(3) + ')')
+      console.log('[PERIM DEBUG] edges=' + JSON.stringify(edges.map((e, i) => ({ i, len: +e.length.toFixed(3), mid: '(' + e.midpoint.x.toFixed(3) + ',' + e.midpoint.z.toFixed(3) + ')', norm: '(' + e.normal.x.toFixed(3) + ',' + e.normal.z.toFixed(3) + ')' }))))
+    }
+
+    const spanX = Math.max(bounds.width, 0.001)
+    const spanZ = Math.max(bounds.depth, 0.001)
+    const maxSpan = Math.max(spanX, spanZ)
+    const usedEdgeIndexes = new Set<number>()
+    const anchors: RuntimeAnchor[] = []
+
+    for (const profile of profiles) {
+      const preferredDirection = new Vector3(
+        profile.preferredDirection.x,
+        0,
+        profile.preferredDirection.z
+      )
+      if (preferredDirection.lengthSquared() < 1e-6) continue
+      preferredDirection.normalize()
+
+      let bestEdgeIndex = -1
+      let bestScore = -Infinity
+
+      edges.forEach((edge, edgeIndex) => {
+        if (usedEdgeIndexes.has(edgeIndex)) return
+
+        const directionDot = Vector3.Dot(edge.normal, preferredDirection)
+        if (directionDot < (profile.minDirectionDot ?? -1)) return
+
+        const lengthRatio = edge.length / maxSpan
+        if (lengthRatio < (profile.minLengthRatio ?? 0)) return
+
+        if (profile.side === 'min-x' && edge.midpoint.x >= center.x) return
+        if (profile.side === 'max-x' && edge.midpoint.x <= center.x) return
+        if (profile.requireForwardHalf && edge.midpoint.z <= center.z) return
+
+        const sideBias =
+          profile.side === 'min-x'
+            ? (center.x - edge.midpoint.x) / spanX
+            : profile.side === 'max-x'
+              ? (edge.midpoint.x - center.x) / spanX
+              : 0
+        const forwardBias = profile.requireForwardHalf
+          ? Math.max(0, edge.midpoint.z - center.z) / spanZ
+          : 0
+        const score = directionDot * 100 + lengthRatio * 20 + sideBias * 8 + forwardBias * 6
+
+        if (score > bestScore) {
+          bestScore = score
+          bestEdgeIndex = edgeIndex
+        }
+      })
+
+      if (bestEdgeIndex >= 0) {
+        const bestEdge = edges[bestEdgeIndex]
+        usedEdgeIndexes.add(bestEdgeIndex)
+        anchors.push({
+          id: profile.id,
+          role: profile.role,
+          localPosition: bestEdge.midpoint.clone(),
+          localDirection: bestEdge.normal.clone(),
+        })
+      }
+    }
+
+    return dedupeRuntimeAnchors(anchors)
+  }
+
+  /**
+   * Project seat-side anchor positions outward to the OBB floor boundary.
+   * Convex hull edge midpoints for L-shaped / wedge models can be
+   * significantly inside the actual connection surface. This function
+   * casts a ray from the anchor position along its outward normal
+   * and moves the position to the OBB floor-polygon boundary.
+   */
+  const projectAnchorsToOBBBoundary = (
+    root: TransformNode,
+    scene: Scene,
+    anchors: RuntimeAnchor[]
+  ): RuntimeAnchor[] => {
+    const obb = getOBBData(root, scene)
+    if (!obb) return anchors
+
+    // Get floor corners in root-local space
+    root.computeWorldMatrix(true)
+    const invRoot = root.getWorldMatrix().clone().invert()
+    const localCorners = obb.corners.slice(0, 4).map(c => {
+      const lc = Vector3.TransformCoordinates(c, invRoot)
+      return { x: lc.x, z: lc.z }
+    })
+
+    // Build OBB floor edges (4 edges from 4 corners)
+    const obbEdges: { ax: number; az: number; bx: number; bz: number; nx: number; nz: number }[] = []
+    for (let i = 0; i < localCorners.length; i++) {
+      const a = localCorners[i]
+      const b = localCorners[(i + 1) % localCorners.length]
+      const dx = b.x - a.x
+      const dz = b.z - a.z
+      const len = Math.hypot(dx, dz)
+      if (len < 0.001) continue
+      // Outward normal (assuming counter-clockwise winding; we'll check later)
+      obbEdges.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, nx: -dz / len, nz: dx / len })
+    }
+
+    return anchors.map(anchor => {
+      if (anchor.role !== 'seat-side') return anchor
+
+      const dirX = anchor.localDirection.x
+      const dirZ = anchor.localDirection.z
+      const dirLen = Math.hypot(dirX, dirZ)
+      if (dirLen < 0.001) return anchor
+      const ndx = dirX / dirLen
+      const ndz = dirZ / dirLen
+
+      const ox = anchor.localPosition.x
+      const oz = anchor.localPosition.z
+
+      // Ray-cast from anchor position along normal, find intersection with OBB floor edges
+      let bestT = Infinity
+      let bestHitX = ox
+      let bestHitZ = oz
+
+      for (const edge of obbEdges) {
+        // Ray: P = (ox, oz) + t * (ndx, ndz)
+        // Edge: Q = (ax, az) + s * (bx-ax, bz-az)
+        const edx = edge.bx - edge.ax
+        const edz = edge.bz - edge.az
+        const denom = ndx * edz - ndz * edx
+        if (Math.abs(denom) < 1e-8) continue
+
+        const t = ((edge.ax - ox) * edz - (edge.az - oz) * edx) / denom
+        const s = ((edge.ax - ox) * ndz - (edge.az - oz) * ndx) / denom
+
+        if (t > 0.001 && s >= -0.01 && s <= 1.01 && t < bestT) {
+          bestT = t
+          bestHitX = ox + t * ndx
+          bestHitZ = oz + t * ndz
+        }
+      }
+
+      if (bestT < Infinity) {
+        return {
+          ...anchor,
+          localPosition: new Vector3(bestHitX, anchor.localPosition.y, bestHitZ),
+        }
+      }
+      return anchor
+    })
+  }
+
+  const pickAnchorIds = (anchors: RuntimeAnchor[], ids: ('left' | 'right')[]) => {
+    const byId = new Map(anchors.map(anchor => [anchor.id, anchor] as const))
+    return ids.map(id => byId.get(id)).filter((anchor): anchor is RuntimeAnchor => !!anchor)
+  }
+
+  const applyAnchorPositionOffsets = (modelId: number, anchors: RuntimeAnchor[]): RuntimeAnchor[] => {
+    const offsetByAnchorId = QUILL_SEAM_ANCHOR_OFFSETS.get(modelId)
+    if (!offsetByAnchorId) return anchors
+
+    return anchors.map(anchor => {
+      const offset = offsetByAnchorId[anchor.id]
+      if (!offset || anchor.role !== 'seat-side') return anchor
+
+      const direction = anchor.localDirection.clone()
+      direction.y = 0
+      if (direction.lengthSquared() < 1e-6) return anchor
+      direction.normalize().scaleInPlace(offset)
+
+      return {
+        ...anchor,
+        localPosition: anchor.localPosition.add(direction),
+      }
+    })
+  }
+
+  const computeQuillLinearSeamAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    sides: ('left' | 'right')[]
+  ): RuntimeAnchor[] => {
+    const preferredAnchors = computePreferredPerimeterAnchors(
+      root,
+      scene,
+      sides.map(side => ({
+        id: side,
+        role: 'seat-side' as const,
+        preferredDirection: side === 'left' ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0),
+        side: side === 'left' ? 'min-x' : 'max-x',
+        minDirectionDot: 0.72,
+        minLengthRatio: 0.35,
+      }))
+    )
+
+    const fallbackAnchors = pickAnchorIds(computeLinearBoundsAnchors(root, scene, 'seat-side'), sides)
+    const mergedById = new Map<string, RuntimeAnchor>()
+    fallbackAnchors.forEach(anchor => mergedById.set(anchor.id, anchor))
+    preferredAnchors.forEach(anchor => mergedById.set(anchor.id, anchor))
+    return sides
+      .map(side => mergedById.get(side))
+      .filter((anchor): anchor is RuntimeAnchor => !!anchor)
+  }
+
+  const computeQuillCornerSeamAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    modelId?: number
+  ): RuntimeAnchor[] => {
+    if (typeof modelId === 'number') {
+      const boundsAnchors = computeQuillCornerBoundsAnchors(root, scene, modelId)
+      if (boundsAnchors.length >= 2) {
+        return boundsAnchors
+      }
+    }
+
+    const preferredAnchors = computePreferredPerimeterAnchors(root, scene, [
+      {
+        id: 'left',
+        role: 'seat-side',
+        preferredDirection: new Vector3(-1, 0, 1),
+        side: 'min-x',
+        minDirectionDot: 0.74,
+        minLengthRatio: 0.22,
+        requireForwardHalf: true,
+      },
+      {
+        id: 'right',
+        role: 'seat-side',
+        preferredDirection: new Vector3(1, 0, 1),
+        side: 'max-x',
+        minDirectionDot: 0.74,
+        minLengthRatio: 0.22,
+        requireForwardHalf: true,
+      },
+    ])
+
+    if (preferredAnchors.length >= 2) {
+      return preferredAnchors
+    }
+
+    return computeWedgePerimeterAnchors(root, scene, 'seat-side')
+  }
+
+  const inferSemanticAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    modelId: number
+  ): RuntimeAnchor[] => {
+    const name = getProductNameLower(modelId)
+    if (!name) return []
+
+    if (TABLE_CENTER_ATTACH_MODEL_IDS.has(modelId) || name.includes('table')) {
+      const attachAnchor = computeCenterRoleAnchor(
+        root,
+        scene,
+        'attach',
+        'table-center',
+        new Vector3(0, 0, -1)
+      )
+      return attachAnchor ? [attachAnchor] : []
+    }
+
+    if (TABLE_CENTER_PROVIDER_MODEL_IDS.has(modelId)) {
+      const sideAnchors = QUILL_CORNER_MODEL_IDS.has(modelId)
+        ? computeQuillCornerSeamAnchors(root, scene, modelId)
+        : computeWedgePerimeterAnchors(root, scene, 'seat-side')
+      const providerAnchor = computeCenterRoleAnchor(
+        root,
+        scene,
+        'table',
+        'table-center',
+        new Vector3(0, 0, 1)
+      )
+      return dedupeRuntimeAnchors([...sideAnchors, ...(providerAnchor ? [providerAnchor] : [])])
+    }
+
+    const quillSides = QUILL_LINEAR_ANCHOR_SIDES.get(modelId)
+    if (quillSides) {
+      return computeQuillLinearSeamAnchors(root, scene, quillSides)
+    }
+
+    if (QUILL_CORNER_MODEL_IDS.has(modelId)) {
+      return computeQuillCornerSeamAnchors(root, scene, modelId)
+    }
+
+    const usesPerimeterSides =
+      name.includes(' left') ||
+      name.includes(' right') ||
+      name.includes('90deg') ||
+      name.includes('full left') ||
+      name.includes('full right')
+
+    if (usesPerimeterSides) {
+      return computeWedgePerimeterAnchors(root, scene, 'seat-side')
+    }
+
+    if (
+      name.includes('seat') ||
+      name.includes('bench') ||
+      name.includes('console') ||
+      name.includes('booth')
+    ) {
+      return computeLinearBoundsAnchors(root, scene, 'seat-side')
+    }
+
+    return []
+  }
+
   const computeWedgePerimeterAnchors = (
     root: TransformNode,
     scene: Scene,
     role: AnchorRole
   ): RuntimeAnchor[] => {
+    const bounds = getRootLocalModelBounds(root, scene)
     const { center, edges } = getMergedLocalPerimeterEdges(root, scene)
-    if (!center || edges.length === 0) return []
+    if (!bounds || !center || edges.length === 0) return []
+
+    const minUsefulLength = Math.max(Math.min(bounds.width, bounds.depth) * 0.18, 0.08)
+    const minForwardZ = center.z - bounds.depth * 0.18
 
     const edgeScore = (edge: LocalPerimeterEdge) =>
-      edge.length + Math.abs(edge.normal.x) * 18 + Math.max(0, edge.midpoint.z - center.z) * 0.35
+      edge.length * 10 + Math.abs(edge.normal.x) * 4 + Math.max(0, edge.midpoint.z - center.z) * 2
 
     const candidateEdges = edges.filter(
-      edge => edge.length > 12 && Math.abs(edge.normal.x) > 0.2 && edge.midpoint.z > center.z - 6
+      edge =>
+        edge.length >= minUsefulLength &&
+        Math.abs(edge.normal.x) > 0.2 &&
+        edge.midpoint.z >= minForwardZ
     )
 
     const leftEdge = [...candidateEdges]
@@ -3079,124 +3943,152 @@ export default function Page() {
     scene: Scene,
     modelId: number
   ): RuntimeAnchor[] => {
+    if (!isQuillModel(modelId)) return []
+
     const config = ANCHOR_MESH_CONFIG.get(modelId)
-    if (!config) return []
+    let computedAnchors: RuntimeAnchor[] = []
 
-    if (config.strategy === 'corner-perimeter') {
-      return computeCornerPerimeterAnchors(root, scene, config.role)
-    }
+    const meshNames = config?.meshNames
+    if (config && meshNames && meshNames.length > 0) {
+      const meshes = scene.meshes.filter(
+        m =>
+          (m.parent === root || m.parent?.parent === root) &&
+          m.isVisible &&
+          meshNames.some(name => m.name === name)
+      ) as Mesh[]
 
-    if (config.strategy === 'wedge-perimeter') {
-      return computeWedgePerimeterAnchors(root, scene, config.role)
-    }
+      if (meshes.length > 0) {
+        root.computeWorldMatrix(true)
+        const inverseRootMatrix = root.getWorldMatrix().clone()
+        inverseRootMatrix.invert()
 
-    const meshNames = config.meshNames
-    if (!meshNames || meshNames.length === 0) return []
+        // Compute model center in XZ from ALL visible meshes (for outward normal direction)
+        const allVisible = getVisibleModelMeshes(root, scene)
+        let mMinX = Infinity,
+          mMaxX = -Infinity,
+          mMinZ = Infinity,
+          mMaxZ = -Infinity
+        for (const m of allVisible) {
+          m.computeWorldMatrix(true)
+          const positions = m.getVerticesData('position')
+          if (!positions) continue
+          const worldMatrix = m.getWorldMatrix()
+          for (let i = 0; i < positions.length; i += 3) {
+            const worldPos = Vector3.TransformCoordinates(
+              new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+              worldMatrix
+            )
+            const rootLocalPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+            if (rootLocalPos.x < mMinX) mMinX = rootLocalPos.x
+            if (rootLocalPos.x > mMaxX) mMaxX = rootLocalPos.x
+            if (rootLocalPos.z < mMinZ) mMinZ = rootLocalPos.z
+            if (rootLocalPos.z > mMaxZ) mMaxZ = rootLocalPos.z
+          }
+        }
 
-    const meshes = scene.meshes.filter(
-      m =>
-        (m.parent === root || m.parent?.parent === root) &&
-        m.isVisible &&
-        meshNames.some(name => m.name === name)
-    ) as Mesh[]
-    if (meshes.length === 0) return []
+        if (Number.isFinite(mMinX) && Number.isFinite(mMinZ)) {
+          const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
 
-    root.computeWorldMatrix(true)
-    const inverseRootMatrix = root.getWorldMatrix().clone()
-    inverseRootMatrix.invert()
+          // Collect all connection-face vertices in root-local space.
+          const allVerts: Vector3[] = []
+          for (const mesh of meshes) {
+            mesh.computeWorldMatrix(true)
+            const positions = mesh.getVerticesData('position')
+            if (!positions) continue
+            const wm = mesh.getWorldMatrix()
+            for (let i = 0; i < positions.length; i += 3) {
+              const wp = Vector3.TransformCoordinates(
+                new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+                wm
+              )
+              const rootLocalPos = Vector3.TransformCoordinates(wp, inverseRootMatrix)
+              allVerts.push(new Vector3(rootLocalPos.x, 0, rootLocalPos.z))
+            }
+          }
 
-    // Compute model center in XZ from ALL visible meshes (for outward normal direction)
-    const allVisible = getVisibleModelMeshes(root, scene)
-    let mMinX = Infinity,
-      mMaxX = -Infinity,
-      mMinZ = Infinity,
-      mMaxZ = -Infinity
-    for (const m of allVisible) {
-      m.computeWorldMatrix(true)
-      const positions = m.getVerticesData('position')
-      if (!positions) continue
-      const worldMatrix = m.getWorldMatrix()
-      for (let i = 0; i < positions.length; i += 3) {
-        const worldPos = Vector3.TransformCoordinates(
-          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
-          worldMatrix
-        )
-        const rootLocalPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
-        if (rootLocalPos.x < mMinX) mMinX = rootLocalPos.x
-        if (rootLocalPos.x > mMaxX) mMaxX = rootLocalPos.x
-        if (rootLocalPos.z < mMinZ) mMinZ = rootLocalPos.z
-        if (rootLocalPos.z > mMaxZ) mMaxZ = rootLocalPos.z
-      }
-    }
-    if (!Number.isFinite(mMinX) || !Number.isFinite(mMinZ)) return []
-    const modelCenter = new Vector3((mMinX + mMaxX) / 2, 0, (mMinZ + mMaxZ) / 2)
+          if (allVerts.length >= 3) {
+            // Cluster vertices by XZ proximity to find separate connection faces
+            // (e.g., Solid9 may be one mesh with left+right disjoint parts, or two separate meshes)
+            const clusters = clusterPointsXZ(allVerts, 0.25)
 
-    // Collect all connection-face vertices in root-local space.
-    const allVerts: Vector3[] = []
-    for (const mesh of meshes) {
-      mesh.computeWorldMatrix(true)
-      const positions = mesh.getVerticesData('position')
-      if (!positions) continue
-      const wm = mesh.getWorldMatrix()
-      for (let i = 0; i < positions.length; i += 3) {
-        const wp = Vector3.TransformCoordinates(
-          new Vector3(positions[i], positions[i + 1], positions[i + 2]),
-          wm
-        )
-        const rootLocalPos = Vector3.TransformCoordinates(wp, inverseRootMatrix)
-        allVerts.push(new Vector3(rootLocalPos.x, 0, rootLocalPos.z))
-      }
-    }
-    if (allVerts.length < 3) return []
+            const anchors: RuntimeAnchor[] = []
+            let anchorIdx = 0
 
-    // Cluster vertices by XZ proximity to find separate connection faces
-    // (e.g., Solid9 may be one mesh with left+right disjoint parts, or two separate meshes)
-    const clusters = clusterPointsXZ(allVerts, 0.25)
+            for (const cluster of clusters) {
+              if (cluster.length < 3) continue
 
-    const anchors: RuntimeAnchor[] = []
-    let anchorIdx = 0
+              // Centroid
+              const cx = cluster.reduce((s, p) => s + p.x, 0) / cluster.length
+              const cz = cluster.reduce((s, p) => s + p.z, 0) / cluster.length
+              const center = new Vector3(cx, 0, cz)
 
-    for (const cluster of clusters) {
-      if (cluster.length < 3) continue
+              // Face edge direction: between two most distant points in XZ
+              let maxD = 0,
+                bp1 = cluster[0],
+                bp2 = cluster[1]
+              for (let i = 0; i < cluster.length; i++) {
+                for (let j = i + 1; j < cluster.length; j++) {
+                  const d = Vector3.Distance(cluster[i], cluster[j])
+                  if (d > maxD) {
+                    maxD = d
+                    bp1 = cluster[i]
+                    bp2 = cluster[j]
+                  }
+                }
+              }
+              if (maxD < 0.01) continue
 
-      // Centroid
-      const cx = cluster.reduce((s, p) => s + p.x, 0) / cluster.length
-      const cz = cluster.reduce((s, p) => s + p.z, 0) / cluster.length
-      const center = new Vector3(cx, 0, cz)
+              const edgeDir = bp2.subtract(bp1).normalize()
+              // Normal = perpendicular to edge in XZ
+              let normal = new Vector3(-edgeDir.z, 0, edgeDir.x)
+              // Ensure outward (pointing away from model center)
+              if (Vector3.Dot(normal, center.subtract(modelCenter)) < 0) {
+                normal = normal.scale(-1)
+              }
 
-      // Face edge direction: between two most distant points in XZ
-      let maxD = 0,
-        bp1 = cluster[0],
-        bp2 = cluster[1]
-      for (let i = 0; i < cluster.length; i++) {
-        for (let j = i + 1; j < cluster.length; j++) {
-          const d = Vector3.Distance(cluster[i], cluster[j])
-          if (d > maxD) {
-            maxD = d
-            bp1 = cluster[i]
-            bp2 = cluster[j]
+              anchors.push({
+                id: `anchor_${anchorIdx++}`,
+                role: config.role,
+                localPosition: center,
+                localDirection: normal,
+              })
+            }
+
+            const dedupedAnchors = dedupeRuntimeAnchors(anchors)
+            if (dedupedAnchors.length > 0) {
+              computedAnchors = dedupedAnchors
+            }
           }
         }
       }
-      if (maxD < 0.01) continue
-
-      const edgeDir = bp2.subtract(bp1).normalize()
-      // Normal = perpendicular to edge in XZ
-      let normal = new Vector3(-edgeDir.z, 0, edgeDir.x)
-      // Ensure outward (pointing away from model center)
-      if (Vector3.Dot(normal, center.subtract(modelCenter)) < 0) {
-        normal = normal.scale(-1)
-      }
-
-      anchors.push({
-        id: `anchor_${anchorIdx++}`,
-        role: config.role,
-        localPosition: center,
-        localDirection: normal,
-      })
     }
 
-    return anchors
+    if (computedAnchors.length === 0 && config?.strategy === 'corner-perimeter') {
+      computedAnchors = computeCornerPerimeterAnchors(root, scene, config.role)
+    }
+
+    if (computedAnchors.length === 0 && config?.strategy === 'wedge-perimeter') {
+      computedAnchors = computeWedgePerimeterAnchors(root, scene, config.role)
+    }
+
+    const needsSemanticFallback =
+      computedAnchors.length === 0 ||
+      TABLE_CENTER_PROVIDER_MODEL_IDS.has(modelId) ||
+      TABLE_CENTER_ATTACH_MODEL_IDS.has(modelId)
+    const semanticAnchors = needsSemanticFallback
+      ? inferSemanticAnchors(root, scene, modelId)
+      : []
+    const finalAnchors = applyAnchorSurfaceInsets(
+      root,
+      scene,
+      modelId,
+      applyAnchorPositionOffsets(
+        modelId,
+        dedupeRuntimeAnchors([...computedAnchors, ...semanticAnchors])
+      )
+    )
+    console.log('[ANCHOR DEBUG] modelId=' + modelId + ' anchors=' + JSON.stringify(finalAnchors.map(a => ({ id: a.id, role: a.role, pos: '(' + a.localPosition.x.toFixed(3) + ',' + a.localPosition.z.toFixed(3) + ')', dir: '(' + a.localDirection.x.toFixed(3) + ',' + a.localDirection.z.toFixed(3) + ')' }))))
+    return finalAnchors
   }
 
   /**
@@ -3264,6 +4156,11 @@ export default function Page() {
           const compatRoles = ANCHOR_ROLE_COMPAT[na.role]
           if (!compatRoles || !compatRoles.includes(ea.role)) continue
 
+          // Tables must snap to the canonical corner-seat frame only.
+          if (na.role === 'table-center' && !TABLE_CENTER_PROVIDER_MODEL_IDS.has(existData.modelId)) {
+            continue
+          }
+
           const eWorld = getAnchorWorldTransform(ea, existPos, existRotY)
           const nWorld = getAnchorWorldTransform(na, newModelPos, newModelRotY)
           const dist = Vector3.Distance(eWorld.position, nWorld.position)
@@ -3296,7 +4193,9 @@ export default function Page() {
     newAnchor: RuntimeAnchor,
     existAnchor: RuntimeAnchor,
     existModelPos: Vector3,
-    existModelRotY: number
+    existModelRotY: number,
+    newModelId?: number,
+    existModelId?: number
   ): { position: Vector3; rotationY: number } => {
     // Existing anchor in world space
     const eWorld = getAnchorWorldTransform(existAnchor, existModelPos, existModelRotY)
@@ -3321,6 +4220,27 @@ export default function Page() {
       0, // Y handled separately by ensureModelOnGround
       eWorld.position.z - rotatedLocal.z
     )
+
+    const pairOffsetDistance =
+      typeof newModelId === 'number' && typeof existModelId === 'number'
+        ? QUILL_PAIR_SNAP_OFFSETS.get(`${newModelId}:${existModelId}`) || 0
+        : 0
+
+    const isConsole45Seat90Pair =
+      (newModelId === 101 && existModelId === 108) || (newModelId === 108 && existModelId === 101)
+    const measuredSeamClearance =
+      isConsole45Seat90Pair
+        ? Math.max(0, existAnchor.surfaceInset ?? 0) + Math.max(0, newAnchor.surfaceInset ?? 0)
+        : 0
+    const seamSeparation = measuredSeamClearance + pairOffsetDistance
+
+    if (seamSeparation > 0) {
+      const seamDirection = new Vector3(eWorld.direction.x, 0, eWorld.direction.z)
+      if (seamDirection.lengthSquared() > 1e-6) {
+        seamDirection.normalize()
+        position.addInPlace(seamDirection.scale(seamSeparation))
+      }
+    }
 
     return { position, rotationY: rotY }
   }
@@ -3373,13 +4293,21 @@ export default function Page() {
     scene: Scene
   ): InstanceAnchorData | null => {
     const instanceId = root.name
+    const placedModel = placedModelsRef.current.find(model => model.id === instanceId)
+    if (!placedModel) return null
+    if (!isQuillModel(placedModel.modelId)) {
+      anchorDataRef.current.delete(instanceId)
+      anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
+        connection =>
+          connection.fromInstanceId !== instanceId && connection.toInstanceId !== instanceId
+      )
+      return null
+    }
+
     const existing = anchorDataRef.current.get(instanceId)
     if (existing && existing.anchors.length > 0) {
       return existing
     }
-
-    const placedModel = placedModelsRef.current.find(model => model.id === instanceId)
-    if (!placedModel) return null
 
     const anchors = computeModelAnchors(root, scene, placedModel.modelId)
     if (anchors.length === 0) return null
@@ -3388,7 +4316,7 @@ export default function Page() {
       instanceId,
       modelId: placedModel.modelId,
       anchors,
-      isRoot: ANCHOR_ROOT_MODEL_IDS.has(placedModel.modelId),
+      isRoot: isReferenceRootModel(placedModel.modelId),
     }
     anchorDataRef.current.set(instanceId, anchorData)
     return anchorData
@@ -3423,7 +4351,9 @@ export default function Page() {
       match.newAnchor,
       match.existAnchor,
       match.existPos,
-      match.existRotY
+      match.existRotY,
+      anchorData.modelId,
+      anchorDataRef.current.get(match.existInstanceId)?.modelId
     )
 
     return {
@@ -3501,7 +4431,9 @@ export default function Page() {
             theirAnchor,
             myAnchor,
             currentModel.rootNode.position,
-            currentModel.rootNode.rotation.y
+            currentModel.rootNode.rotation.y,
+            neighborModel.modelId,
+            currentModel.modelId
           )
 
           neighborModel.rootNode.rotation.y = rotationY
@@ -3524,80 +4456,6 @@ export default function Page() {
         }
       }
     }
-  }
-
-  // Get edge segments from perimeter points
-  const getPerimeterEdges = (points: Vector3[]): { start: Vector3; end: Vector3 }[] => {
-    if (points.length < 2) return []
-
-    const edges: { start: Vector3; end: Vector3 }[] = []
-    for (let i = 0; i < points.length; i++) {
-      const next = (i + 1) % points.length
-      edges.push({ start: points[i], end: points[next] })
-    }
-    return edges
-  }
-
-  // Find the closest pair of points between two point sets
-  const findClosestPointPair = (
-    pointsA: Vector3[],
-    pointsB: Vector3[],
-    maxDist: number
-  ): { pointA: Vector3; pointB: Vector3; distance: number } | null => {
-    let best: { pointA: Vector3; pointB: Vector3; distance: number } | null = null
-
-    for (const pA of pointsA) {
-      for (const pB of pointsB) {
-        const dist = Vector3.Distance(new Vector3(pA.x, 0, pA.z), new Vector3(pB.x, 0, pB.z))
-        if (dist < maxDist && (!best || dist < best.distance)) {
-          best = { pointA: pA, pointB: pB, distance: dist }
-        }
-      }
-    }
-
-    return best
-  }
-
-  // Find the best edge alignment between two edge sets
-  const findBestEdgeAlignment = (
-    edgesA: { start: Vector3; end: Vector3 }[],
-    edgesB: { start: Vector3; end: Vector3 }[],
-    maxDist: number
-  ): { snapVector: Vector3; distance: number; score: number } | null => {
-    let best: { snapVector: Vector3; distance: number; score: number } | null = null
-
-    for (const edgeA of edgesA) {
-      for (const edgeB of edgesB) {
-        const { distance, point1, point2 } = segmentToSegmentDistance(
-          edgeA.start,
-          edgeA.end,
-          edgeB.start,
-          edgeB.end
-        )
-
-        if (distance > maxDist) continue
-
-        const dirA = edgeA.end.subtract(edgeA.start).normalize()
-        const dirB = edgeB.end.subtract(edgeB.start).normalize()
-        const parallelism = Math.abs(Vector3.Dot(dirA, dirB))
-
-        // Calculate edge lengths for scoring
-        const lenA = Vector3.Distance(edgeA.start, edgeA.end)
-        const lenB = Vector3.Distance(edgeB.start, edgeB.end)
-        const overlapPotential = Math.min(lenA, lenB)
-
-        // Score based on parallelism, distance, and overlap potential
-        const score = parallelism * 3 + (1 - distance / maxDist) * 2 + overlapPotential * 0.5
-
-        if (!best || score > best.score) {
-          const snapVec = point2.subtract(point1)
-          snapVec.y = 0
-          best = { snapVector: snapVec, distance, score }
-        }
-      }
-    }
-
-    return best
   }
 
   // ============================================================
@@ -3732,107 +4590,6 @@ export default function Page() {
     }
 
     return (targetRotationDeg * Math.PI) / 180
-  }
-
-  // Find minimum distance between two line segments (used for edge-edge snap)
-  const segmentToSegmentDistance = (
-    s1Start: Vector3,
-    s1End: Vector3,
-    s2Start: Vector3,
-    s2End: Vector3
-  ): { distance: number; point1: Vector3; point2: Vector3 } => {
-    const u = s1End.subtract(s1Start)
-    const v = s2End.subtract(s2Start)
-    const w = s1Start.subtract(s2Start)
-
-    const a = Vector3.Dot(u, u)
-    const b = Vector3.Dot(u, v)
-    const c = Vector3.Dot(v, v)
-    const d = Vector3.Dot(u, w)
-    const e = Vector3.Dot(v, w)
-
-    const denom = a * c - b * b
-    let sc: number, tc: number
-
-    if (denom < 0.0001) {
-      sc = 0
-      tc = b > 0 ? d / b : 0
-    } else {
-      sc = (b * e - c * d) / denom
-      tc = (a * e - b * d) / denom
-    }
-
-    sc = Math.max(0, Math.min(1, sc))
-    tc = Math.max(0, Math.min(1, tc))
-
-    const point1 = s1Start.add(u.scale(sc))
-    const point2 = s2Start.add(v.scale(tc))
-
-    return {
-      distance: Vector3.Distance(point1, point2),
-      point1,
-      point2,
-    }
-  }
-
-  // Get world-space AABB edges for snapping (fallback when OBB snap fails)
-  const getWorldAABBEdges = (
-    root: TransformNode,
-    scene: Scene,
-    offset: Vector3 = Vector3.Zero()
-  ) => {
-    const meshes = scene.meshes.filter(
-      m =>
-        (m.parent === root || m.parent?.parent === root) &&
-        m.isVisible &&
-        !m.name?.includes('_bbox')
-    )
-    if (meshes.length === 0) return null
-
-    root.computeWorldMatrix(true)
-    meshes.forEach(m => m.computeWorldMatrix(true))
-
-    let min = meshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-    let max = meshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-    for (let i = 1; i < meshes.length; i++) {
-      const bb = meshes[i].getBoundingInfo().boundingBox
-      min = Vector3.Minimize(min, bb.minimumWorld)
-      max = Vector3.Maximize(max, bb.maximumWorld)
-    }
-
-    // Apply offset
-    min = min.add(offset)
-    max = max.add(offset)
-
-    // Return the 4 edges of the AABB at floor level (y = min.y)
-    const y = min.y
-    return {
-      min,
-      max,
-      edges: [
-        { start: new Vector3(min.x, y, min.z), end: new Vector3(max.x, y, min.z) }, // Front edge
-        { start: new Vector3(max.x, y, min.z), end: new Vector3(max.x, y, max.z) }, // Right edge
-        { start: new Vector3(max.x, y, max.z), end: new Vector3(min.x, y, max.z) }, // Back edge
-        { start: new Vector3(min.x, y, max.z), end: new Vector3(min.x, y, min.z) }, // Left edge
-      ],
-      corners: [
-        new Vector3(min.x, y, min.z),
-        new Vector3(max.x, y, min.z),
-        new Vector3(max.x, y, max.z),
-        new Vector3(min.x, y, max.z),
-      ],
-      center: Vector3.Center(min, max),
-    }
-  }
-
-  // Find closest point on a line segment to a point
-  const closestPointOnSegment = (p: Vector3, segStart: Vector3, segEnd: Vector3): Vector3 => {
-    const seg = segEnd.subtract(segStart)
-    const segLenSq = seg.lengthSquared()
-    if (segLenSq < 0.0001) return segStart.clone()
-
-    const t = Math.max(0, Math.min(1, Vector3.Dot(p.subtract(segStart), seg) / segLenSq))
-    return segStart.add(seg.scale(t))
   }
 
   type ConnectionAnchor = {
@@ -4053,221 +4810,6 @@ export default function Page() {
     return perpendicular.length()
   }
 
-  // Mesh-edge based snap: uses actual mesh perimeter edges (not OBB/AABB) for both position
-  // and rotation correction. Returns the best face-to-face edge pair match.
-  const tryMeshEdgeSnap = (
-    root: TransformNode,
-    proposedPos: Vector3,
-    scene: Scene,
-    maxDist: number,
-    allowRotationAdjust: boolean
-  ): { offset: Vector3; rotationDelta: number; score: number } | null => {
-    const delta = proposedPos.subtract(root.position)
-    const rootPoints = getMeshPerimeterPoints(root, scene, delta, 32)
-    if (rootPoints.length < 2) return null
-
-    const rootCenter = rootPoints
-      .reduce((acc, p) => acc.add(p), Vector3.Zero())
-      .scale(1 / rootPoints.length)
-    const rootEdges = getPerimeterEdges(rootPoints)
-
-    let best: { offset: Vector3; rotationDelta: number; score: number } | null = null
-
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-
-      const otherPoints = getMeshPerimeterPoints(model.rootNode, scene, Vector3.Zero(), 32)
-      if (otherPoints.length < 2) continue
-
-      const otherCenter = otherPoints
-        .reduce((acc, p) => acc.add(p), Vector3.Zero())
-        .scale(1 / otherPoints.length)
-      const otherEdges = getPerimeterEdges(otherPoints)
-
-      if (Vector3.Distance(rootCenter, otherCenter) > maxDist * 12) continue
-
-      for (const eA of rootEdges) {
-        const lenA = Vector3.Distance(eA.start, eA.end)
-        if (lenA < 0.05) continue
-        const dirA = eA.end.subtract(eA.start).normalize()
-        const midA = eA.start.add(eA.end).scale(0.5)
-        // Outward normal: perpendicular to edge in XZ, pointing away from model center
-        let nA = new Vector3(-dirA.z, 0, dirA.x)
-        if (Vector3.Dot(nA, midA.subtract(rootCenter)) < 0) nA = nA.scale(-1)
-
-        for (const eB of otherEdges) {
-          const lenB = Vector3.Distance(eB.start, eB.end)
-          if (lenB < 0.05) continue
-          const dirB = eB.end.subtract(eB.start).normalize()
-          const midB = eB.start.add(eB.end).scale(0.5)
-          let nB = new Vector3(-dirB.z, 0, dirB.x)
-          if (Vector3.Dot(nB, midB.subtract(otherCenter)) < 0) nB = nB.scale(-1)
-
-          // Edges must be roughly parallel
-          const parallelism = Math.abs(Vector3.Dot(dirA, dirB))
-          if (parallelism < 0.6) continue
-
-          // Face-to-face: outward normals must point toward each other
-          const normalDot = Vector3.Dot(nA, nB)
-          if (normalDot > -0.3) continue
-
-          const { distance, point1, point2 } = segmentToSegmentDistance(
-            eA.start,
-            eA.end,
-            eB.start,
-            eB.end
-          )
-          if (distance > maxDist) continue
-
-          let rotationDelta = 0
-          if (allowRotationAdjust) {
-            rotationDelta = normalizeAngleRad(signedAngleXZ(nA, nB.scale(-1)))
-            if (Math.abs(rotationDelta) > Math.PI / 4) continue
-          }
-
-          const snapVec = new Vector3(point2.x - point1.x, 0, point2.z - point1.z)
-          const score =
-            parallelism * 4 +
-            -normalDot * 2 +
-            (1 - distance / Math.max(maxDist, 0.001)) * 3 +
-            Math.min(lenA, lenB) * 0.3 -
-            Math.abs(rotationDelta) * 0.5
-
-          if (!best || score > best.score) {
-            best = { offset: snapVec, rotationDelta, score }
-          }
-        }
-      }
-    }
-
-    return best
-  }
-
-  const getSnapVector = (
-    root: TransformNode,
-    proposedPos: Vector3,
-    scene: Scene,
-    maxDist: number
-  ): Vector3 | null => {
-    const delta = proposedPos.subtract(root.position)
-    const rootModelId = (root as any).metadata?.modelId as number | undefined
-
-    let bestVec: Vector3 | null = null
-    let bestDist = maxDist
-    let bestScore = -1
-
-    // Get mesh perimeter points for the dragged model (more accurate for curved furniture)
-    // Use higher resolution for flush-edge models so angled faces produce clean edges
-    const rootNeedsFlush = rootModelId !== undefined && FLUSH_EDGE_SNAP_MODEL_IDS.has(rootModelId)
-    const rootSamples = rootNeedsFlush ? 64 : 32
-    const rootPerimeterPoints = getMeshPerimeterPoints(root, scene, delta, rootSamples)
-    const rootPerimeterEdges = getPerimeterEdges(rootPerimeterPoints)
-
-    // Also get OBB data for fallback
-    const rootOBB = getOBBData(root, scene)
-
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-      const preferFlushSnap =
-        prefersFlushEdgeSnap(rootModelId) || prefersFlushEdgeSnap(model.modelId)
-
-      const otherOBB = getOBBData(model.rootNode, scene)
-      if (!otherOBB) continue
-
-      // Quick broad-phase check using centers
-      const rootCenter = rootOBB ? rootOBB.center.add(delta) : proposedPos
-      const centerDist = Vector3.Distance(rootCenter, otherOBB.center)
-      const maxPossibleSnap =
-        (rootOBB?.halfExtents.length() ?? 2) + otherOBB.halfExtents.length() + maxDist * 4
-      if (centerDist > maxPossibleSnap) continue
-
-      // Get mesh perimeter points for the other model
-      const otherModelIdForSamples = (model.rootNode as any).metadata?.modelId as number | undefined
-      const otherNeedsFlush =
-        otherModelIdForSamples !== undefined &&
-        FLUSH_EDGE_SNAP_MODEL_IDS.has(otherModelIdForSamples)
-      const otherSamples = otherNeedsFlush ? 64 : 32
-      const otherPerimeterPoints = getMeshPerimeterPoints(
-        model.rootNode,
-        scene,
-        Vector3.Zero(),
-        otherSamples
-      )
-      const otherPerimeterEdges = getPerimeterEdges(otherPerimeterPoints)
-
-      // ============================================================
-      // LEVEL 1: Mesh perimeter-based snapping (most accurate for curves)
-      // ============================================================
-
-      if (rootPerimeterPoints.length > 0 && otherPerimeterPoints.length > 0) {
-        // Point-to-point snapping (best for curved furniture meeting at corners)
-        if (!preferFlushSnap) {
-          const closestPair = findClosestPointPair(
-            rootPerimeterPoints,
-            otherPerimeterPoints,
-            maxDist * 2
-          )
-          if (closestPair && closestPair.distance < bestDist) {
-            // Higher score for mesh-based snapping
-            const score = 5 + (1 - closestPair.distance / maxDist) * 3
-            if (score > bestScore) {
-              bestScore = score
-              bestDist = closestPair.distance
-              bestVec = new Vector3(
-                closestPair.pointB.x - closestPair.pointA.x,
-                0,
-                closestPair.pointB.z - closestPair.pointA.z
-              )
-            }
-          }
-        }
-
-        // Edge alignment snapping
-        if (rootPerimeterEdges.length > 0 && otherPerimeterEdges.length > 0) {
-          const edgeAlignDist = preferFlushSnap ? maxDist * 2.5 : maxDist * 1.5
-          const edgeAlign = findBestEdgeAlignment(
-            rootPerimeterEdges,
-            otherPerimeterEdges,
-            edgeAlignDist
-          )
-          if (edgeAlign && edgeAlign.distance < bestDist) {
-            const score = (preferFlushSnap ? 7 : 4) + edgeAlign.score
-            if (score > bestScore) {
-              bestScore = score
-              bestDist = edgeAlign.distance
-              bestVec = edgeAlign.snapVector
-            }
-          }
-        }
-
-        // Point-to-edge snapping (for T-joints)
-        const ptEdgeMult = preferFlushSnap ? 2.0 : 1.2
-        for (const rp of rootPerimeterPoints) {
-          for (const oEdge of otherPerimeterEdges) {
-            const closest = closestPointOnSegment(rp, oEdge.start, oEdge.end)
-            const dist = Vector3.Distance(
-              new Vector3(rp.x, 0, rp.z),
-              new Vector3(closest.x, 0, closest.z)
-            )
-            if (dist < maxDist * ptEdgeMult && dist < bestDist) {
-              const score = (preferFlushSnap ? 5.5 : 3.5) + (1 - dist / maxDist) * 2
-              if (score > bestScore) {
-                bestScore = score
-                bestDist = dist
-                bestVec = new Vector3(closest.x - rp.x, 0, closest.z - rp.z)
-              }
-            }
-          }
-        }
-      }
-
-      // Levels 2 (OBB) and 3 (AABB) removed — mesh perimeter (Level 1) is the sole snap source.
-
-    }
-
-    return bestVec
-  }
-
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera, evt?: any) => {
     // Update cursor for hoverable models when not dragging
@@ -4405,8 +4947,8 @@ export default function Page() {
     let snapAppliedDuringDrag = false
     const snapDist = getSnapToleranceMeters()
     if (settingsRef.current.snapItems && snapDist > 0) {
-      // Use 5x snap distance during drag for easier snapping on curved furniture
-      const snapVec = getSnapVector(root, proposedPos, scene, snapDist * 5)
+      // Use 2x snap distance during drag for responsive but not overly aggressive snapping
+      const snapVec = getOBBSnapVector(root, proposedPos, scene, snapDist * 2)
       if (snapVec && (Math.abs(snapVec.x) > 0.001 || Math.abs(snapVec.z) > 0.001)) {
         newPos.x += snapVec.x
         newPos.z += snapVec.z
@@ -4806,15 +5348,18 @@ export default function Page() {
     }
 
     const baseSnapDist = getSnapToleranceMeters()
-    // Use larger snap distance for easier snapping - 5x during drag release, 8x for auto placement
-    const minSnapDist = opts?.auto ? baseSnapDist * 8 : baseSnapDist * 5
+    // Moderate snap distance: 3x for auto placement, 2x for manual release
+    const minSnapDist = opts?.auto ? baseSnapDist * 3 : baseSnapDist * 2
     if (minSnapDist <= 0) {
       ensureModelOnGround(root, scene)
       return
     }
 
     const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
+    const modelId = (root as any).metadata?.modelId as number | undefined
+    console.log('[SNAP DEBUG] applyFinalSnap modelId=', modelId, 'auto=', opts?.auto, 'anchorSnap=', !!runtimeAnchorSnap, 'minSnapDist=', minSnapDist)
     if (runtimeAnchorSnap) {
+      console.log('[SNAP DEBUG] ANCHOR snap used:', runtimeAnchorSnap.match.newAnchor.id, '↔', runtimeAnchorSnap.match.existAnchor.id, 'dist=', runtimeAnchorSnap.match.distance)
       root.rotation.y = runtimeAnchorSnap.rotationY
       root.position.x = runtimeAnchorSnap.position.x
       root.position.z = runtimeAnchorSnap.position.z
@@ -4843,30 +5388,49 @@ export default function Page() {
       return
     }
 
-    // Step 1: Rotation correction via mesh edge analysis (geometry-based, no OBB/AABB).
-    // We run this for ALL models (even free-rotate ones) because if they are pushed
-    // close enough to have matching edges, they should mate flush.
-    const edgeSnap = tryMeshEdgeSnap(root, root.position.clone(), scene, minSnapDist, true)
+    // Step 1: OBB-based rotation correction via SAT axis alignment.
+    // Auto-placement allows up to 90° rotation to fully align new pieces.
+    // Manual release allows up to 25° for gentle rotation correction.
+    console.log('[SNAP DEBUG] No anchor snap found, falling through to OBB snap for modelId=', modelId)
+    const maxRotation = opts?.auto ? Math.PI / 2 : Math.PI / 7
+    const obbSnap = tryOBBSnap(root, root.position.clone(), scene, minSnapDist, true, maxRotation)
+    console.log('[SNAP DEBUG] OBB snap result:', obbSnap ? { rotDelta: obbSnap.rotationDelta.toFixed(3), offsetX: obbSnap.offset.x.toFixed(4), offsetZ: obbSnap.offset.z.toFixed(4), score: obbSnap.score.toFixed(2) } : null)
 
-    if (edgeSnap && Math.abs(edgeSnap.rotationDelta) > 0.0001) {
+    if (obbSnap && Math.abs(obbSnap.rotationDelta) > 0.0001) {
       const model = placedModelsRef.current.find(m => m.rootNode === root)
       if (model) {
-        rotateSingleModelPreservingPivot(model, scene, root.rotation.y + edgeSnap.rotationDelta)
+        rotateSingleModelPreservingPivot(model, scene, root.rotation.y + obbSnap.rotationDelta)
       } else {
-        root.rotation.y += edgeSnap.rotationDelta
+        root.rotation.y += obbSnap.rotationDelta
       }
       root.computeWorldMatrix(true)
+      scene.meshes
+        .filter(m => m.parent === root || m.parent?.parent === root)
+        .forEach(m => {
+          m.computeWorldMatrix(true)
+          if (m.refreshBoundingInfo) {
+            m.refreshBoundingInfo({ applySkeleton: false })
+          }
+        })
     }
 
-    // Step 2: Position correction via mesh perimeter after rotation is applied.
-    const snapVec = getSnapVector(root, root.position.clone(), scene, minSnapDist)
+    // Step 2: OBB position snap after rotation is applied.
+    const snapVec = getOBBSnapVector(root, root.position.clone(), scene, minSnapDist)
     const snapped = snapVec && (Math.abs(snapVec.x) > 0.001 || Math.abs(snapVec.z) > 0.001)
     if (snapped) {
       root.position.x += snapVec!.x
       root.position.z += snapVec!.z
+      root.computeWorldMatrix(true)
+
+      // Step 3: Refinement pass for flush fit.
+      const refineVec = getOBBSnapVector(root, root.position.clone(), scene, baseSnapDist)
+      if (refineVec && (Math.abs(refineVec.x) > 0.0005 || Math.abs(refineVec.z) > 0.0005)) {
+        root.position.x += refineVec.x
+        root.position.z += refineVec.z
+      }
     }
 
-    if (edgeSnap || snapped) {
+    if (obbSnap || snapped) {
       updatePlacedModelBounds(root)
       triggerHapticFeedback('snap')
     }
@@ -5349,13 +5913,9 @@ export default function Page() {
   // Load model template
   const loadModelTemplate = async (
     modelId: number
-  ): Promise<{ meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 } }> => {
+  ): Promise<{ meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 }; sourcePath: string }> => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
-
-    if (modelTemplates.has(modelId)) {
-      return modelTemplates.get(modelId)!
-    }
 
     // Use ref to get latest catalog products (avoids stale closure issues)
     // First try current product line, then try all products (for shared designs)
@@ -5387,6 +5947,20 @@ export default function Page() {
       const fallbackFolder = modelId > 100 ? 'P3' : 'P4'
       modelPath = `/models-compressed/${fallbackFolder}/Model_${paddedNum}.glb`
       console.warn(`Model ${modelId} not in catalog, using fallback: ${modelPath}`)
+    }
+
+    const cachedTemplate = modelTemplates.get(modelId)
+    if (cachedTemplate) {
+      if (cachedTemplate.sourcePath === modelPath) {
+        return cachedTemplate
+      }
+
+      cachedTemplate.meshes.forEach(mesh => {
+        if (!(mesh as any).isDisposed?.()) {
+          mesh.dispose()
+        }
+      })
+      modelTemplates.delete(modelId)
     }
 
     const fullPath = encodeURI(`${window.location.origin}${modelPath}`)
@@ -5862,7 +6436,7 @@ export default function Page() {
       ;(mesh as any).metadata = { ...existingMeta, isTemplate: true, modelId }
     })
 
-    const template = { meshes, bounds: { min, max } }
+    const template = { meshes, bounds: { min, max }, sourcePath: modelPath }
     modelTemplates.set(modelId, template)
     return template
   }
@@ -6296,12 +6870,43 @@ export default function Page() {
 
       templateMeshes.forEach((templateMesh, idx) => {
         try {
-          const clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+          let clone: AbstractMesh | null = null
+
+          // GLTF duplicate nodes may arrive as InstancedMesh (for example the
+          // second Solid2 in QUL CONSOLE 45DEG). If we clone those instances
+          // directly they keep pointing at the hidden template source mesh and
+          // disappear, so we rebuild them as real meshes with the instance's
+          // world transform baked into local transform.
+          if (templateMesh.getClassName() === 'InstancedMesh' && (templateMesh as any).sourceMesh) {
+            const sourceMesh = (templateMesh as any).sourceMesh as Mesh
+            const meshClone = sourceMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+            if (meshClone) {
+              templateMesh.computeWorldMatrix(true)
+              const clonedScale = new Vector3(1, 1, 1)
+              const clonedRotation = new Quaternion()
+              const clonedPosition = new Vector3(0, 0, 0)
+              templateMesh.getWorldMatrix().decompose(
+                clonedScale,
+                clonedRotation,
+                clonedPosition
+              )
+              meshClone.position = clonedPosition
+              meshClone.scaling = clonedScale
+              meshClone.rotationQuaternion = clonedRotation
+              clone = meshClone
+            }
+          } else {
+            clone = templateMesh.clone(`${instanceId}_mesh_${idx}`, instanceRoot)
+          }
+
           if (clone) {
-            // Reset position/rotation/scaling since transforms are baked into vertices
-            clone.position = Vector3.Zero()
-            clone.rotation = Vector3.Zero()
-            clone.scaling = new Vector3(1, 1, 1)
+            if (templateMesh.getClassName() !== 'InstancedMesh') {
+              // Reset position/rotation/scaling since transforms are baked into vertices
+              clone.position = Vector3.Zero()
+              clone.rotation = Vector3.Zero()
+              clone.rotationQuaternion = null
+              clone.scaling = new Vector3(1, 1, 1)
+            }
             clone.isVisible = true
             clone.isPickable = true // Always pickable now
             const baseMeta = (templateMesh as any).metadata || {}
@@ -6367,13 +6972,13 @@ export default function Page() {
           instanceId,
           modelId,
           anchors: modelAnchors,
-          isRoot: ANCHOR_ROOT_MODEL_IDS.has(modelId),
+          isRoot: isReferenceRootModel(modelId),
         })
       }
 
       // Calculate where to position this model
       const sceneBounds = calculateSceneBounds()
-      const gap = 0.1 // Small gap between models to prevent overlap
+      const gap = 0.02 // Tiny gap so model starts within snap range
       let connectorPlaced = false // Track if anchor-based placement was used
 
       // ACCESSORY PLACEMENT: If this is an accessory, place it on top of a SEAT model
@@ -6686,7 +7291,9 @@ export default function Page() {
               match.newAnchor,
               match.existAnchor,
               match.existPos,
-              match.existRotY
+              match.existRotY,
+              modelId,
+              anchorDataRef.current.get(match.existInstanceId)?.modelId
             )
 
             instanceRoot.rotation.y = snap.rotationY
