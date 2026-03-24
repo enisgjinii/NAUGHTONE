@@ -3829,6 +3829,9 @@ export default function Page() {
   ): RuntimeAnchor[] => {
     if (!isModularModel(modelId)) return []
 
+    // Quiver (product1) uses legacy OBB snapping, skip high-precision perimeter analysis
+    if (productLine === 'product1') return []
+
     const config = ANCHOR_MESH_CONFIG.get(modelId)
     let computedAnchors: RuntimeAnchor[] = []
 
@@ -4347,8 +4350,23 @@ export default function Page() {
   }
 
   // ============================================================
-  // MATH HELPERS
+  // MATH HELPERS & LEGACY SNAPPING (QUIVER)
   // ============================================================
+
+  type ConnectionAnchor = {
+    id: 'front' | 'back' | 'left' | 'right' | 'center'
+    kind: 'side' | 'center'
+    position: Vector3
+    normal: Vector3
+    tangent: Vector3
+  }
+
+  type AnchorSnapResult = {
+    offset: Vector3
+    rotationDelta: number
+    distance: number
+    score: number
+  }
 
   const normalizeAngleRad = (angle: number) => {
     let normalized = angle
@@ -4362,7 +4380,183 @@ export default function Page() {
     const to2 = new Vector3(to.x, 0, to.z).normalize()
     const dot = Math.max(-1, Math.min(1, Vector3.Dot(from2, to2)))
     const crossY = from2.x * to2.z - from2.z * to2.x
-    return Math.atan2(crossY, dot) // [Legacy snapping helpers removed - superseded by applyFinalSnap]
+    return Math.atan2(crossY, dot)
+  }
+
+  const rotateDirectionAroundY = (direction: Vector3, angleRad: number) => {
+    const cos = Math.cos(angleRad)
+    const sin = Math.sin(angleRad)
+    return new Vector3(
+      direction.x * cos - direction.z * sin,
+      direction.y,
+      direction.x * sin + direction.z * cos
+    )
+  }
+
+  const rotatePointAroundY = (point: Vector3, pivot: Vector3, angleRad: number) => {
+    const relative = point.subtract(pivot)
+    const rotated = rotateDirectionAroundY(relative, angleRad)
+    return pivot.add(rotated)
+  }
+
+  const isTableLikeModel = (modelId?: number) => {
+    if (modelId === undefined) return false
+    const name = productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || ''
+    return name.includes('table')
+  }
+
+  const getConnectionAnchors = (obb: NonNullable<ReturnType<typeof getOBBData>>, modelId?: number) => {
+    const axisX = obb.axes[0].normalize()
+    const axisZ = obb.axes[2].normalize()
+    const halfX = obb.halfExtents.x
+    const halfZ = obb.halfExtents.z
+    const center = obb.center
+
+    const sideAnchors: ConnectionAnchor[] = [
+      {
+        id: 'right',
+        kind: 'side',
+        position: center.add(axisX.scale(halfX)),
+        normal: axisX,
+        tangent: axisZ,
+      },
+      {
+        id: 'left',
+        kind: 'side',
+        position: center.subtract(axisX.scale(halfX)),
+        normal: axisX.scale(-1),
+        tangent: axisZ.scale(-1),
+      },
+      {
+        id: 'front',
+        kind: 'side',
+        position: center.add(axisZ.scale(halfZ)),
+        normal: axisZ,
+        tangent: axisX.scale(-1),
+      },
+      {
+        id: 'back',
+        kind: 'side',
+        position: center.subtract(axisZ.scale(halfZ)),
+        normal: axisZ.scale(-1),
+        tangent: axisX,
+      },
+    ]
+
+    if (isTableLikeModel(modelId)) {
+      sideAnchors.push({
+        id: 'center',
+        kind: 'center',
+        position: center.clone(),
+        normal: axisZ,
+        tangent: axisX,
+      })
+    }
+
+    return sideAnchors
+  }
+
+  const anchorsCompatible = (
+    anchorA: ConnectionAnchor,
+    anchorB: ConnectionAnchor,
+    modelAId?: number,
+    modelBId?: number
+  ) => {
+    if (anchorA.kind !== anchorB.kind) return false
+    if (anchorA.kind === 'center') {
+      const aIsTable = isTableLikeModel(modelAId)
+      const bIsTable = isTableLikeModel(modelBId)
+      return aIsTable || bIsTable
+    }
+    return true
+  }
+
+  const tryAnchorSnap = (
+    root: TransformNode,
+    proposedPos: Vector3,
+    scene: Scene,
+    maxDist: number,
+    allowRotationAdjust: boolean
+  ): AnchorSnapResult | null => {
+    const rootModelId = (root as any).metadata?.modelId as number | undefined
+    const rootOBB = getOBBData(root, scene)
+    if (!rootOBB) return null
+
+    const delta = proposedPos.subtract(root.position)
+    const pivot = proposedPos.clone()
+    const rootAnchors = getConnectionAnchors(rootOBB, rootModelId).map(anchor => ({
+      ...anchor,
+      position: anchor.position.add(delta),
+    }))
+
+    let bestResult: AnchorSnapResult | null = null
+
+    for (const model of placedModelsRef.current) {
+      if (model.rootNode === root) continue
+
+      const otherOBB = getOBBData(model.rootNode, scene)
+      if (!otherOBB) continue
+
+      const otherAnchors = getConnectionAnchors(otherOBB, model.modelId)
+
+      for (const rootAnchor of rootAnchors) {
+        for (const otherAnchor of otherAnchors) {
+          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) continue
+
+          const preDist = Vector3.Distance(
+            new Vector3(rootAnchor.position.x, 0, rootAnchor.position.z),
+            new Vector3(otherAnchor.position.x, 0, otherAnchor.position.z)
+          )
+          if (preDist > maxDist * 1.5) continue
+
+          let rotationDelta = 0
+          if (allowRotationAdjust) {
+            const desiredNormal = otherAnchor.normal.scale(-1)
+            rotationDelta = normalizeAngleRad(signedAngleXZ(rootAnchor.normal, desiredNormal))
+
+            if (Math.abs(rotationDelta) > Math.PI / 6) continue
+          }
+
+          const rotatedPosition =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotatePointAroundY(rootAnchor.position, pivot, rotationDelta)
+              : rootAnchor.position
+
+          const rotatedNormal =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotateDirectionAroundY(rootAnchor.normal, rotationDelta).normalize()
+              : rootAnchor.normal.normalize()
+
+          const rotatedTangent =
+            Math.abs(rotationDelta) > 0.0001
+              ? rotateDirectionAroundY(rootAnchor.tangent, rotationDelta).normalize()
+              : rootAnchor.tangent.normalize()
+
+          const normalDot = Vector3.Dot(rotatedNormal, otherAnchor.normal.normalize())
+          if (normalDot > -0.98) continue
+
+          const tangentDot = Math.abs(Vector3.Dot(rotatedTangent, otherAnchor.tangent.normalize()))
+          if (tangentDot < 0.8) continue
+
+          const offset = otherAnchor.position.subtract(rotatedPosition)
+          offset.y = 0
+          const distance = Math.hypot(offset.x, offset.z)
+          if (distance > maxDist) continue
+
+          const score =
+            (1 - distance / Math.max(maxDist, 0.0001)) * 12 +
+            (-normalDot) * 5 +
+            tangentDot * 2 -
+            Math.abs(rotationDelta) * 0.5
+
+          if (!bestResult || score > bestResult.score) {
+            bestResult = { offset, rotationDelta, distance, score }
+          }
+        }
+      }
+    }
+
+    return bestResult
   }
 
   // Calculate perpendicular distance from a point to a line (infinite line, not segment)
@@ -4924,37 +5118,79 @@ export default function Page() {
       return
     }
 
-    const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
     const modelId = (root as any).metadata?.modelId as number | undefined
-    console.log('[SNAP DEBUG] applyFinalSnap modelId=', modelId, 'auto=', opts?.auto, 'anchorSnap=', !!runtimeAnchorSnap, 'minSnapDist=', minSnapDist)
-    if (runtimeAnchorSnap) {
-      console.log('[SNAP DEBUG] ANCHOR snap used:', runtimeAnchorSnap.match.newAnchor.id, '↔', runtimeAnchorSnap.match.existAnchor.id, 'dist=', runtimeAnchorSnap.match.distance)
-      root.rotation.y = runtimeAnchorSnap.rotationY
-      root.position.x = runtimeAnchorSnap.position.x
-      root.position.z = runtimeAnchorSnap.position.z
-      root.computeWorldMatrix(true)
+    // Quiver (product1) uses legacy OBB/SAT anchor snapping.
+    // Quill (product2) uses new high-precision anchor snapping.
+    if (productLine === 'product1') {
+      const legacySnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
+      if (legacySnap) {
+        root.rotation.y += legacySnap.rotationDelta
+        root.position.x += legacySnap.offset.x
+        root.position.z += legacySnap.offset.z
+        root.computeWorldMatrix(true)
 
-      scene.meshes
-        .filter(m => m.parent === root || m.parent?.parent === root)
-        .forEach(m => {
-          m.computeWorldMatrix(true)
-          if (m.refreshBoundingInfo) {
-            m.refreshBoundingInfo({ applySkeleton: false })
-          }
-        })
+        scene.meshes
+          .filter(m => m.parent === root || m.parent?.parent === root)
+          .forEach(m => {
+            m.computeWorldMatrix(true)
+            if (m.refreshBoundingInfo) {
+              m.refreshBoundingInfo({ applySkeleton: false })
+            }
+          })
 
-      addAnchorConnection(
-        runtimeAnchorSnap.match.existInstanceId,
-        runtimeAnchorSnap.match.existAnchor.id,
-        root.name,
-        runtimeAnchorSnap.match.newAnchor.id
+        updatePlacedModelBounds(root)
+        ensureModelOnGround(root, scene)
+        triggerHapticFeedback('snap')
+        return
+      }
+    } else {
+      const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
+      console.log(
+        '[SNAP DEBUG] applyFinalSnap modelId=',
+        modelId,
+        'auto=',
+        opts?.auto,
+        'anchorSnap=',
+        !!runtimeAnchorSnap,
+        'minSnapDist=',
+        minSnapDist
       )
+      if (runtimeAnchorSnap) {
+        console.log(
+          '[SNAP DEBUG] ANCHOR snap used:',
+          runtimeAnchorSnap.match.newAnchor.id,
+          '↔',
+          runtimeAnchorSnap.match.existAnchor.id,
+          'dist=',
+          runtimeAnchorSnap.match.distance
+        )
+        root.rotation.y = runtimeAnchorSnap.rotationY
+        root.position.x = runtimeAnchorSnap.position.x
+        root.position.z = runtimeAnchorSnap.position.z
+        root.computeWorldMatrix(true)
 
-      recomputeConnectionChain(scene)
-      updatePlacedModelBounds(root)
-      ensureModelOnGround(root, scene)
-      triggerHapticFeedback('snap')
-      return
+        scene.meshes
+          .filter(m => m.parent === root || m.parent?.parent === root)
+          .forEach(m => {
+            m.computeWorldMatrix(true)
+            if (m.refreshBoundingInfo) {
+              m.refreshBoundingInfo({ applySkeleton: false })
+            }
+          })
+
+        addAnchorConnection(
+          runtimeAnchorSnap.match.existInstanceId,
+          runtimeAnchorSnap.match.existAnchor.id,
+          root.name,
+          runtimeAnchorSnap.match.newAnchor.id
+        )
+
+        recomputeConnectionChain(scene)
+        updatePlacedModelBounds(root)
+        ensureModelOnGround(root, scene)
+        triggerHapticFeedback('snap')
+        return
+      }
     }
 
     // Step 1: OBB-based rotation correction via SAT axis alignment.
