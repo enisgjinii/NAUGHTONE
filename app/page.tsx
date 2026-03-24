@@ -183,14 +183,6 @@ const ANCHOR_ROOT_MODEL_IDS = new Set([101, 102, 103, 104, 108])
 const TABLE_CENTER_PROVIDER_MODEL_IDS = new Set([108]) // QUL SEAT 90DEG
 const TABLE_CENTER_ATTACH_MODEL_IDS = new Set([113, 114]) // QUL TABLE BOOTH / FOCUS
 const QUILL_CORNER_MODEL_IDS = new Set([101, 108])
-const QUILL_CORNER_BOUNDS_ANCHOR_SPECS = new Map<
-  number,
-  { positionXRatio: number; positionZRatio: number; directionX: number; directionZ: number }
->([
-  // Ratios are relative to half extents so anchors stay stable if source bounds shift slightly.
-  [101, { positionXRatio: 0.77, positionZRatio: 0.1, directionX: 0.95, directionZ: 0.31 }],
-  [108, { positionXRatio: 0.655, positionZRatio: 0.2, directionX: 0.672, directionZ: 0.74 }],
-])
 const QUILL_LINEAR_ANCHOR_SIDES = new Map<number, ('left' | 'right')[]>([
   [102, ['right']], // QUL CONSOLE LEFT
   [103, ['left', 'right']], // QUL CONSOLE MIDDLE
@@ -220,11 +212,11 @@ const QUILL_DYNAMIC_CLEARANCE_MODEL_IDS = new Set<number>([101, 108])
 const getProductNameLower = (modelId?: number | null) =>
   typeof modelId === 'number' ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || '' : ''
 
-const isQuillModel = (modelId?: number | null) =>
-  typeof modelId === 'number' && modelId >= 101
+const isModularModel = (modelId?: number | null) =>
+  typeof modelId === 'number'
 
 const isReferenceRootModel = (modelId?: number | null) => {
-  if (!isQuillModel(modelId)) return false
+  if (!isModularModel(modelId)) return false
   if (typeof modelId !== 'number') return false
   if (ANCHOR_ROOT_MODEL_IDS.has(modelId)) return true
 
@@ -353,7 +345,9 @@ export default function Page() {
 
   const getProductLineFromPath = (path: string): 'product1' | 'product2' => {
     const normalizedPath = path.toLowerCase()
-    return normalizedPath.startsWith('/product2') || normalizedPath.startsWith('/quill')
+    return normalizedPath.startsWith('/product2') ||
+      normalizedPath.startsWith('/quill') ||
+      normalizedPath.startsWith('/debug')
       ? 'product2'
       : 'product1'
   }
@@ -1213,6 +1207,10 @@ export default function Page() {
         if (products.length === 0) {
           const fallback = buildProductsFromSummary()
           products = fallback.filter(p => p.line === productLine)
+        }
+
+        if (pathname.includes('/debug')) {
+          products = products.filter(p => p.id === 101 || p.id === 108 || p.id === '101' || p.id === '108')
         }
 
         // Store all products for shared design loading (before filtering)
@@ -3316,41 +3314,7 @@ export default function Page() {
     ])
   }
 
-  const computeQuillCornerBoundsAnchors = (
-    root: TransformNode,
-    scene: Scene,
-    modelId: number
-  ): RuntimeAnchor[] => {
-    const spec = QUILL_CORNER_BOUNDS_ANCHOR_SPECS.get(modelId)
-    if (!spec) return []
 
-    const bounds = getRootLocalModelBounds(root, scene)
-    if (!bounds) return []
-
-    const halfWidth = bounds.width / 2
-    const halfDepth = bounds.depth / 2
-    if (halfWidth <= 0.05 || halfDepth <= 0.05) return []
-
-    const directionX = Math.abs(spec.directionX)
-    const directionZ = Math.abs(spec.directionZ)
-    const zPosition = bounds.center.z + halfDepth * spec.positionZRatio
-    const xOffset = halfWidth * spec.positionXRatio
-
-    return dedupeRuntimeAnchors([
-      {
-        id: 'left',
-        role: 'seat-side',
-        localPosition: new Vector3(bounds.center.x - xOffset, 0, zPosition),
-        localDirection: new Vector3(-directionX, 0, directionZ).normalize(),
-      },
-      {
-        id: 'right',
-        role: 'seat-side',
-        localPosition: new Vector3(bounds.center.x + xOffset, 0, zPosition),
-        localDirection: new Vector3(directionX, 0, directionZ).normalize(),
-      },
-    ])
-  }
 
   const computeBoundsExitDistanceXZ = (
     bounds: NonNullable<ReturnType<typeof getRootLocalModelBounds>>,
@@ -3668,41 +3632,8 @@ export default function Page() {
 
   const computeQuillCornerSeamAnchors = (
     root: TransformNode,
-    scene: Scene,
-    modelId?: number
+    scene: Scene
   ): RuntimeAnchor[] => {
-    if (typeof modelId === 'number') {
-      const boundsAnchors = computeQuillCornerBoundsAnchors(root, scene, modelId)
-      if (boundsAnchors.length >= 2) {
-        return boundsAnchors
-      }
-    }
-
-    const preferredAnchors = computePreferredPerimeterAnchors(root, scene, [
-      {
-        id: 'left',
-        role: 'seat-side',
-        preferredDirection: new Vector3(-1, 0, 1),
-        side: 'min-x',
-        minDirectionDot: 0.74,
-        minLengthRatio: 0.22,
-        requireForwardHalf: true,
-      },
-      {
-        id: 'right',
-        role: 'seat-side',
-        preferredDirection: new Vector3(1, 0, 1),
-        side: 'max-x',
-        minDirectionDot: 0.74,
-        minLengthRatio: 0.22,
-        requireForwardHalf: true,
-      },
-    ])
-
-    if (preferredAnchors.length >= 2) {
-      return preferredAnchors
-    }
-
     return computeWedgePerimeterAnchors(root, scene, 'seat-side')
   }
 
@@ -3727,7 +3658,7 @@ export default function Page() {
 
     if (TABLE_CENTER_PROVIDER_MODEL_IDS.has(modelId)) {
       const sideAnchors = QUILL_CORNER_MODEL_IDS.has(modelId)
-        ? computeQuillCornerSeamAnchors(root, scene, modelId)
+        ? computeQuillCornerSeamAnchors(root, scene)
         : computeWedgePerimeterAnchors(root, scene, 'seat-side')
       const providerAnchor = computeCenterRoleAnchor(
         root,
@@ -3745,7 +3676,7 @@ export default function Page() {
     }
 
     if (QUILL_CORNER_MODEL_IDS.has(modelId)) {
-      return computeQuillCornerSeamAnchors(root, scene, modelId)
+      return computeQuillCornerSeamAnchors(root, scene)
     }
 
     const usesPerimeterSides =
@@ -3753,7 +3684,8 @@ export default function Page() {
       name.includes(' right') ||
       name.includes('90deg') ||
       name.includes('full left') ||
-      name.includes('full right')
+      name.includes('full right') ||
+      name.includes('qvr')
 
     if (usesPerimeterSides) {
       return computeWedgePerimeterAnchors(root, scene, 'seat-side')
@@ -3814,13 +3746,43 @@ export default function Page() {
         })
     }
 
+    if (selectedEdges.length < 2) return []
+
+    const edge0 = selectedEdges[0]
+    const edge1 = selectedEdges[1]
+
+    // Find the center of the arc by intersecting the two radial connection faces
+    // The connection faces are segments (start->end). Their lines intersect at the arc center.
+    const cross2D = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx
+    const dir0x = edge0.end.x - edge0.start.x
+    const dir0z = edge0.end.z - edge0.start.z
+    const dir1x = edge1.end.x - edge1.start.x
+    const dir1z = edge1.end.z - edge1.start.z
+
+    const denom = cross2D(dir0x, dir0z, dir1x, dir1z)
+    let arcCenter = center
+    if (Math.abs(denom) > 1e-6) {
+      const relX = edge1.start.x - edge0.start.x
+      const relZ = edge1.start.z - edge0.start.z
+      const t = cross2D(relX, relZ, dir1x, dir1z) / denom
+      arcCenter = new Vector3(edge0.start.x + t * dir0x, 0, edge0.start.z + t * dir0z)
+    }
+
     return dedupeRuntimeAnchors(
-      selectedEdges.slice(0, 2).map((edge, index) => ({
-        id: `anchor_${index}`,
-        role,
-        localPosition: edge.midpoint.clone(),
-        localDirection: edge.normal.clone(),
-      }))
+      selectedEdges.slice(0, 2).map((edge, index) => {
+        // Use the outer corner (furthest from arc center) instead of the midpoint.
+        // This ensures wedges with different depths align their backrests (outer curve) flush.
+        const distStart = Vector3.DistanceSquared(edge.start, arcCenter)
+        const distEnd = Vector3.DistanceSquared(edge.end, arcCenter)
+        const outerCorner = distStart > distEnd ? edge.start : edge.end
+
+        return {
+          id: `anchor_${index}`,
+          role,
+          localPosition: outerCorner.clone(),
+          localDirection: edge.normal.clone(),
+        }
+      })
     )
   }
 
@@ -3943,7 +3905,7 @@ export default function Page() {
     scene: Scene,
     modelId: number
   ): RuntimeAnchor[] => {
-    if (!isQuillModel(modelId)) return []
+    if (!isModularModel(modelId)) return []
 
     const config = ANCHOR_MESH_CONFIG.get(modelId)
     let computedAnchors: RuntimeAnchor[] = []
@@ -4163,7 +4125,11 @@ export default function Page() {
 
           const eWorld = getAnchorWorldTransform(ea, existPos, existRotY)
           const nWorld = getAnchorWorldTransform(na, newModelPos, newModelRotY)
-          const dist = Vector3.Distance(eWorld.position, nWorld.position)
+          const rawDist = Vector3.Distance(eWorld.position, nWorld.position)
+          // Account for surface insets: anchors are at edge midpoints inside the model,
+          // so the effective snap distance should subtract the inset distances.
+          const totalInset = (ea.surfaceInset ?? 0) + (na.surfaceInset ?? 0)
+          const dist = Math.max(0, rawDist - totalInset)
 
           if (dist < maxDist && (!best || dist < best.distance)) {
             best = {
@@ -4295,7 +4261,7 @@ export default function Page() {
     const instanceId = root.name
     const placedModel = placedModelsRef.current.find(model => model.id === instanceId)
     if (!placedModel) return null
-    if (!isQuillModel(placedModel.modelId)) {
+    if (!isModularModel(placedModel.modelId)) {
       anchorDataRef.current.delete(instanceId)
       anchorConnectionsRef.current = anchorConnectionsRef.current.filter(
         connection =>
@@ -5348,8 +5314,9 @@ export default function Page() {
     }
 
     const baseSnapDist = getSnapToleranceMeters()
-    // Moderate snap distance: 3x for auto placement, 2x for manual release
-    const minSnapDist = opts?.auto ? baseSnapDist * 3 : baseSnapDist * 2
+    // Generous snap distance to accommodate large wedge/corner pieces whose anchors
+    // sit at edge midpoints well inside the model boundary.
+    const minSnapDist = opts?.auto ? baseSnapDist * 5 : baseSnapDist * 4
     if (minSnapDist <= 0) {
       ensureModelOnGround(root, scene)
       return
