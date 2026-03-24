@@ -43,7 +43,6 @@ import {
   Grid3x3,
   MousePointer2,
   Hand,
-  Rotate3d,
   ZoomIn,
   Move,
 } from 'lucide-react'
@@ -847,8 +846,7 @@ export default function Page() {
   const [isExporting, setIsExporting] = useState(false)
   const [showCameraMenu, setShowCameraMenu] = useState(false)
   const [showControls, setShowControls] = useState(false)
-  const [freeRotateMode, setFreeRotateMode] = useState(false)
-  const freeRotateModeRef = useRef(false)
+
   // const [showControls, setShowControls] = useState(false) // Removed controls modal state
 
   // Undo history stack
@@ -994,11 +992,6 @@ export default function Page() {
   const getProductById = (id: number) =>
     catalogProductsRef.current.find(p => p.id === id) ||
     allProductsRef.current.find(p => p.id === id)
-
-  const modelSupportsFreeRotation = (modelId?: number | null) => {
-    if (modelId == null) return false
-    return getProductById(modelId)?.freeRotation ?? false
-  }
 
   const getSeatSurfaceHeight = (modelId: number, minY: number, maxY: number) => {
     const product = getProductById(modelId)
@@ -1292,26 +1285,6 @@ export default function Page() {
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
-
-  // Keep freeRotateModeRef in sync with freeRotateMode state
-  useEffect(() => {
-    freeRotateModeRef.current = freeRotateMode
-  }, [freeRotateMode])
-
-  useEffect(() => {
-    const selectedModel = selectedInstanceId
-      ? placedModelsRef.current.find(model => model.id === selectedInstanceId)
-      : null
-    const canKeepFreeRotate =
-      !!selectedModel &&
-      selectedInstanceIds.length <= 1 &&
-      modelSupportsFreeRotation(selectedModel.modelId)
-
-    if (!canKeepFreeRotate && freeRotateModeRef.current) {
-      setFreeRotateMode(false)
-      freeRotateModeRef.current = false
-    }
-  }, [selectedInstanceId, selectedInstanceIds])
 
   useEffect(() => {
     selectedInstanceIdRef.current = selectedInstanceId
@@ -1671,25 +1644,6 @@ export default function Page() {
         case 'x':
           setSettings(prev => ({ ...prev, lockForEdit: !prev.lockForEdit }))
           break
-        case 'r':
-          // Toggle free rotate mode when a model is selected
-          if (
-            selectedInstanceId &&
-            selectedInstanceIds.length <= 1 &&
-            modelSupportsFreeRotation(
-              placedModelsRef.current.find(model => model.id === selectedInstanceId)?.modelId
-            )
-          ) {
-            const newMode = !freeRotateModeRef.current
-            setFreeRotateMode(newMode)
-            freeRotateModeRef.current = newMode
-          }
-          break
-        case 'escape':
-          // Exit free rotate mode
-          setFreeRotateMode(false)
-          freeRotateModeRef.current = false
-          break
       }
     }
 
@@ -1839,19 +1793,6 @@ export default function Page() {
 
     if (!clickedModel?.isAccessory) {
       detachAnchorConnectionsForInstances(modelsToSelect)
-    }
-
-    if (freeRotateModeRef.current && modelSupportsFreeRotation(clickedModel?.modelId)) {
-      rotateDragRef.current = {
-        root: root,
-        instanceId: root.name,
-        startX: pointerEvent?.clientX ?? scene.pointerX,
-        startRotationDeg: (root.rotation.y * 180) / Math.PI,
-        allowFreeRotation: modelSupportsFreeRotation(clickedModel?.modelId),
-      }
-      canvas.style.cursor = 'ew-resize'
-      camera.detachControl()
-      return
     }
 
     // Collect grouped models for simultaneous dragging
@@ -4588,7 +4529,7 @@ export default function Page() {
         if (canvas) {
           // Show ew-resize cursor in free rotate mode, grab cursor otherwise
           if (isPlacedModel && !settingsRef.current.lockForEdit) {
-            canvas.style.cursor = freeRotateModeRef.current ? 'ew-resize' : 'grab'
+            canvas.style.cursor = 'grab'
           } else {
             canvas.style.cursor = 'default'
           }
@@ -8475,10 +8416,6 @@ export default function Page() {
             const groupSize = groupIds.length
             const isGrouped = groupSize > 1
             const multiSelectCount = selectedInstanceIds.length
-            const canFreeRotate =
-              !isGrouped &&
-              multiSelectCount <= 1 &&
-              modelSupportsFreeRotation(selectedModel.modelId)
 
             return (
               <Box className="selection-toolbar">
@@ -8561,37 +8498,6 @@ export default function Page() {
                 >
                   <RotateCw size={16} />
                 </IconButton>
-                {canFreeRotate && (
-                  <Button
-                    className="free-rotate-toggle"
-                    onClick={() => {
-                      const newMode = !freeRotateModeRef.current
-                      setFreeRotateMode(newMode)
-                      freeRotateModeRef.current = newMode
-                    }}
-                    style={{
-                      backgroundColor: freeRotateMode ? '#2563eb' : 'black',
-                      color: 'white',
-                      border: '1px solid white',
-                      height: '44px',
-                      minHeight: '44px',
-                      padding: '0 14px',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                      flexShrink: 0,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                    title={freeRotateMode ? 'Exit Free Rotate' : 'Free Rotate'}
-                  >
-                    <Rotate3d size={16} />
-                    <Text size="2" weight="medium">
-                      {freeRotateMode ? 'Free Rotate On' : 'Free Rotate'}
-                    </Text>
-                  </Button>
-                )}
                 <Box
                   className="divider"
                   style={{
@@ -8967,10 +8873,7 @@ export default function Page() {
                       <Hand size={24} />
                       <Text size="3">Click and hold on an item, then drag to move it</Text>
                     </Flex>
-                    <Flex align="center" gap="3">
-                      <Rotate3d size={24} />
-                      <Text size="3">Use Free Rotate on eligible modules, then drag to rotate</Text>
-                    </Flex>
+
                     <Flex align="center" gap="3">
                       <ZoomIn size={24} />
                       <Text size="3">Use mouse wheel to zoom</Text>
