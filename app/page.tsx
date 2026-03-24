@@ -117,9 +117,6 @@ const preloadTexture = (src: string) => {
 // Toggle verbose console logging for debugging (off in production for performance)
 const enableDebugLogging = false
 
-const SINGLE_SELECTION_COLOR = new Color3(0, 0.6, 1)
-const MULTI_SELECTION_COLOR = new Color3(0.95, 0.55, 0.1)
-const DEFAULT_BBOX_COLOR = new Color3(0.2, 0.8, 0.3)
 const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 // Reserved for true elbow/corner modules whose rotation should preserve an inner corner pivot.
 const CORNER_PIVOT_MODEL_IDS = new Set<number>()
@@ -4997,12 +4994,8 @@ export default function Page() {
 
     const newBbox = MeshBuilder.CreateLineSystem(`${instanceId}_bbox`, { lines: bboxLines }, scene)
 
-    // Set color based on selection
-    const isSelected = instanceId === selectedInstanceId
-    ;(newBbox as any).color = isSelected ? SINGLE_SELECTION_COLOR : DEFAULT_BBOX_COLOR
-
     newBbox.isPickable = false
-    newBbox.isVisible = isSelected
+    newBbox.isVisible = false
   }
 
   // Update all bounding box colors
@@ -5013,23 +5006,20 @@ export default function Page() {
   ) => {
     placedModelsRef.current.forEach(model => {
       const isSelected = model.id === selectedId || multiSelectedIds.includes(model.id)
-      const selectionColor =
-        multiSelectedIds.length > 1 ? MULTI_SELECTION_COLOR : SINGLE_SELECTION_COLOR
 
       const bbox = scene.getMeshByName(`${model.id}_bbox`)
       if (bbox) {
-        ;(bbox as any).color = isSelected ? selectionColor : DEFAULT_BBOX_COLOR
-        bbox.isVisible = isSelected
+        bbox.isVisible = false
       }
 
       model.meshes.forEach(mesh => {
         if (mesh.isDisposed()) return
-        mesh.renderOverlay = isSelected
-        mesh.overlayColor = isSelected ? selectionColor : Color3.Black()
-        mesh.overlayAlpha = isSelected ? (multiSelectedIds.length > 1 ? 0.28 : 0.12) : 0
-        mesh.renderOutline = isSelected
-        mesh.outlineColor = isSelected ? selectionColor : Color3.Black()
-        mesh.outlineWidth = isSelected ? (multiSelectedIds.length > 1 ? 0.07 : 0.03) : 0
+        mesh.renderOverlay = false
+        mesh.overlayColor = Color3.Black()
+        mesh.overlayAlpha = 0
+        mesh.renderOutline = false
+        mesh.outlineColor = Color3.Black()
+        mesh.outlineWidth = 0
         if (!isSelected) {
           mesh.freezeWorldMatrix()
         }
