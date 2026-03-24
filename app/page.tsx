@@ -1518,7 +1518,6 @@ export default function Page() {
     shadowGenerator.blurKernel = 32
     shadowGenerator.blurScale = 2
     shadowGenerator.setDarkness(0)
-    shadowGenerator.autoUpdateExtends = false // Performance: Light is fixed
     shadowGeneratorRef.current = shadowGenerator
 
     // Visible ground plane that receives shadows - grey like reference
@@ -1746,8 +1745,8 @@ export default function Page() {
       canvas.style.cursor = 'default'
       return
     }
-
-    const clickedInstanceId = foundRoot.name
+    const root = foundRoot!
+    const clickedInstanceId = root.name
     const clickedModel = placedModelsRef.current.find(m => m.id === clickedInstanceId)
 
     // Performance: Unfreeze matrices for interaction
@@ -1844,10 +1843,10 @@ export default function Page() {
 
     if (freeRotateModeRef.current && modelSupportsFreeRotation(clickedModel?.modelId)) {
       rotateDragRef.current = {
-        root: foundRoot,
-        instanceId: foundRoot.name,
+        root: root,
+        instanceId: root.name,
         startX: pointerEvent?.clientX ?? scene.pointerX,
-        startRotationDeg: (foundRoot.rotation.y * 180) / Math.PI,
+        startRotationDeg: (root.rotation.y * 180) / Math.PI,
         allowFreeRotation: modelSupportsFreeRotation(clickedModel?.modelId),
       }
       canvas.style.cursor = 'ew-resize'
@@ -1860,13 +1859,13 @@ export default function Page() {
       []
     if (modelsToSelect.length > 1) {
       modelsToSelect.forEach(id => {
-        if (id !== foundRoot.name) {
+        if (id !== root.name) {
           const groupedModel = placedModelsRef.current.find(m => m.id === id)
           if (groupedModel) {
             groupedModels.push({
               instanceId: id,
               root: groupedModel.rootNode,
-              relativePosition: groupedModel.rootNode.position.subtract(foundRoot.position),
+              relativePosition: groupedModel.rootNode.position.subtract(root.position),
             })
           }
         }
@@ -7018,16 +7017,17 @@ export default function Page() {
         }
 
         if (targetModel) {
+          const model = targetModel
           // Get LIVE world-space bounding box from the target model's meshes
           const targetMeshes = scene.meshes.filter(
             m =>
-              (m.parent === targetModel.rootNode || m.parent?.parent === targetModel.rootNode) &&
+              (m.parent === model.rootNode || m.parent?.parent === model.rootNode) &&
               m.isVisible &&
               !m.name?.includes('_bbox')
           )
 
-          let targetMin = targetModel.boundingBox.min.clone()
-          let targetMax = targetModel.boundingBox.max.clone()
+          let targetMin = model.boundingBox.min.clone()
+          let targetMax = model.boundingBox.max.clone()
 
           if (targetMeshes.length > 0) {
             targetMeshes.forEach(m => m.computeWorldMatrix(true))
@@ -7041,7 +7041,7 @@ export default function Page() {
           }
 
           const fallbackSeatTopY = getSeatSurfaceHeight(
-            targetModel.modelId,
+            model.modelId,
             targetMin.y,
             targetMax.y
           )
