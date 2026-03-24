@@ -25,7 +25,10 @@ import {
   StandardMaterial,
   Texture,
   ShadowGenerator,
+  DracoCompression,
+  MeshoptCompression,
 } from '@babylonjs/core'
+
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
 import QRDialog from '@/components/qr-dialog'
@@ -5713,12 +5716,28 @@ export default function Page() {
       .replace(/\[/g, '%5B')
       .replace(/\]/g, '%5D')
 
-    const response = await fetch(fullPath, { method: 'HEAD' })
-    if (!response.ok) throw new Error(`Model not found: ${modelPath}`)
-
     // Configure SceneLoader for faster loading
     SceneLoader.ShowLoadingScreen = false
     SceneLoader.ForceFullSceneLoadingForIncremental = false
+
+    // Configure Draco and Meshopt for compressed models
+    if (!DracoCompression.Default) {
+      DracoCompression.Configuration = {
+        decoder: {
+          wasmUrl: '/decoders/draco_wasm_wrapper.js',
+          wasmBinaryUrl: '/decoders/draco_decoder.wasm',
+          fallbackUrl: '/decoders/draco_decoder.js',
+        },
+      }
+    }
+
+    if (!MeshoptCompression.Default) {
+      MeshoptCompression.Configuration = {
+        decoder: {
+          url: '/decoders/meshopt_decoder.js',
+        },
+      }
+    }
 
     const result = await SceneLoader.ImportMeshAsync('', fullPath, '', scene)
 
