@@ -204,10 +204,10 @@ const QUILL_SEAM_ANCHOR_OFFSETS = new Map<number, Partial<Record<string, number>
   [112, { left: 0, right: 0 }],
 ])
 const QUILL_PAIR_SNAP_OFFSETS = new Map<string, number>([
-  ['101:108', 0.006],
-  ['108:101', 0.006],
+  ['101:108', 0],
+  ['108:101', 0],
 ])
-const QUILL_DYNAMIC_CLEARANCE_MODEL_IDS = new Set<number>([101, 108])
+const QUILL_DYNAMIC_CLEARANCE_MODEL_IDS = new Set<number>()
 
 const getProductNameLower = (modelId?: number | null) =>
   typeof modelId === 'number' ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || '' : ''
