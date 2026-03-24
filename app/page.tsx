@@ -1210,7 +1210,7 @@ export default function Page() {
         }
 
         if (pathname.includes('/debug')) {
-          products = products.filter(p => p.id === 101 || p.id === 108 || p.id === '101' || p.id === '108')
+          products = products.filter(p => p.id === 101 || p.id === 108)
         }
 
         // Store all products for shared design loading (before filtering)
