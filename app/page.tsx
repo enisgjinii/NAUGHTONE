@@ -22,6 +22,9 @@ import {
   Matrix,
   Ray,
   Quaternion,
+  StandardMaterial,
+  Texture,
+  ShadowGenerator,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import ProductCatalog from '@/components/product-catalog'
@@ -1428,6 +1431,21 @@ export default function Page() {
     const scene = new Scene(engine)
     sceneRef.current = scene
 
+    // High Performance Settings
+    scene.blockMaterialDirtyMechanism = true
+    scene.autoClear = true
+    scene.autoClearDepthAndStencil = true
+    scene.skipPointerMovePicking = true // Only pick on click, not move
+    scene.constantlyUpdateMeshUnderPointer = false
+    scene.postProcessesEnabled = true // Enable only if using post-effects
+    scene.texturesEnabled = true
+    scene.particlesEnabled = false // No particles needed for configurator
+    scene.spritesEnabled = false
+    scene.lensFlaresEnabled = false
+    scene.skeletonsEnabled = false
+    scene.collisionsEnabled = false // Using manual OBB collisions
+    scene.audioEnabled = false
+
     // Clean light-grey background matching the ground for a seamless studio look
     scene.clearColor = new Color4(0.92, 0.92, 0.93, 1)
 
@@ -1494,17 +1512,14 @@ export default function Page() {
     directionalLightRef.current = dirLight
 
     // Shadow generator - soft blurred shadow like reference
-    const { ShadowGenerator } = require('@babylonjs/core')
     const shadowGenerator = new ShadowGenerator(initialQualityProfile.shadowMapSize, dirLight)
     shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.blurKernel = 24
-    shadowGenerator.blurScale = 1
-    shadowGenerator.darkness = 0.85
+    shadowGenerator.useKernelBlur = true
+    shadowGenerator.blurKernel = 32
+    shadowGenerator.blurScale = 2
+    shadowGenerator.setDarkness(0)
+    shadowGenerator.autoUpdateExtends = false // Performance: Light is fixed
     shadowGeneratorRef.current = shadowGenerator
-    scene.shadowsEnabled = true
-
-    // Environment intensity
-    scene.environmentIntensity = Math.max(1.0, settings.environmentIntensity)
 
     // Visible ground plane that receives shadows - grey like reference
     const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
@@ -1734,6 +1749,11 @@ export default function Page() {
 
     const clickedInstanceId = foundRoot.name
     const clickedModel = placedModelsRef.current.find(m => m.id === clickedInstanceId)
+
+    // Performance: Unfreeze matrices for interaction
+    if (clickedModel) {
+      clickedModel.meshes.forEach(m => m.unfreezeWorldMatrix())
+    }
 
     // Handle multi-selection with Shift key
     if (isShiftHeld) {
@@ -5293,6 +5313,9 @@ export default function Page() {
         mesh.renderOutline = isSelected
         mesh.outlineColor = isSelected ? selectionColor : Color3.Black()
         mesh.outlineWidth = isSelected ? (multiSelectedIds.length > 1 ? 0.07 : 0.03) : 0
+        if (!isSelected) {
+          mesh.freezeWorldMatrix()
+        }
       })
     })
   }
@@ -5964,8 +5987,6 @@ export default function Page() {
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const applySolid6DefaultMaterial = (targetMeshes: AbstractMesh[]) => {
-      const { StandardMaterial, Texture } = require('@babylonjs/core')
-
       targetMeshes.forEach(mesh => {
         if (!mesh?.name?.includes('Solid6')) return
 
