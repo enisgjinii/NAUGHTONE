@@ -9209,7 +9209,7 @@ export default function Page() {
                                 size="2"
                                 style={{ color: '#666', display: 'block', marginBottom: '8px' }}
                               >
-                                {productCode}
+                                {productCode} • {materialName}
                               </Text>
 
                               <Text
