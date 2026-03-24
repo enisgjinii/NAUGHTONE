@@ -2353,21 +2353,6 @@ export default function Page() {
     }
   }
 
-  // Get the 4 floor-level edges of an OBB as line segments (rotation-aware)
-  const getOBBFloorEdges = (
-    obb: NonNullable<ReturnType<typeof getOBBData>>,
-    offset: Vector3 = Vector3.Zero()
-  ) => {
-    // Floor corners are indices 0-3 (bottom corners)
-    const floorCorners = obb.corners.slice(0, 4).map(c => c.add(offset))
-    return [
-      { start: floorCorners[0], end: floorCorners[1] },
-      { start: floorCorners[1], end: floorCorners[2] },
-      { start: floorCorners[2], end: floorCorners[3] },
-      { start: floorCorners[3], end: floorCorners[0] },
-    ]
-  }
-
   // ============================================================
   // OBB + SAT SNAPPING SYSTEM
   // ============================================================
@@ -2856,7 +2841,7 @@ export default function Page() {
   const getLocalMeshPerimeterPoints = (
     root: TransformNode,
     scene: Scene,
-    numSamples: number = 24
+    _numSamples: number = 24
   ): Vector3[] => {
     const meshes = getSnapProfileMeshes(root, scene)
     if (meshes.length === 0) return []
@@ -3165,8 +3150,8 @@ export default function Page() {
     }
   }
 
-  const getMergedLocalPerimeterEdges = (root: TransformNode, scene: Scene, numSamples: number = 96) => {
-    const localPoints = getLocalMeshPerimeterPoints(root, scene, numSamples)
+  const getMergedLocalPerimeterEdges = (root: TransformNode, scene: Scene, _numSamples: number = 96) => {
+    const localPoints = getLocalMeshPerimeterPoints(root, scene, _numSamples)
     if (localPoints.length < 3) {
       return {
         center: null as Vector3 | null,
@@ -3513,88 +3498,6 @@ export default function Page() {
     }
 
     return dedupeRuntimeAnchors(anchors)
-  }
-
-  /**
-   * Project seat-side anchor positions outward to the OBB floor boundary.
-   * Convex hull edge midpoints for L-shaped / wedge models can be
-   * significantly inside the actual connection surface. This function
-   * casts a ray from the anchor position along its outward normal
-   * and moves the position to the OBB floor-polygon boundary.
-   */
-  const projectAnchorsToOBBBoundary = (
-    root: TransformNode,
-    scene: Scene,
-    anchors: RuntimeAnchor[]
-  ): RuntimeAnchor[] => {
-    const obb = getOBBData(root, scene)
-    if (!obb) return anchors
-
-    // Get floor corners in root-local space
-    root.computeWorldMatrix(true)
-    const invRoot = root.getWorldMatrix().clone().invert()
-    const localCorners = obb.corners.slice(0, 4).map(c => {
-      const lc = Vector3.TransformCoordinates(c, invRoot)
-      return { x: lc.x, z: lc.z }
-    })
-
-    // Build OBB floor edges (4 edges from 4 corners)
-    const obbEdges: { ax: number; az: number; bx: number; bz: number; nx: number; nz: number }[] = []
-    for (let i = 0; i < localCorners.length; i++) {
-      const a = localCorners[i]
-      const b = localCorners[(i + 1) % localCorners.length]
-      const dx = b.x - a.x
-      const dz = b.z - a.z
-      const len = Math.hypot(dx, dz)
-      if (len < 0.001) continue
-      // Outward normal (assuming counter-clockwise winding; we'll check later)
-      obbEdges.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, nx: -dz / len, nz: dx / len })
-    }
-
-    return anchors.map(anchor => {
-      if (anchor.role !== 'seat-side') return anchor
-
-      const dirX = anchor.localDirection.x
-      const dirZ = anchor.localDirection.z
-      const dirLen = Math.hypot(dirX, dirZ)
-      if (dirLen < 0.001) return anchor
-      const ndx = dirX / dirLen
-      const ndz = dirZ / dirLen
-
-      const ox = anchor.localPosition.x
-      const oz = anchor.localPosition.z
-
-      // Ray-cast from anchor position along normal, find intersection with OBB floor edges
-      let bestT = Infinity
-      let bestHitX = ox
-      let bestHitZ = oz
-
-      for (const edge of obbEdges) {
-        // Ray: P = (ox, oz) + t * (ndx, ndz)
-        // Edge: Q = (ax, az) + s * (bx-ax, bz-az)
-        const edx = edge.bx - edge.ax
-        const edz = edge.bz - edge.az
-        const denom = ndx * edz - ndz * edx
-        if (Math.abs(denom) < 1e-8) continue
-
-        const t = ((edge.ax - ox) * edz - (edge.az - oz) * edx) / denom
-        const s = ((edge.ax - ox) * ndz - (edge.az - oz) * ndx) / denom
-
-        if (t > 0.001 && s >= -0.01 && s <= 1.01 && t < bestT) {
-          bestT = t
-          bestHitX = ox + t * ndx
-          bestHitZ = oz + t * ndz
-        }
-      }
-
-      if (bestT < Infinity) {
-        return {
-          ...anchor,
-          localPosition: new Vector3(bestHitX, anchor.localPosition.y, bestHitZ),
-        }
-      }
-      return anchor
-    })
   }
 
   const pickAnchorIds = (anchors: RuntimeAnchor[], ids: ('left' | 'right')[]) => {
@@ -4444,138 +4347,8 @@ export default function Page() {
   }
 
   // ============================================================
-  // ROTATION SNAPPING SYSTEM
+  // COMPONENT CONNECTION SYSTEM
   // ============================================================
-
-  // Standard snap angles in degrees (0°, 45°, 90°, 135°, 180°, etc.)
-  const STANDARD_SNAP_ANGLES_DEG = [0, 45, 90, 135, 180, 225, 270, 315, 360]
-  const ROTATION_SNAP_THRESHOLD_DEG = 8 // Snap within 8 degrees
-
-  // Normalize angle to 0-360 range
-  const normalizeAngleDeg = (angleDeg: number): number => {
-    let normalized = angleDeg % 360
-    if (normalized < 0) normalized += 360
-    return normalized
-  }
-
-  // Find the best rotation angle that aligns with nearby models
-  const getBestSnapRotation = (
-    root: TransformNode,
-    currentRotationDeg: number,
-    scene: Scene
-  ): { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } => {
-    const snapDist = getSnapToleranceMeters() * 4 // Use larger threshold for rotation snap detection
-
-    let bestResult: { angleDeg: number; source: 'neighbor' | 'standard' | 'none'; score: number } =
-      {
-        angleDeg: currentRotationDeg,
-        source: 'none',
-        score: 0,
-      }
-
-    const rootOBB = getOBBData(root, scene)
-    if (!rootOBB) {
-      // Fallback to standard angles only
-      return getStandardAngleSnap(currentRotationDeg)
-    }
-
-    const rootCenter = rootOBB.center
-
-    // Check each neighbor model for potential rotation alignment
-    for (const model of placedModelsRef.current) {
-      if (model.rootNode === root) continue
-
-      const otherOBB = getOBBData(model.rootNode, scene)
-      if (!otherOBB) continue
-
-      // Distance check - only consider nearby models
-      const centerDist = Vector3.Distance(rootCenter, otherOBB.center)
-      const maxDist = rootOBB.halfExtents.length() + otherOBB.halfExtents.length() + snapDist * 2
-      if (centerDist > maxDist) continue
-
-      // Get the neighbor's rotation
-      const neighborRotationDeg = normalizeAngleDeg((otherOBB.rotationY * 180) / Math.PI)
-
-      // Check angles that would align edges with the neighbor:
-      // Same rotation, +90°, +180°, +270° (to align any edge pair)
-      const alignmentAngles = [
-        neighborRotationDeg,
-        normalizeAngleDeg(neighborRotationDeg + 90),
-        normalizeAngleDeg(neighborRotationDeg + 180),
-        normalizeAngleDeg(neighborRotationDeg + 270),
-      ]
-
-      for (const alignAngle of alignmentAngles) {
-        const diff = Math.abs(normalizeAngleDeg(currentRotationDeg) - alignAngle)
-        const minDiff = Math.min(diff, 360 - diff)
-
-        if (minDiff < ROTATION_SNAP_THRESHOLD_DEG) {
-          // Score based on proximity and angle closeness
-          const proximityScore = 1 - centerDist / maxDist
-          const angleScore = 1 - minDiff / ROTATION_SNAP_THRESHOLD_DEG
-          const totalScore = proximityScore * 2 + angleScore * 3 // Weight angle alignment higher
-
-          if (totalScore > bestResult.score) {
-            bestResult = { angleDeg: alignAngle, source: 'neighbor', score: totalScore }
-          }
-        }
-      }
-    }
-
-    // If no neighbor snap found, check standard angles
-    if (bestResult.source === 'none') {
-      const standardSnap = getStandardAngleSnap(currentRotationDeg)
-      if (standardSnap.score > 0) {
-        return standardSnap
-      }
-    }
-
-    return bestResult
-  }
-
-  // Snap to standard angles (0°, 45°, 90°, etc.)
-  const getStandardAngleSnap = (
-    currentRotationDeg: number
-  ): { angleDeg: number; source: 'standard' | 'none'; score: number } => {
-    const normalized = normalizeAngleDeg(currentRotationDeg)
-
-    for (const snapAngle of STANDARD_SNAP_ANGLES_DEG) {
-      const diff = Math.abs(normalized - snapAngle)
-      const minDiff = Math.min(diff, 360 - diff)
-
-      if (minDiff < ROTATION_SNAP_THRESHOLD_DEG) {
-        const score = 1 - minDiff / ROTATION_SNAP_THRESHOLD_DEG
-        // Handle 360° = 0° case
-        const finalAngle = snapAngle >= 360 ? 0 : snapAngle
-        return { angleDeg: finalAngle, source: 'standard', score }
-      }
-    }
-
-    return { angleDeg: currentRotationDeg, source: 'none', score: 0 }
-  }
-
-  // Apply rotation snap and return the snapped rotation in radians
-  const applyRotationSnap = (
-    root: TransformNode,
-    targetRotationDeg: number,
-    scene: Scene
-  ): number => {
-    if (!settingsRef.current.snapItems) {
-      return (targetRotationDeg * Math.PI) / 180
-    }
-
-    const snapResult = getBestSnapRotation(root, targetRotationDeg, scene)
-
-    if (snapResult.source !== 'none') {
-      // Trigger haptic feedback for rotation snap
-      if (Math.abs(normalizeAngleDeg(targetRotationDeg) - snapResult.angleDeg) > 0.5) {
-        triggerHapticFeedback('snap')
-      }
-      return (snapResult.angleDeg * Math.PI) / 180
-    }
-
-    return (targetRotationDeg * Math.PI) / 180
-  }
 
   type ConnectionAnchor = {
     id: 'front' | 'back' | 'left' | 'right' | 'center'
