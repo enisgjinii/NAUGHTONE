@@ -1273,7 +1273,7 @@ export default function Page() {
     useImperialUnits: false,
     lockForEdit: false,
     showShadows: true,
-    shadowIntensity: 0.6,
+    shadowIntensity: 0.8,
     dimEnvironment: false,
     environmentIntensity: 0.8,
     snapTolerance: 20.0, // Large tolerance for easier snapping (in cm)
@@ -1472,26 +1472,17 @@ export default function Page() {
     camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
     cameraRef.current = camera
 
-    // Lights - tuned for visible ground shadows
+    // Lights
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.8
-    hemiLight.groundColor = new Color3(0.6, 0.6, 0.6)
+    hemiLight.intensity = 0.4  // Reduced so directional shadow contrast is visible
+    hemiLight.groundColor = new Color3(0.3, 0.3, 0.3)
 
-    // DirectionalLight for shadows - from high above for short downward shadows
-    const dirLight = new DirectionalLight('dirLight', new Vector3(0, -1, 0.05).normalize(), scene)
-    dirLight.position = new Vector3(0, 50, -2)
-    dirLight.intensity = 0.5
+    // DirectionalLight for shadows - angled from upper-left
+    const dirLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1).normalize(), scene)
+    dirLight.position = new Vector3(50, 100, 50)
+    dirLight.intensity = 0.8
     dirLight.shadowEnabled = true
     directionalLightRef.current = dirLight
-
-    // Shadow generator - soft blurred shadow like reference
-    const shadowGenerator = new ShadowGenerator(initialQualityProfile.shadowMapSize, dirLight)
-    shadowGenerator.useBlurExponentialShadowMap = true
-    shadowGenerator.useKernelBlur = true
-    shadowGenerator.blurKernel = 32
-    shadowGenerator.blurScale = 2
-    shadowGenerator.setDarkness(0)
-    shadowGeneratorRef.current = shadowGenerator
 
     // Visible ground plane that receives shadows - grey like reference
     const ground = MeshBuilder.CreateGround('ground', { width: 100, height: 100 }, scene)
@@ -1501,13 +1492,18 @@ export default function Page() {
     ground.receiveShadows = true
 
     // Grey ground material matching background
-    const { StandardMaterial } = require('@babylonjs/core')
     const groundMat = new StandardMaterial('groundMat', scene)
     groundMat.diffuseColor = new Color3(0.92, 0.92, 0.93)
     groundMat.specularColor = new Color3(0, 0, 0)
-    groundMat.emissiveColor = new Color3(0.08, 0.08, 0.08) // Slight self-illumination so ground never goes pitch dark
     groundMat.backFaceCulling = false
     ground.material = groundMat
+
+    // Shadow generator - created AFTER ground so material compiles with shadow support
+    const shadowGenerator = new ShadowGenerator(2048, dirLight)
+    shadowGenerator.useBlurExponentialShadowMap = true
+    shadowGenerator.blurKernel = 16
+    shadowGenerator.setDarkness(0.3)
+    shadowGeneratorRef.current = shadowGenerator
 
     // Pointer events
     scene.onPointerObservable.add(pointerInfo => {
@@ -5615,14 +5611,15 @@ export default function Page() {
     if (!shadowGen) return
 
     if (settings.showShadows) {
-      shadowGen.setDarkness(settings.shadowIntensity || 0.3)
-      // Also ensure the directional light has shadows enabled
+      // darkness=0 = max shadow, darkness=1 = no shadow
+      const intensity = settings.shadowIntensity ?? 0.5
+      shadowGen.setDarkness(Math.max(0, 1 - intensity))
       const dirLight = directionalLightRef.current
       if (dirLight) dirLight.shadowEnabled = true
     } else {
-      shadowGen.setDarkness(0)
+      shadowGen.setDarkness(1)  // 1 = fully lit, no shadow visible
     }
-  }, [settings.showShadows, settings.shadowIntensity])
+  }, [settings.showShadows, settings.shadowIntensity, sceneReady])
 
   // Dimming effect
   useEffect(() => {
@@ -5636,7 +5633,7 @@ export default function Page() {
     } else {
       scene.environmentIntensity = settings.environmentIntensity
       const hemiLight = scene.getLightByName('hemiLight')
-      if (hemiLight) hemiLight.intensity = 0.7
+      if (hemiLight) hemiLight.intensity = 0.4
     }
   }, [settings.dimEnvironment, settings.environmentIntensity])
 
@@ -7217,42 +7214,15 @@ export default function Page() {
         applyFinalSnap(instanceRoot, scene, { auto: true })
       }
 
-      // Add all meshes to shadow generator - creates unified shadow for entire model
+      // Add all meshes to shadow generator
       const shadowGen = shadowGeneratorRef.current
       if (shadowGen) {
-        const shadowMap = shadowGen.getShadowMap()
-        const renderList = shadowMap?.renderList
-
-        if (enableDebugLogging) {
-          console.log(
-            '🌑 Adding shadow casters for model:',
-            modelId,
-            'meshes:',
-            clonedMeshes.length
-          )
-        }
-
-        // Add each mesh as shadow caster (not TransformNode - it doesn't have getBoundingInfo)
         clonedMeshes.forEach(mesh => {
           if (mesh) {
-            mesh.isVisible = true
             mesh.receiveShadows = false // Only ground receives shadows
             shadowGen.addShadowCaster(mesh)
-            if (enableDebugLogging) {
-              console.log('  ✓ Added shadow caster:', mesh.name)
-            }
-            if (renderList && !renderList.includes(mesh)) {
-              renderList.push(mesh)
-            }
           }
         })
-
-        if (enableDebugLogging) {
-          console.log('🌑 Shadow render list size:', renderList?.length || 0)
-        }
-        if (shadowMap) shadowMap.refreshRate = 1
-      } else {
-        console.warn('⚠️ Shadow generator not available!')
       }
 
       // Store placed model (isAccessory was already determined at the start of addModel)

@@ -17,6 +17,8 @@ import {
   AbstractMesh,
   PointerEventTypes,
   Plane,
+  ShadowGenerator,
+  StandardMaterial,
 } from '@babylonjs/core'
 import '@babylonjs/loaders'
 import { Box } from '@radix-ui/themes'
@@ -72,6 +74,7 @@ export default function MultiModelViewer({
   const [modelCounts, setModelCounts] = useState<Record<number, number>>({})
 
   const placedModelsRef = useRef<PlacedModel[]>([])
+  const shadowGeneratorRef = useRef<ShadowGenerator | null>(null)
   const draggingRef = useRef<{
     root: TransformNode
     offset: Vector3
@@ -116,12 +119,24 @@ export default function MultiModelViewer({
     hemisphericLight.intensity = 0.6
 
     const directionalLight = new DirectionalLight('dirLight', new Vector3(-1, -2, -1), scene)
+    directionalLight.position = new Vector3(20, 40, 20)
     directionalLight.intensity = 0.4
 
-    // Ground plane (invisible, for picking)
-    const ground = MeshBuilder.CreateGround('ground', { width: 1000, height: 1000 }, scene)
-    ground.isVisible = false
-    ground.isPickable = true
+    // Shadows
+    const shadowGenerator = new ShadowGenerator(1024, directionalLight)
+    shadowGenerator.useBlurExponentialShadowMap = true
+    shadowGenerator.blurKernel = 16
+    shadowGenerator.darkness = 0.3
+    shadowGeneratorRef.current = shadowGenerator
+
+    // Shadow-receiving ground (visible, matches background color)
+    const shadowGround = MeshBuilder.CreateGround('shadowGround', { width: 1000, height: 1000 }, scene)
+    const shadowGroundMat = new StandardMaterial('shadowGroundMat', scene)
+    shadowGroundMat.diffuseColor = new Color3(0.95, 0.95, 0.95)
+    shadowGroundMat.specularColor = new Color3(0, 0, 0)
+    shadowGround.material = shadowGroundMat
+    shadowGround.receiveShadows = true
+    shadowGround.isPickable = true
 
     // Pointer events for dragging
     scene.onPointerObservable.add(pointerInfo => {
@@ -670,6 +685,10 @@ export default function MultiModelViewer({
             clone.position = offset
             clone.isVisible = true
             clone.isPickable = true
+            clone.receiveShadows = true
+            if (shadowGeneratorRef.current) {
+              shadowGeneratorRef.current.addShadowCaster(clone)
+            }
             ;(clone as any).metadata = {
               instanceId,
               modelId,

@@ -710,13 +710,10 @@ export default function BabylonViewer({
           shadowGround.position.x = (minX + maxX) / 2
           shadowGround.position.z = (minZ + maxZ) / 2
           
-          // Create shadow-only material that matches the environment background (#c8c8c8)
+          // Create shadow-receiving material matching the white background
           const shadowMaterial = new StandardMaterial('shadowMaterial', scene)
-          // Match background color: #c8c8c8 = rgb(200, 200, 200) = normalized (0.784, 0.784, 0.784)
-          shadowMaterial.diffuseColor = new Color3(0.784, 0.784, 0.784)
+          shadowMaterial.diffuseColor = new Color3(1, 1, 1)
           shadowMaterial.specularColor = new Color3(0, 0, 0)
-          shadowMaterial.emissiveColor = new Color3(0.784, 0.784, 0.784) // Match background for seamless blend
-          shadowMaterial.alpha = 1 // Fully opaque to match background
           shadowMaterial.backFaceCulling = false
           
           shadowGround.material = shadowMaterial
