@@ -496,6 +496,7 @@ export default function Page() {
     startY: number
     currentX: number
     currentY: number
+    isShiftHeld?: boolean
   } | null>(null)
   const selectionBoxDivRef = useRef<HTMLDivElement>(null)
 
@@ -1728,7 +1729,6 @@ export default function Page() {
     }
 
     if (!foundRoot) {
-      // Drag on empty space → start marquee selection
       const clientX = pointerEvent?.clientX ?? scene.pointerX
       const clientY = pointerEvent?.clientY ?? scene.pointerY
       selectionBoxRef.current = {
@@ -1737,8 +1737,11 @@ export default function Page() {
         startY: clientY,
         currentX: clientX,
         currentY: clientY,
+        isShiftHeld: isShiftHeld,
       }
-      canvas.style.cursor = 'crosshair'
+      if (isShiftHeld) {
+        canvas.style.cursor = 'crosshair'
+      }
       return
     }
     const root = foundRoot!
@@ -4605,6 +4608,14 @@ export default function Page() {
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera, evt?: any) => {
     // Handle selection box drag
     if (selectionBoxRef.current && !draggingRef.current && !rotateDragRef.current) {
+      if (!selectionBoxRef.current.isShiftHeld) {
+        // Just panning/rotating camera, tracking position to distinguish click from drag
+        const pointerEvent = evt as PointerEvent | undefined
+        selectionBoxRef.current.currentX = pointerEvent?.clientX ?? scene.pointerX
+        selectionBoxRef.current.currentY = pointerEvent?.clientY ?? scene.pointerY
+        return
+      }
+
       const pointerEvent = evt as PointerEvent | undefined
       const clientX = pointerEvent?.clientX ?? scene.pointerX
       const clientY = pointerEvent?.clientY ?? scene.pointerY
@@ -5013,12 +5024,18 @@ export default function Page() {
 
         triggerHapticFeedback('select')
       } else if (!selectionBoxRef.current.active) {
-        // Was a click on empty space without drag - clear selection
-        setSelectedInstanceId(null)
-        setSelectedInstanceIds([])
-        selectedInstanceIdRef.current = null
-        selectedInstanceIdsRef.current = []
-        updateBoundingBoxColors(scene, null, [])
+        const dx = Math.abs(selectionBoxRef.current.currentX - selectionBoxRef.current.startX)
+        const dy = Math.abs(selectionBoxRef.current.currentY - selectionBoxRef.current.startY)
+        
+        // Only clear selection if they didn't drag the camera (was a simple click)
+        if (dx < 5 && dy < 5) {
+          // Was a click on empty space without drag - clear selection
+          setSelectedInstanceId(null)
+          setSelectedInstanceIds([])
+          selectedInstanceIdRef.current = null
+          selectedInstanceIdsRef.current = []
+          updateBoundingBoxColors(scene, null, [])
+        }
       }
 
       selectionBoxRef.current = null

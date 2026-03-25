@@ -104,7 +104,7 @@ export default function BabylonViewer({
       adaptToDeviceRatio: true, // Better performance on high DPI displays
     })
     engineRef.current = engine
-    
+
     // Enable hardware scaling for faster initial load on slower devices
     if (!isThumbnail) {
       engine.setHardwareScalingLevel(1 / window.devicePixelRatio)
@@ -160,6 +160,123 @@ export default function BabylonViewer({
     // Attach to window for use in UI (since UI is outside useEffect)
     // We'll use refs to expose these
     ;(window as any).__babylonControls = { zoomIn, zoomOut, rotateLeft, rotateRight }
+
+    // Advanced camera control interference prevention
+    const setupCameraEventListeners = () => {
+      if (!canvasRef.current) return
+
+      const canvas = canvasRef.current
+
+      // Prevent text selection and UI interference during camera operations
+      const preventInterference = (event: PointerEvent) => {
+        // Stop propagation to prevent UI elements from receiving the event
+        event.stopPropagation()
+        // Prevent default browser behaviors that might interfere
+        if (event.type === 'pointerdown' || event.type === 'pointermove') {
+          event.preventDefault()
+        }
+      }
+
+      // Add event listeners to ensure camera gets priority
+      const pointerEvents = [
+        'pointerdown',
+        'pointerup',
+        'pointermove',
+        'pointerwheel',
+        'pointercancel',
+      ]
+      pointerEvents.forEach(eventType => {
+        canvas.addEventListener(eventType, preventInterference as EventListener, { passive: false })
+      })
+
+      // Also prevent context menu and text selection
+      canvas.addEventListener(
+        'contextmenu',
+        e => {
+          e.preventDefault()
+          e.stopPropagation()
+        },
+        { passive: false }
+      )
+
+      canvas.addEventListener(
+        'selectstart',
+        e => {
+          e.preventDefault()
+          e.stopPropagation()
+        },
+        { passive: false }
+      )
+
+      // Return cleanup function
+      return () => {
+        pointerEvents.forEach(eventType => {
+          canvas.removeEventListener(eventType, preventInterference as EventListener)
+        })
+        canvas.removeEventListener('contextmenu', preventInterference as EventListener)
+        canvas.removeEventListener('selectstart', preventInterference as EventListener)
+      }
+    }
+
+    // Setup camera event listeners to prevent UI interference
+    const cleanupCameraListeners = setupCameraEventListeners()
+
+    // Advanced camera control interference prevention
+    const setupCameraEventListeners = () => {
+      if (!canvasRef.current) return
+
+      const canvas = canvasRef.current
+
+      // Prevent text selection and UI interference during camera operations
+      const preventInterference = (event: PointerEvent) => {
+        // Stop propagation to prevent UI elements from receiving the event
+        event.stopPropagation()
+        // Prevent default browser behaviors that might interfere
+        if (event.type === 'pointerdown' || event.type === 'pointermove') {
+          event.preventDefault()
+        }
+      }
+
+      // Add event listeners to ensure camera gets priority
+      const pointerEvents = [
+        'pointerdown',
+        'pointerup',
+        'pointermove',
+        'pointerwheel',
+        'pointercancel',
+      ]
+      pointerEvents.forEach(eventType => {
+        canvas.addEventListener(eventType, preventInterference as EventListener, { passive: false })
+      })
+
+      // Also prevent context menu and text selection
+      canvas.addEventListener(
+        'contextmenu',
+        e => {
+          e.preventDefault()
+          e.stopPropagation()
+        },
+        { passive: false }
+      )
+
+      canvas.addEventListener(
+        'selectstart',
+        e => {
+          e.preventDefault()
+          e.stopPropagation()
+        },
+        { passive: false }
+      )
+
+      // Return cleanup function
+      return () => {
+        pointerEvents.forEach(eventType => {
+          canvas.removeEventListener(eventType, preventInterference as EventListener)
+        })
+        canvas.removeEventListener('contextmenu', preventInterference as EventListener)
+        canvas.removeEventListener('selectstart', preventInterference as EventListener)
+      }
+    }
 
     const createScene = async () => {
       const scene = new Scene(engine)
@@ -252,7 +369,7 @@ export default function BabylonViewer({
       const createPostProcessing = () => {
         if (pipelineCreated || isThumbnail) return
         pipelineCreated = true
-        
+
         try {
           // 6. Default rendering pipeline for post-processing effects
           const pipeline = new DefaultRenderingPipeline('defaultPipeline', true, scene, [camera])
@@ -312,7 +429,7 @@ export default function BabylonViewer({
         await SceneLoader.AppendAsync(modelPathUrl, undefined, scene)
         debugLog('BabylonViewer: model loaded')
         setIsLoading(false)
-        
+
         // Defer heavy post-processing to after model is visible
         setTimeout(() => createPostProcessing(), 50)
 
@@ -627,7 +744,13 @@ export default function BabylonViewer({
             )
 
             // Create and configure albedo texture with lazy loading
-            const albedoTexture = new Texture(matConfig.texture, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE)
+            const albedoTexture = new Texture(
+              matConfig.texture,
+              scene,
+              false,
+              false,
+              Texture.TRILINEAR_SAMPLINGMODE
+            )
             albedoTexture.uScale = textureScale
             albedoTexture.vScale = textureScale
             albedoTexture.wrapU = Texture.WRAP_ADDRESSMODE
@@ -636,7 +759,13 @@ export default function BabylonViewer({
 
             // Use texture as subtle bump map for surface detail (lazy loaded)
             if (matConfig.normalScale) {
-              const bumpTexture = new Texture(matConfig.texture, scene, false, false, Texture.TRILINEAR_SAMPLINGMODE)
+              const bumpTexture = new Texture(
+                matConfig.texture,
+                scene,
+                false,
+                false,
+                Texture.TRILINEAR_SAMPLINGMODE
+              )
               bumpTexture.uScale = textureScale
               bumpTexture.vScale = textureScale
               bumpTexture.wrapU = Texture.WRAP_ADDRESSMODE
@@ -675,17 +804,19 @@ export default function BabylonViewer({
 
         // === STEP 5: Create shadow-only ground plane for furniture ===
         // Calculate model bounding box for proper shadow plane sizing
-        let minX = Infinity, maxX = -Infinity
+        let minX = Infinity,
+          maxX = -Infinity
         let minY = Infinity
-        let minZ = Infinity, maxZ = -Infinity
-        
+        let minZ = Infinity,
+          maxZ = -Infinity
+
         scene.meshes.forEach(mesh => {
           if (mesh.name !== '__root__' && mesh.getClassName() !== 'LinesMesh') {
             mesh.computeWorldMatrix(true)
             const boundingInfo = mesh.getBoundingInfo()
             const min = boundingInfo.boundingBox.minimumWorld
             const max = boundingInfo.boundingBox.maximumWorld
-            
+
             minX = Math.min(minX, min.x)
             maxX = Math.max(maxX, max.x)
             minY = Math.min(minY, min.y)
@@ -693,33 +824,37 @@ export default function BabylonViewer({
             maxZ = Math.max(maxZ, max.z)
           }
         })
-        
+
         // Create shadow ground plane slightly below the model
         const modelWidth = maxX - minX
         const modelDepth = maxZ - minZ
         const groundSize = Math.max(modelWidth, modelDepth) * 1.5 // 50% larger than model
-        
+
         if (isFinite(groundSize) && groundSize > 0) {
-          const shadowGround = MeshBuilder.CreateGround('shadowGround', {
-            width: groundSize,
-            height: groundSize,
-          }, scene)
-          
+          const shadowGround = MeshBuilder.CreateGround(
+            'shadowGround',
+            {
+              width: groundSize,
+              height: groundSize,
+            },
+            scene
+          )
+
           // Position at the bottom of the model
           shadowGround.position.y = minY - 0.01 // Slightly below model base
           shadowGround.position.x = (minX + maxX) / 2
           shadowGround.position.z = (minZ + maxZ) / 2
-          
+
           // Create shadow-receiving material matching the white background
           const shadowMaterial = new StandardMaterial('shadowMaterial', scene)
           shadowMaterial.diffuseColor = new Color3(1, 1, 1)
           shadowMaterial.specularColor = new Color3(0, 0, 0)
           shadowMaterial.backFaceCulling = false
-          
+
           shadowGround.material = shadowMaterial
           shadowGround.receiveShadows = true
           shadowGround.isPickable = false
-          
+
           console.log('🌑 Created shadow ground plane for furniture')
         }
 
