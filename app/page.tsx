@@ -1269,7 +1269,7 @@ export default function Page() {
     snapItems: true,
     cameraAutoFraming: true,
     showMeasurements: true,
-    showGrid: true,
+    showGrid: false,
     useImperialUnits: false,
     lockForEdit: false,
     showShadows: true,
