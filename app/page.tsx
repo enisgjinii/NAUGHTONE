@@ -1728,35 +1728,17 @@ export default function Page() {
     }
 
     if (!foundRoot) {
-      // Clear selection when clicking empty space without Shift
-      if (!isShiftHeld) {
-        setSelectedInstanceId(null)
-        setSelectedInstanceIds([])
-        selectedInstanceIdRef.current = null
-        selectedInstanceIdsRef.current = []
-        updateBoundingBoxColors(scene, null, [])
+      // Drag on empty space → start marquee selection
+      const clientX = pointerEvent?.clientX ?? scene.pointerX
+      const clientY = pointerEvent?.clientY ?? scene.pointerY
+      selectionBoxRef.current = {
+        active: false,
+        startX: clientX,
+        startY: clientY,
+        currentX: clientX,
+        currentY: clientY,
       }
-
-      if (isShiftHeld) {
-        // Shift+drag on empty space → start marquee selection
-        const clientX = pointerEvent?.clientX ?? scene.pointerX
-        const clientY = pointerEvent?.clientY ?? scene.pointerY
-        selectionBoxRef.current = {
-          active: false,
-          startX: clientX,
-          startY: clientY,
-          currentX: clientX,
-          currentY: clientY,
-        }
-        canvas.style.cursor = 'crosshair'
-      } else {
-        // Plain click/drag on empty space → let camera orbit/pan as normal
-        // Clear any stale selection box state from a previous Shift+drag
-        selectionBoxRef.current = null
-        if (selectionBoxDivRef.current) selectionBoxDivRef.current.style.display = 'none'
-        camera.attachControl(canvas, true)
-        canvas.style.cursor = 'default'
-      }
+      canvas.style.cursor = 'crosshair'
       return
     }
     const root = foundRoot!
@@ -8973,7 +8955,7 @@ export default function Page() {
                     </Flex>
                     <Flex align="center" gap="3">
                       <BoxIcon size={24} />
-                      <Text size="3">Shift + Drag on empty space to select multiple items</Text>
+                      <Text size="3">Drag on empty space to select multiple items</Text>
                     </Flex>
                     <Flex align="center" gap="3">
                       <Trash2 size={24} />
