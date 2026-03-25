@@ -96,8 +96,8 @@ interface SurfaceHit {
   root: TransformNode
   modelId?: number
   // Extended for accessory embedding
-  point?: Vector3    // exact world hit point on any face
-  normal?: Vector3   // surface normal at hit point (outward)
+  point?: Vector3 // exact world hit point on any face
+  normal?: Vector3 // surface normal at hit point (outward)
   faceType?: 'top' | 'side' | 'bottom' // which kind of face was hit
 }
 
@@ -124,9 +124,7 @@ const enableDebugLogging = false
 const SILHOUETTE_SNAP_MODEL_IDS = new Set([101]) // QUL CONSOLE 45DEG
 // Reserved for true elbow/corner modules whose rotation should preserve an inner corner pivot.
 const CORNER_PIVOT_MODEL_IDS = new Set<number>()
-const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([
-  [101, ['OAK', '13 - DEFAULT']],
-])
+const SNAP_PROFILE_MATERIAL_EXCLUDES = new Map<number, string[]>([[101, ['OAK', '13 - DEFAULT']]])
 const SNAP_PROFILE_MESH_INCLUDES = new Map<number, string[]>([])
 const SILHOUETTE_HEIGHT_FRACTION = 0.45
 
@@ -216,10 +214,11 @@ const QUILL_PAIR_SNAP_OFFSETS = new Map<string, number>([
 const QUILL_DYNAMIC_CLEARANCE_MODEL_IDS = new Set<number>()
 
 const getProductNameLower = (modelId?: number | null) =>
-  typeof modelId === 'number' ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || '' : ''
-
-const isModularModel = (modelId?: number | null) =>
   typeof modelId === 'number'
+    ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || ''
+    : ''
+
+const isModularModel = (modelId?: number | null) => typeof modelId === 'number'
 
 const isReferenceRootModel = (modelId?: number | null) => {
   if (!isModularModel(modelId)) return false
@@ -489,6 +488,16 @@ export default function Page() {
   }>({ root: null, labels: {} })
   const measurementRafRef = useRef<number | null>(null)
   const measurementDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Selection box drag state
+  const selectionBoxRef = useRef<{
+    active: boolean
+    startX: number
+    startY: number
+    currentX: number
+    currentY: number
+  } | null>(null)
+  const selectionBoxDivRef = useRef<HTMLDivElement>(null)
 
   const disposeMeasurementHelpers = () => {
     const measurement = measurementRef.current
@@ -952,9 +961,7 @@ export default function Page() {
         code: productMeta?.code,
         line: 'product1' as const,
         file: resolvedFile,
-        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
-          ? undefined
-          : getThumbnailPath(resolvedFile),
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id) ? undefined : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -973,9 +980,7 @@ export default function Page() {
         code: productMeta?.code,
         line: 'product2' as const,
         file: resolvedFile,
-        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id)
-          ? undefined
-          : getThumbnailPath(resolvedFile),
+        thumbnail: LIVE_MODEL_THUMBNAIL_IDS.has(id) ? undefined : getThumbnailPath(resolvedFile),
         accessory: productMeta?.accessory ?? ACCESSORY_IDS.has(id),
         stackable: productMeta?.stackable ?? false,
         freeRotation: productMeta?.freeRotation ?? false,
@@ -1070,8 +1075,13 @@ export default function Page() {
         m.isVisible &&
         !m.name?.includes('_bbox')
     )
+
     if (meshes.length === 0) {
-      return { bottomY: root.position.y, bottomOffset: 0 }
+      return {
+        bottomY: root.position.y,
+        bottomOffset: 0,
+        bounds: { min: root.position.clone(), max: root.position.clone() },
+      }
     }
 
     // Ensure root's world matrix is up-to-date first
@@ -1086,32 +1096,47 @@ export default function Page() {
       }
     })
 
-    // Get the actual minimum Y from mesh bounding boxes
-    let bottomY = Infinity
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity
+    let maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity
+
     meshes.forEach(m => {
       const bb = m.getBoundingInfo().boundingBox
-      const minY = bb.minimumWorld.y
-      if (minY < bottomY) {
-        bottomY = minY
-      }
+      if (bb.minimumWorld.x < minX) minX = bb.minimumWorld.x
+      if (bb.minimumWorld.y < minY) minY = bb.minimumWorld.y
+      if (bb.minimumWorld.z < minZ) minZ = bb.minimumWorld.z
+      if (bb.maximumWorld.x > maxX) maxX = bb.maximumWorld.x
+      if (bb.maximumWorld.y > maxY) maxY = bb.maximumWorld.y
+      if (bb.maximumWorld.z > maxZ) maxZ = bb.maximumWorld.z
     })
 
-    if (bottomY === Infinity) {
-      return { bottomY: root.position.y, bottomOffset: 0 }
+    if (minY === Infinity) {
+      return {
+        bottomY: root.position.y,
+        bottomOffset: 0,
+        bounds: { min: root.position.clone(), max: root.position.clone() },
+      }
     }
 
     // bottomOffset is how far below the root's Y position the mesh bottom is
     // If bottomOffset is negative, the mesh bottom is ABOVE the root position
     // If bottomOffset is positive, the mesh bottom is BELOW the root position
-    const bottomOffset = bottomY - root.position.y
+    const bottomOffset = minY - root.position.y
 
     if (enableDebugLogging) {
       console.log(
-        `getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${bottomY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`
+        `getAccessoryBottomData: rootY=${root.position.y.toFixed(3)}, bottomY=${minY.toFixed(3)}, bottomOffset=${bottomOffset.toFixed(3)}`
       )
     }
 
-    return { bottomY, bottomOffset }
+    return {
+      bottomY: minY,
+      bottomOffset,
+      bounds: { min: new Vector3(minX, minY, minZ), max: new Vector3(maxX, maxY, maxZ) },
+    }
   }
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
@@ -1273,7 +1298,7 @@ export default function Page() {
     snapItems: true,
     cameraAutoFraming: true,
     showMeasurements: true,
-    showGrid: false,
+    showGrid: true,
     useImperialUnits: false,
     lockForEdit: false,
     showShadows: true,
@@ -1459,8 +1484,8 @@ export default function Page() {
     camera.panningInertia = 0.88
 
     // Zoom: percentage-based keeps speed consistent at any distance
-    camera.wheelDeltaPercentage = 0.08   // 8% of radius per scroll tick
-    camera.zoomToMouseLocation = true    // zoom toward cursor position
+    camera.wheelDeltaPercentage = 0.08 // 8% of radius per scroll tick
+    camera.zoomToMouseLocation = true // zoom toward cursor position
 
     // Vertical angle: near-horizontal (0.05 rad) → straight down (90°)
     camera.lowerBetaLimit = 0.05
@@ -1477,7 +1502,7 @@ export default function Page() {
 
     // Lights
     const hemiLight = new HemisphericLight('hemiLight', new Vector3(0, 1, 0), scene)
-    hemiLight.intensity = 0.4  // Reduced so directional shadow contrast is visible
+    hemiLight.intensity = 0.4 // Reduced so directional shadow contrast is visible
     hemiLight.groundColor = new Color3(0.3, 0.3, 0.3)
 
     // DirectionalLight for shadows - angled from upper-left
@@ -1517,9 +1542,15 @@ export default function Page() {
         case PointerEventTypes.POINTERMOVE:
           handlePointerMove(scene, camera, pointerInfo.event)
           break
-        case PointerEventTypes.POINTERUP:
-          handlePointerUp(scene, camera, canvas)
+        case PointerEventTypes.POINTERUP: {
+          const upEvt = pointerInfo.event as PointerEvent
+          // Babylon fires POINTERUP for pointermove events when a button is held.
+          // Only handle genuine pointerup DOM events to avoid mid-drag finalisation.
+          if (upEvt?.type === 'pointerup' || upEvt?.type === 'mouseup') {
+            handlePointerUp(scene, camera, canvas)
+          }
           break
+        }
       }
     })
 
@@ -1534,6 +1565,17 @@ export default function Page() {
       engine.resize()
     }
     window.addEventListener('resize', handleResize)
+
+    // Native pointerup fallback: ensures the selection box is always dismissed
+    // when the user releases the mouse, even if Babylon doesn't fire POINTERUP
+    // (e.g. pointer released outside the canvas after pointer capture expires).
+    const handleNativePointerUp = (e: PointerEvent) => {
+      if (e.buttons !== 0) return // still holding a button
+      if (selectionBoxRef.current) {
+        handlePointerUp(scene, camera, canvas)
+      }
+    }
+    window.addEventListener('pointerup', handleNativePointerUp)
 
     // ── Mobile touch controls ────────────────────────────────────
     // 1-finger  → Babylon handles orbit  (built-in)
@@ -1589,6 +1631,7 @@ export default function Page() {
 
     return () => {
       window.removeEventListener('resize', handleResize)
+      window.removeEventListener('pointerup', handleNativePointerUp)
       canvas.removeEventListener('touchstart', handleTouchStart)
       canvas.removeEventListener('touchmove', handleTouchMove)
       canvas.removeEventListener('touchend', handleTouchEnd)
@@ -1632,6 +1675,23 @@ export default function Page() {
         case 'x':
           setSettings(prev => ({ ...prev, lockForEdit: !prev.lockForEdit }))
           break
+        case 'delete':
+        case 'backspace':
+          if (selectedInstanceIdRef.current || selectedInstanceIdsRef.current.length > 0) {
+            const allSelectedIds = new Set(selectedInstanceIdsRef.current)
+            if (selectedInstanceIdRef.current) allSelectedIds.add(selectedInstanceIdRef.current)
+
+            if (allSelectedIds.size > 1) {
+              const idsToRemove = [...allSelectedIds]
+              idsToRemove.forEach(id => removeModelByInstanceId(id, false))
+              setSelectedInstanceId(null)
+              setSelectedInstanceIds([])
+            } else if (selectedInstanceIdRef.current) {
+              removeModelByInstanceId(selectedInstanceIdRef.current)
+            }
+          }
+          e.preventDefault()
+          break
       }
     }
 
@@ -1653,38 +1713,50 @@ export default function Page() {
     const isShiftHeld = pointerEvent?.shiftKey ?? false
 
     const pick = scene.pick(scene.pointerX, scene.pointerY)
-    if (!pick?.pickedMesh) {
-      // Clicking on empty space clears all selections
-      setSelectedInstanceId(null)
-      setSelectedInstanceIds([])
-      selectedInstanceIdRef.current = null
-      selectedInstanceIdsRef.current = []
-      updateBoundingBoxColors(scene, null, [])
-      camera.attachControl(canvas, true)
-      canvas.style.cursor = 'default'
-      return
-    }
 
-    // Find parent root node
-    let node: any = pick.pickedMesh
+    // Find parent root node (works whether pick hit something or not)
     let foundRoot: TransformNode | null = null
-    while (node) {
-      // Check for metadata flag instead of string matching to avoid picking child meshes
-      if (node.metadata?.isPlacedRoot) {
-        foundRoot = node
-        break
+    if (pick?.pickedMesh) {
+      let node: any = pick.pickedMesh
+      while (node) {
+        if (node.metadata?.isPlacedRoot) {
+          foundRoot = node
+          break
+        }
+        node = node.parent
       }
-      node = node.parent
     }
 
     if (!foundRoot) {
-      setSelectedInstanceId(null)
-      setSelectedInstanceIds([])
-      selectedInstanceIdRef.current = null
-      selectedInstanceIdsRef.current = []
-      updateBoundingBoxColors(scene, null, [])
-      camera.attachControl(canvas, true)
-      canvas.style.cursor = 'default'
+      // Clear selection when clicking empty space without Shift
+      if (!isShiftHeld) {
+        setSelectedInstanceId(null)
+        setSelectedInstanceIds([])
+        selectedInstanceIdRef.current = null
+        selectedInstanceIdsRef.current = []
+        updateBoundingBoxColors(scene, null, [])
+      }
+
+      if (isShiftHeld) {
+        // Shift+drag on empty space → start marquee selection
+        const clientX = pointerEvent?.clientX ?? scene.pointerX
+        const clientY = pointerEvent?.clientY ?? scene.pointerY
+        selectionBoxRef.current = {
+          active: false,
+          startX: clientX,
+          startY: clientY,
+          currentX: clientX,
+          currentY: clientY,
+        }
+        canvas.style.cursor = 'crosshair'
+      } else {
+        // Plain click/drag on empty space → let camera orbit/pan as normal
+        // Clear any stale selection box state from a previous Shift+drag
+        selectionBoxRef.current = null
+        if (selectionBoxDivRef.current) selectionBoxDivRef.current.style.display = 'none'
+        camera.attachControl(canvas, true)
+        canvas.style.cursor = 'default'
+      }
       return
     }
     const root = foundRoot!
@@ -2181,7 +2253,13 @@ export default function Page() {
     if (!picks || picks.length === 0) return null
 
     // Separate candidates into top-facing and side-facing
-    type Candidate = { pick: any; placedRoot: TransformNode; model?: PlacedModel; upDot: number; dist: number }
+    type Candidate = {
+      pick: any
+      placedRoot: TransformNode
+      model?: PlacedModel
+      upDot: number
+      dist: number
+    }
     const topCandidates: Candidate[] = []
     const sideCandidates: Candidate[] = []
 
@@ -2192,17 +2270,19 @@ export default function Page() {
       const model = placedModelsRef.current.find(m => m.rootNode === placedRoot)
       if (model?.isAccessory) continue
 
-      const dist = typeof pick.distance === 'number'
-        ? pick.distance
-        : Vector3.Distance(camera.position, pick.pickedPoint)
+      const dist =
+        typeof pick.distance === 'number'
+          ? pick.distance
+          : Vector3.Distance(camera.position, pick.pickedPoint)
 
       const rawNormal = pick.getNormal(true)
       const normal = rawNormal ? rawNormal.normalize() : Vector3.Up()
       const upDot = Vector3.Dot(normal, Vector3.Up())
 
       const c: Candidate = { pick, placedRoot, model, upDot, dist }
-      if (upDot >= 0.5) topCandidates.push(c)     // top / mostly-flat face
-      else sideCandidates.push(c)                  // side / front / back face
+      if (upDot >= 0.5)
+        topCandidates.push(c) // top / mostly-flat face
+      else sideCandidates.push(c) // side / front / back face
     }
 
     // Prefer top faces; among them pick the most upward-facing
@@ -2212,8 +2292,8 @@ export default function Page() {
 
     pool.sort((a, b) => {
       const upDiff = b.upDot - a.upDot
-      if (Math.abs(upDiff) > 0.05) return upDiff   // more upward = preferred
-      return a.dist - b.dist                        // then closer = preferred
+      if (Math.abs(upDiff) > 0.05) return upDiff // more upward = preferred
+      return a.dist - b.dist // then closer = preferred
     })
 
     const chosen = pool[0]
@@ -2223,7 +2303,12 @@ export default function Page() {
     // Refine with vertical ray at X/Z to land on the actual top surface
     // (avoids snapping to sloped upholstery edges)
     if (topCandidates.length > 0) {
-      const refinedY = findTopUpFacingSurfaceYAtXZ(scene, placedRoot, pick.pickedPoint.x, pick.pickedPoint.z)
+      const refinedY = findTopUpFacingSurfaceYAtXZ(
+        scene,
+        placedRoot,
+        pick.pickedPoint.x,
+        pick.pickedPoint.z
+      )
       if (refinedY !== null) {
         return {
           y: refinedY,
@@ -2239,7 +2324,8 @@ export default function Page() {
     const rawNormal = pick.getNormal(true)
     const normal = rawNormal ? rawNormal.normalize() : Vector3.Up()
     const upDot = Vector3.Dot(normal, Vector3.Up())
-    const faceType: 'top' | 'side' | 'bottom' = upDot > 0.5 ? 'top' : upDot < -0.5 ? 'bottom' : 'side'
+    const faceType: 'top' | 'side' | 'bottom' =
+      upDot > 0.5 ? 'top' : upDot < -0.5 ? 'bottom' : 'side'
 
     return {
       y: pick.pickedPoint.y,
@@ -2296,7 +2382,13 @@ export default function Page() {
       x: c.x + offset.x,
       z: c.z + offset.z,
     }))
-    return { center: { x: cx, z: cz }, axes: [ax0, ax1], halfExtents: [he0, he1], corners, rotationY: obb.rotationY }
+    return {
+      center: { x: cx, z: cz },
+      axes: [ax0, ax1],
+      halfExtents: [he0, he1],
+      corners,
+      rotationY: obb.rotationY,
+    }
   }
 
   /** Core 2D SAT test between two floor OBBs. Returns per-axis results. */
@@ -2315,8 +2407,10 @@ export default function Page() {
 
     for (const { ax, src } of allAxes) {
       // Project all corners of A and B onto this axis
-      let minA = Infinity, maxA = -Infinity
-      let minB = Infinity, maxB = -Infinity
+      let minA = Infinity,
+        maxA = -Infinity
+      let minB = Infinity,
+        maxB = -Infinity
       for (const c of a.corners) {
         const p = c.x * ax.x + c.z * ax.z
         if (p < minA) minA = p
@@ -2333,8 +2427,10 @@ export default function Page() {
 
       // Perpendicular overlap (contact area along the perpendicular direction)
       const perp = { x: -ax.z, z: ax.x }
-      let pMinA = Infinity, pMaxA = -Infinity
-      let pMinB = Infinity, pMaxB = -Infinity
+      let pMinA = Infinity,
+        pMaxA = -Infinity
+      let pMinB = Infinity,
+        pMaxB = -Infinity
       for (const c of a.corners) {
         const p = c.x * perp.x + c.z * perp.z
         if (p < pMinA) pMinA = p
@@ -2402,8 +2498,10 @@ export default function Page() {
       const sorted = [...gaps].sort((a, b) => Math.abs(a.depth) - Math.abs(b.depth))
       const primaryGap = sorted[0]
 
-      const projCenterA = draggedOBB.center.x * primaryGap.axis.x + draggedOBB.center.z * primaryGap.axis.z
-      const projCenterB = targetOBB.center.x * primaryGap.axis.x + targetOBB.center.z * primaryGap.axis.z
+      const projCenterA =
+        draggedOBB.center.x * primaryGap.axis.x + draggedOBB.center.z * primaryGap.axis.z
+      const projCenterB =
+        targetOBB.center.x * primaryGap.axis.x + targetOBB.center.z * primaryGap.axis.z
       const sign = projCenterA < projCenterB ? 1 : -1
       const gapMag = Math.abs(primaryGap.depth)
 
@@ -2535,7 +2633,8 @@ export default function Page() {
       const dx = draggedFloor.center.x - targetOBB.center.x
       const dz = draggedFloor.center.z - targetOBB.center.z
       const centerDist = Math.hypot(dx, dz)
-      const maxReach = draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 2
+      const maxReach =
+        draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 2
       if (centerDist > maxReach) continue
 
       const targetFloor = projectOBBToFloor2D(targetOBB)
@@ -2577,7 +2676,8 @@ export default function Page() {
       const dx = draggedFloor.center.x - targetOBB.center.x
       const dz = draggedFloor.center.z - targetOBB.center.z
       const centerDist = Math.hypot(dx, dz)
-      const maxReach = draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 3
+      const maxReach =
+        draggedOBB.halfExtents.length() + targetOBB.halfExtents.length() + maxDist * 3
       if (centerDist > maxReach) continue
 
       const targetFloor = projectOBBToFloor2D(targetOBB)
@@ -2693,9 +2793,7 @@ export default function Page() {
   const convexHullXZ = (points: Vector3[]): Vector3[] => {
     if (points.length <= 2) return [...points]
 
-    const sorted = [...points].sort((a, b) =>
-      Math.abs(a.x - b.x) > 1e-6 ? a.x - b.x : a.z - b.z
-    )
+    const sorted = [...points].sort((a, b) => (Math.abs(a.x - b.x) > 1e-6 ? a.x - b.x : a.z - b.z))
 
     // Remove near-duplicates (within 5 mm)
     const unique: Vector3[] = [sorted[0]]
@@ -2912,7 +3010,8 @@ export default function Page() {
     if (localPerimeterPoints.length === 0) return null
 
     const sharpCornerCandidates = getSharpCornerCandidatesLocal(localPerimeterPoints)
-    const searchPoints = sharpCornerCandidates.length > 0 ? sharpCornerCandidates : localPerimeterPoints
+    const searchPoints =
+      sharpCornerCandidates.length > 0 ? sharpCornerCandidates : localPerimeterPoints
 
     // Use a generous attach distance for corner pivot models
     const maxAttachDistance = Math.min(Math.max(getSnapToleranceMeters() * 4, 0.35), 0.8)
@@ -3048,7 +3147,11 @@ export default function Page() {
     }
   }
 
-  const getMergedLocalPerimeterEdges = (root: TransformNode, scene: Scene, _numSamples: number = 96) => {
+  const getMergedLocalPerimeterEdges = (
+    root: TransformNode,
+    scene: Scene,
+    _numSamples: number = 96
+  ) => {
     const localPoints = getLocalMeshPerimeterPoints(root, scene, _numSamples)
     if (localPoints.length < 3) {
       return {
@@ -3063,11 +3166,14 @@ export default function Page() {
       .scale(1 / localPoints.length)
 
     const points = [...localPoints].sort(
-      (a, b) => Math.atan2(a.z - center.z, a.x - center.x) - Math.atan2(b.z - center.z, b.x - center.x)
+      (a, b) =>
+        Math.atan2(a.z - center.z, a.x - center.x) - Math.atan2(b.z - center.z, b.x - center.x)
     )
 
     const baseEdges = points
-      .map((point, index) => buildLocalPerimeterEdge(point, points[(index + 1) % points.length], center))
+      .map((point, index) =>
+        buildLocalPerimeterEdge(point, points[(index + 1) % points.length], center)
+      )
       .filter((edge): edge is LocalPerimeterEdge => !!edge)
 
     if (baseEdges.length === 0) {
@@ -3216,8 +3322,6 @@ export default function Page() {
     ])
   }
 
-
-
   const computeBoundsExitDistanceXZ = (
     bounds: NonNullable<ReturnType<typeof getRootLocalModelBounds>>,
     origin: Vector3,
@@ -3290,7 +3394,12 @@ export default function Page() {
     const bounds = getRootLocalModelBounds(root, scene)
     if (!bounds) return 0
 
-    const perimeterInset = computePerimeterExitDistanceXZ(root, scene, anchor.localPosition, direction)
+    const perimeterInset = computePerimeterExitDistanceXZ(
+      root,
+      scene,
+      anchor.localPosition,
+      direction
+    )
     const boundsInset = computeBoundsExitDistanceXZ(bounds, anchor.localPosition, direction)
     const rawInset = perimeterInset ?? boundsInset ?? 0
     const maxInset = Math.max(bounds.width, bounds.depth) * 0.5
@@ -3331,8 +3440,30 @@ export default function Page() {
     if (!bounds || !center || edges.length === 0) return []
     const _debugModelId = (root as any).metadata?.modelId as number | undefined
     if (_debugModelId === 101 || _debugModelId === 108) {
-      console.log('[PERIM DEBUG] modelId=' + _debugModelId + ' bounds w=' + bounds.width.toFixed(3) + ' d=' + bounds.depth.toFixed(3) + ' center=(' + bounds.center.x.toFixed(3) + ',' + bounds.center.z.toFixed(3) + ')')
-      console.log('[PERIM DEBUG] edges=' + JSON.stringify(edges.map((e, i) => ({ i, len: +e.length.toFixed(3), mid: '(' + e.midpoint.x.toFixed(3) + ',' + e.midpoint.z.toFixed(3) + ')', norm: '(' + e.normal.x.toFixed(3) + ',' + e.normal.z.toFixed(3) + ')' }))))
+      console.log(
+        '[PERIM DEBUG] modelId=' +
+          _debugModelId +
+          ' bounds w=' +
+          bounds.width.toFixed(3) +
+          ' d=' +
+          bounds.depth.toFixed(3) +
+          ' center=(' +
+          bounds.center.x.toFixed(3) +
+          ',' +
+          bounds.center.z.toFixed(3) +
+          ')'
+      )
+      console.log(
+        '[PERIM DEBUG] edges=' +
+          JSON.stringify(
+            edges.map((e, i) => ({
+              i,
+              len: +e.length.toFixed(3),
+              mid: '(' + e.midpoint.x.toFixed(3) + ',' + e.midpoint.z.toFixed(3) + ')',
+              norm: '(' + e.normal.x.toFixed(3) + ',' + e.normal.z.toFixed(3) + ')',
+            }))
+          )
+      )
     }
 
     const spanX = Math.max(bounds.width, 0.001)
@@ -3403,7 +3534,10 @@ export default function Page() {
     return ids.map(id => byId.get(id)).filter((anchor): anchor is RuntimeAnchor => !!anchor)
   }
 
-  const applyAnchorPositionOffsets = (modelId: number, anchors: RuntimeAnchor[]): RuntimeAnchor[] => {
+  const applyAnchorPositionOffsets = (
+    modelId: number,
+    anchors: RuntimeAnchor[]
+  ): RuntimeAnchor[] => {
     const offsetByAnchorId = QUILL_SEAM_ANCHOR_OFFSETS.get(modelId)
     if (!offsetByAnchorId) return anchors
 
@@ -3441,7 +3575,10 @@ export default function Page() {
       }))
     )
 
-    const fallbackAnchors = pickAnchorIds(computeLinearBoundsAnchors(root, scene, 'seat-side'), sides)
+    const fallbackAnchors = pickAnchorIds(
+      computeLinearBoundsAnchors(root, scene, 'seat-side'),
+      sides
+    )
     const mergedById = new Map<string, RuntimeAnchor>()
     fallbackAnchors.forEach(anchor => mergedById.set(anchor.id, anchor))
     preferredAnchors.forEach(anchor => mergedById.set(anchor.id, anchor))
@@ -3450,10 +3587,7 @@ export default function Page() {
       .filter((anchor): anchor is RuntimeAnchor => !!anchor)
   }
 
-  const computeQuillCornerSeamAnchors = (
-    root: TransformNode,
-    scene: Scene
-  ): RuntimeAnchor[] => {
+  const computeQuillCornerSeamAnchors = (root: TransformNode, scene: Scene): RuntimeAnchor[] => {
     return computeWedgePerimeterAnchors(root, scene, 'seat-side')
   }
 
@@ -3860,9 +3994,7 @@ export default function Page() {
       computedAnchors.length === 0 ||
       TABLE_CENTER_PROVIDER_MODEL_IDS.has(modelId) ||
       TABLE_CENTER_ATTACH_MODEL_IDS.has(modelId)
-    const semanticAnchors = needsSemanticFallback
-      ? inferSemanticAnchors(root, scene, modelId)
-      : []
+    const semanticAnchors = needsSemanticFallback ? inferSemanticAnchors(root, scene, modelId) : []
     const finalAnchors = applyAnchorSurfaceInsets(
       root,
       scene,
@@ -3872,7 +4004,19 @@ export default function Page() {
         dedupeRuntimeAnchors([...computedAnchors, ...semanticAnchors])
       )
     )
-    console.log('[ANCHOR DEBUG] modelId=' + modelId + ' anchors=' + JSON.stringify(finalAnchors.map(a => ({ id: a.id, role: a.role, pos: '(' + a.localPosition.x.toFixed(3) + ',' + a.localPosition.z.toFixed(3) + ')', dir: '(' + a.localDirection.x.toFixed(3) + ',' + a.localDirection.z.toFixed(3) + ')' }))))
+    console.log(
+      '[ANCHOR DEBUG] modelId=' +
+        modelId +
+        ' anchors=' +
+        JSON.stringify(
+          finalAnchors.map(a => ({
+            id: a.id,
+            role: a.role,
+            pos: '(' + a.localPosition.x.toFixed(3) + ',' + a.localPosition.z.toFixed(3) + ')',
+            dir: '(' + a.localDirection.x.toFixed(3) + ',' + a.localDirection.z.toFixed(3) + ')',
+          }))
+        )
+    )
     return finalAnchors
   }
 
@@ -3942,7 +4086,10 @@ export default function Page() {
           if (!compatRoles || !compatRoles.includes(ea.role)) continue
 
           // Tables must snap to the canonical corner-seat frame only.
-          if (na.role === 'table-center' && !TABLE_CENTER_PROVIDER_MODEL_IDS.has(existData.modelId)) {
+          if (
+            na.role === 'table-center' &&
+            !TABLE_CENTER_PROVIDER_MODEL_IDS.has(existData.modelId)
+          ) {
             continue
           }
 
@@ -4017,10 +4164,9 @@ export default function Page() {
 
     const isConsole45Seat90Pair =
       (newModelId === 101 && existModelId === 108) || (newModelId === 108 && existModelId === 101)
-    const measuredSeamClearance =
-      isConsole45Seat90Pair
-        ? Math.max(0, existAnchor.surfaceInset ?? 0) + Math.max(0, newAnchor.surfaceInset ?? 0)
-        : 0
+    const measuredSeamClearance = isConsole45Seat90Pair
+      ? Math.max(0, existAnchor.surfaceInset ?? 0) + Math.max(0, newAnchor.surfaceInset ?? 0)
+      : 0
     const seamSeparation = measuredSeamClearance + pairOffsetDistance
 
     if (seamSeparation > 0) {
@@ -4162,7 +4308,10 @@ export default function Page() {
     if (connections.length === 0) return
 
     // Build adjacency graph
-    const adj = new Map<string, { neighborId: string; myAnchorId: string; theirAnchorId: string }[]>()
+    const adj = new Map<
+      string,
+      { neighborId: string; myAnchorId: string; theirAnchorId: string }[]
+    >()
     for (const c of connections) {
       if (!adj.has(c.fromInstanceId)) adj.set(c.fromInstanceId, [])
       if (!adj.has(c.toInstanceId)) adj.set(c.toInstanceId, [])
@@ -4303,7 +4452,10 @@ export default function Page() {
     return name.includes('table')
   }
 
-  const getConnectionAnchors = (obb: NonNullable<ReturnType<typeof getOBBData>>, modelId?: number) => {
+  const getConnectionAnchors = (
+    obb: NonNullable<ReturnType<typeof getOBBData>>,
+    modelId?: number
+  ) => {
     const axisX = obb.axes[0].normalize()
     const axisZ = obb.axes[2].normalize()
     const halfX = obb.halfExtents.x
@@ -4443,7 +4595,7 @@ export default function Page() {
 
           const score =
             (1 - distance / Math.max(maxDist, 0.0001)) * 12 +
-            (-normalDot) * 5 +
+            -normalDot * 5 +
             tangentDot * 2 -
             Math.abs(rotationDelta) * 0.5
 
@@ -4469,6 +4621,44 @@ export default function Page() {
 
   // Handle pointer move
   const handlePointerMove = (scene: Scene, camera: ArcRotateCamera, evt?: any) => {
+    // Handle selection box drag
+    if (selectionBoxRef.current && !draggingRef.current && !rotateDragRef.current) {
+      const pointerEvent = evt as PointerEvent | undefined
+      const clientX = pointerEvent?.clientX ?? scene.pointerX
+      const clientY = pointerEvent?.clientY ?? scene.pointerY
+      selectionBoxRef.current.currentX = clientX
+      selectionBoxRef.current.currentY = clientY
+
+      const dx = Math.abs(clientX - selectionBoxRef.current.startX)
+      const dy = Math.abs(clientY - selectionBoxRef.current.startY)
+      const threshold = 5
+
+      if (dx > threshold || dy > threshold) {
+        selectionBoxRef.current.active = true
+        // Detach camera control while drawing selection box
+        camera.detachControl()
+
+        const canvas = scene.getEngine().getRenderingCanvas()
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect()
+          const x1 = Math.min(selectionBoxRef.current.startX, clientX) - rect.left
+          const y1 = Math.min(selectionBoxRef.current.startY, clientY) - rect.top
+          const width = Math.abs(clientX - selectionBoxRef.current.startX)
+          const height = Math.abs(clientY - selectionBoxRef.current.startY)
+
+          if (selectionBoxDivRef.current) {
+            const el = selectionBoxDivRef.current
+            el.style.display = 'block'
+            el.style.left = `${x1}px`
+            el.style.top = `${y1}px`
+            el.style.width = `${width}px`
+            el.style.height = `${height}px`
+          }
+        }
+      }
+      return
+    }
+
     // Update cursor for hoverable models when not dragging
     if (!draggingRef.current && !rotateDragRef.current) {
       const pick = scene.pick(scene.pointerX, scene.pointerY)
@@ -4565,54 +4755,54 @@ export default function Page() {
         // Cache surface info for the collision handler below
         dragState.lastSurfaceY = surfaceHit.y
         dragState.lastSurfaceModelId = surfaceHit.modelId
+
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         accessorySurfaceModelId = surfaceHit.modelId
         accessorySurfaceY = surfaceHit.y
 
-        const normal = surfaceHit.normal // outward face normal
+        const powerSlot = surfaceHit.root.getChildren().find(node => node.name === 'powerSlot') as
+          | TransformNode
+          | undefined
 
-        // ── Half-extent of the accessory along the face normal ──────────
-        root.computeWorldMatrix(true)
-        const bounds = root.getHierarchyBoundingVectors()
-        const halfExtents = new Vector3(
-          (bounds.max.x - bounds.min.x) / 2,
-          (bounds.max.y - bounds.min.y) / 2,
-          (bounds.max.z - bounds.min.z) / 2
-        )
-        const halfExtentAlongNormal =
-          halfExtents.x * Math.abs(normal.x) +
-          halfExtents.y * Math.abs(normal.y) +
-          halfExtents.z * Math.abs(normal.z)
+        if (powerSlot) {
+          powerSlot.computeWorldMatrix(true)
+          newPos = powerSlot.getAbsolutePosition()
+          root.rotationQuaternion = powerSlot.absoluteRotationQuaternion?.clone() || null
+          // Zero out offset so it stays locked to the exact slot
+          dragState.offset = Vector3.Zero()
+        } else {
+          const bottomDataHit = getAccessoryBottomData(root, scene)
+          const bounds = bottomDataHit.bounds || root.getHierarchyBoundingVectors()
 
-        // ── Drag plane = the face itself ─────────────────────────────────
-        // This makes the accessory slide along the face as the cursor moves.
-        const dragPlane = Plane.FromPositionAndNormal(surfaceHit.point, normal)
-        const dist = ray.intersectsPlane(dragPlane)
-        if (!dist) return
+          const center = bounds.max.add(bounds.min).scale(0.5)
+          const extents = bounds.max.subtract(bounds.min).scale(0.5)
+          const centerOffset = center.subtract(root.position)
 
-        const pickPoint = ray.origin.add(ray.direction.scale(dist))
+          const normal = surfaceHit.normal
+          const halfExtentAlongNormal =
+            Math.abs(extents.x * normal.x) +
+            Math.abs(extents.y * normal.y) +
+            Math.abs(extents.z * normal.z)
 
-        // Strip the normal component from the offset so we don't drift in/out
-        const normalProj = Vector3.Dot(offset, normal)
-        const offsetTangent = offset.subtract(normal.scale(normalProj))
-        newPos = pickPoint.add(offsetTangent)
+          const pushDistance = halfExtentAlongNormal - Vector3.Dot(centerOffset, normal)
+          accessoryBottomOffset = pushDistance
 
-        // ── Embed depth ──────────────────────────────────────────────────
-        // 0.0 → accessory sits flush ON the surface (fully outside) ← always
-        // The accessory is never pushed inside — it sits on whatever face
-        // the cursor is over (top = on seat, side = against the face).
-        const EMBED_FRACTION = 0.0
-        const embedOffset = halfExtentAlongNormal * (1 - 2 * EMBED_FRACTION)
+          const dragPlane = Plane.FromPositionAndNormal(surfaceHit.point, normal)
+          const dist = ray.intersectsPlane(dragPlane)
+          if (!dist) return
 
-        // Lock the normal component of newPos to be at the surface + embedOffset
-        const surfaceNormalLevel = Vector3.Dot(surfaceHit.point, normal)
-        const currentNormalProj = Vector3.Dot(newPos, normal)
-        newPos = newPos.add(normal.scale((surfaceNormalLevel + embedOffset) - currentNormalProj))
+          const pickPoint = ray.origin.add(ray.direction.scale(dist))
+          const normalProj = Vector3.Dot(offset, normal)
+          const offsetTangent = offset.subtract(normal.scale(normalProj))
 
-        if (newPos.y < 0) newPos.y = 0
-
+          newPos = pickPoint.add(offsetTangent).add(normal.scale(pushDistance))
+          if (newPos.y < 0) newPos.y = 0
+        }
       } else {
         // No furniture surface under cursor: keep floating at last known height
         const bottomData = getAccessoryBottomData(root, scene)
+
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         accessoryBottomOffset = bottomData.bottomOffset
         const targetHeight = dragState.lastSurfaceY ?? SEAT_CUSHION_HEIGHT
         accessorySurfaceY = targetHeight
@@ -4690,7 +4880,7 @@ export default function Page() {
       const hasSurface = accessorySurfaceY !== null || dragState.lastSurfaceY !== undefined
       const feedbackColor = hasSurface
         ? new Color3(0, 0.45, 0.25) // green — snapped to a surface
-        : new Color3(0, 0, 0)       // neutral — floating above floor
+        : new Color3(0, 0, 0) // neutral — floating above floor
       meshes.forEach(mesh => {
         if (mesh.material) {
           ;(mesh.material as any).emissiveColor = feedbackColor
@@ -4759,6 +4949,103 @@ export default function Page() {
 
   // Handle pointer up
   const handlePointerUp = (scene: Scene, camera: ArcRotateCamera, canvas: HTMLCanvasElement) => {
+    // Handle selection box completion
+    if (selectionBoxRef.current) {
+      if (selectionBoxRef.current.active) {
+        // Calculate which models are inside the selection box
+        const boxX1 = Math.min(selectionBoxRef.current.startX, selectionBoxRef.current.currentX)
+        const boxY1 = Math.min(selectionBoxRef.current.startY, selectionBoxRef.current.currentY)
+        const boxX2 = Math.max(selectionBoxRef.current.startX, selectionBoxRef.current.currentX)
+        const boxY2 = Math.max(selectionBoxRef.current.startY, selectionBoxRef.current.currentY)
+
+        const canvasRect = canvas.getBoundingClientRect()
+        const selectedIds: string[] = []
+
+        placedModelsRef.current.forEach(model => {
+          // Get screen-space bounds of the model
+          const bounds = model.rootNode.getHierarchyBoundingVectors()
+          const corners = [
+            new Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+            new Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
+            new Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
+            new Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
+            new Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+            new Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+            new Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+            new Vector3(bounds.max.x, bounds.max.y, bounds.max.z),
+          ]
+
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity
+          let anyCornerVisible = false
+          // Project using CSS canvas dimensions so result is in CSS pixels
+          const cssViewport = camera.viewport.toGlobal(canvasRect.width, canvasRect.height)
+          corners.forEach(corner => {
+            const projected = Vector3.Project(
+              corner,
+              Matrix.Identity(),
+              scene.getTransformMatrix(),
+              cssViewport
+            )
+            if (projected.z > 0 && projected.z < 1) {
+              anyCornerVisible = true
+              const screenX = projected.x + canvasRect.left
+              const screenY = projected.y + canvasRect.top
+              minX = Math.min(minX, screenX)
+              minY = Math.min(minY, screenY)
+              maxX = Math.max(maxX, screenX)
+              maxY = Math.max(maxY, screenY)
+            }
+          })
+
+          if (anyCornerVisible) {
+            // Check if model screen bounds overlap with selection box
+            const overlaps = !(maxX < boxX1 || minX > boxX2 || maxY < boxY1 || minY > boxY2)
+            if (overlaps) {
+              selectedIds.push(model.id)
+            }
+          }
+        })
+
+        if (selectedIds.length > 0) {
+          setSelectedInstanceId(selectedIds[0])
+          selectedInstanceIdRef.current = selectedIds[0]
+          if (selectedIds.length > 1) {
+            setSelectedInstanceIds(selectedIds)
+            selectedInstanceIdsRef.current = selectedIds
+            updateBoundingBoxColors(scene, selectedIds[0], selectedIds)
+          } else {
+            setSelectedInstanceIds([])
+            selectedInstanceIdsRef.current = []
+            updateBoundingBoxColors(scene, selectedIds[0], [])
+          }
+        } else {
+          setSelectedInstanceId(null)
+          setSelectedInstanceIds([])
+          selectedInstanceIdRef.current = null
+          selectedInstanceIdsRef.current = []
+          updateBoundingBoxColors(scene, null, [])
+        }
+
+        triggerHapticFeedback('select')
+      } else if (!selectionBoxRef.current.active) {
+        // Was a click on empty space without drag - clear selection
+        setSelectedInstanceId(null)
+        setSelectedInstanceIds([])
+        selectedInstanceIdRef.current = null
+        selectedInstanceIdsRef.current = []
+        updateBoundingBoxColors(scene, null, [])
+      }
+
+      selectionBoxRef.current = null
+      if (selectionBoxDivRef.current) selectionBoxDivRef.current.style.display = 'none'
+      camera.attachControl(canvas, true)
+      canvas.style.cursor = 'default'
+      return
+    }
+
     if (rotateDragRef.current) {
       const { root, allowFreeRotation } = rotateDragRef.current
 
@@ -4975,13 +5262,21 @@ export default function Page() {
 
       model.meshes.forEach(mesh => {
         if (mesh.isDisposed()) return
-        mesh.renderOverlay = false
-        mesh.overlayColor = Color3.Black()
-        mesh.overlayAlpha = 0
-        mesh.renderOutline = false
-        mesh.outlineColor = Color3.Black()
-        mesh.outlineWidth = 0
-        if (!isSelected) {
+        if (isSelected) {
+          mesh.renderOverlay = true
+          mesh.overlayColor = new Color3(0.0, 0.478, 0.8) // Blue highlight
+          mesh.overlayAlpha = 0.12
+          mesh.renderOutline = true
+          mesh.outlineColor = new Color3(0.0, 0.478, 0.8) // Blue outline
+          mesh.outlineWidth = 0.02
+          mesh.unfreezeWorldMatrix()
+        } else {
+          mesh.renderOverlay = false
+          mesh.overlayColor = Color3.Black()
+          mesh.overlayAlpha = 0
+          mesh.renderOutline = false
+          mesh.outlineColor = Color3.Black()
+          mesh.outlineWidth = 0
           mesh.freezeWorldMatrix()
         }
       })
@@ -5091,10 +5386,23 @@ export default function Page() {
     // Step 1: OBB-based rotation correction via SAT axis alignment.
     // Auto-placement allows up to 90° rotation to fully align new pieces.
     // Manual release allows up to 25° for gentle rotation correction.
-    console.log('[SNAP DEBUG] No anchor snap found, falling through to OBB snap for modelId=', modelId)
+    console.log(
+      '[SNAP DEBUG] No anchor snap found, falling through to OBB snap for modelId=',
+      modelId
+    )
     const maxRotation = opts?.auto ? Math.PI / 2 : Math.PI / 7
     const obbSnap = tryOBBSnap(root, root.position.clone(), scene, minSnapDist, true, maxRotation)
-    console.log('[SNAP DEBUG] OBB snap result:', obbSnap ? { rotDelta: obbSnap.rotationDelta.toFixed(3), offsetX: obbSnap.offset.x.toFixed(4), offsetZ: obbSnap.offset.z.toFixed(4), score: obbSnap.score.toFixed(2) } : null)
+    console.log(
+      '[SNAP DEBUG] OBB snap result:',
+      obbSnap
+        ? {
+            rotDelta: obbSnap.rotationDelta.toFixed(3),
+            offsetX: obbSnap.offset.x.toFixed(4),
+            offsetZ: obbSnap.offset.z.toFixed(4),
+            score: obbSnap.score.toFixed(2),
+          }
+        : null
+    )
 
     if (obbSnap && Math.abs(obbSnap.rotationDelta) > 0.0001) {
       const model = placedModelsRef.current.find(m => m.rootNode === root)
@@ -5582,7 +5890,7 @@ export default function Page() {
       const dirLight = directionalLightRef.current
       if (dirLight) dirLight.shadowEnabled = true
     } else {
-      shadowGen.setDarkness(1)  // 1 = fully lit, no shadow visible
+      shadowGen.setDarkness(1) // 1 = fully lit, no shadow visible
     }
   }, [settings.showShadows, settings.shadowIntensity, sceneReady])
 
@@ -5614,7 +5922,11 @@ export default function Page() {
   // Load model template
   const loadModelTemplate = async (
     modelId: number
-  ): Promise<{ meshes: AbstractMesh[]; bounds: { min: Vector3; max: Vector3 }; sourcePath: string }> => {
+  ): Promise<{
+    meshes: AbstractMesh[]
+    bounds: { min: Vector3; max: Vector3 }
+    sourcePath: string
+  }> => {
     const scene = sceneRef.current
     if (!scene) throw new Error('Scene not ready')
 
@@ -6600,11 +6912,7 @@ export default function Page() {
               const clonedScale = new Vector3(1, 1, 1)
               const clonedRotation = new Quaternion()
               const clonedPosition = new Vector3(0, 0, 0)
-              templateMesh.getWorldMatrix().decompose(
-                clonedScale,
-                clonedRotation,
-                clonedPosition
-              )
+              templateMesh.getWorldMatrix().decompose(clonedScale, clonedRotation, clonedPosition)
               meshClone.position = clonedPosition
               meshClone.scaling = clonedScale
               meshClone.rotationQuaternion = clonedRotation
@@ -6696,6 +7004,13 @@ export default function Page() {
       const gap = 0.02 // Tiny gap so model starts within snap range
       let connectorPlaced = false // Track if anchor-based placement was used
 
+      if (!isAccessory) {
+        const powerSlot = new TransformNode('powerSlot', scene)
+        // Position it at the typical place: centered, sitting on top of the seat cushion
+        powerSlot.position = new Vector3(0, 0.45, 0.1)
+        powerSlot.parent = instanceRoot
+      }
+
       // ACCESSORY PLACEMENT: If this is an accessory, place it on top of a SEAT model
       // (not consoles, partitions, etc.) using bounding-box alignment
       if (isAccessory && placedModelsRef.current.length > 0) {
@@ -6745,195 +7060,34 @@ export default function Page() {
         }
 
         if (targetModel) {
-          const model = targetModel
-          // Get LIVE world-space bounding box from the target model's meshes
-          const targetMeshes = scene.meshes.filter(
-            m =>
-              (m.parent === model.rootNode || m.parent?.parent === model.rootNode) &&
-              m.isVisible &&
-              !m.name?.includes('_bbox')
-          )
+          const powerSlot = targetModel.rootNode
+            .getChildren()
+            .find(node => node.name === 'powerSlot') as TransformNode | undefined
 
-          let targetMin = model.boundingBox.min.clone()
-          let targetMax = model.boundingBox.max.clone()
+          if (powerSlot) {
+            powerSlot.computeWorldMatrix(true)
+            instanceRoot.position.copyFrom(powerSlot.getAbsolutePosition())
+            instanceRoot.rotationQuaternion = powerSlot.absoluteRotationQuaternion?.clone() || null
 
-          if (targetMeshes.length > 0) {
-            targetMeshes.forEach(m => m.computeWorldMatrix(true))
-            targetMin = targetMeshes[0].getBoundingInfo().boundingBox.minimumWorld.clone()
-            targetMax = targetMeshes[0].getBoundingInfo().boundingBox.maximumWorld.clone()
-            for (let i = 1; i < targetMeshes.length; i++) {
-              const bb = targetMeshes[i].getBoundingInfo().boundingBox
-              targetMin = Vector3.Minimize(targetMin, bb.minimumWorld)
-              targetMax = Vector3.Maximize(targetMax, bb.maximumWorld)
-            }
-          }
-
-          const fallbackSeatTopY = getSeatSurfaceHeight(
-            model.modelId,
-            targetMin.y,
-            targetMax.y
-          )
-
-          // Accessory size in world space (after centering at origin)
-          const accessoryHalfW = (instMax.x - instMin.x) / 2
-          const accessoryHalfD = (instMax.z - instMin.z) / 2
-
-          const clamp = (value: number, min: number, max: number) => {
-            if (min > max) return (min + max) / 2
-            return Math.max(min, Math.min(max, value))
-          }
-
-          // Use target center, but clamp so accessory bounds stay within target bounds
-          const targetCenterX = (targetMin.x + targetMax.x) / 2
-          const targetCenterZ = (targetMin.z + targetMax.z) / 2
-
-          // ADVANCED: Pick an initial placement point by sampling a grid of vertical rays over the target.
-          // Seat models include tall backrests; a naive bbox center can land on the back instead of the cushion.
-          const safeMinX = targetMin.x + accessoryHalfW
-          const safeMaxX = targetMax.x - accessoryHalfW
-          const safeMinZ = targetMin.z + accessoryHalfD
-          const safeMaxZ = targetMax.z - accessoryHalfD
-
-          const gridCount: number = 5
-          const expectedSurfaceY = fallbackSeatTopY
-          // Only consider hits reasonably close to the expected cushion/armrest height,
-          // to avoid selecting the backrest top (too high) or base geometry (too low).
-          const minSurfaceY = Math.max(targetMin.y + 0.1, expectedSurfaceY - 0.35)
-          const maxSurfaceY = Math.min(targetMax.y - 0.1, expectedSurfaceY + 0.35)
-
-          const axisSample = (min: number, max: number, idx: number) =>
-            gridCount === 1 ? (min + max) / 2 : min + (max - min) * (idx / (gridCount - 1))
-
-          let bestCushionSample: { x: number; z: number; y: number } | null = null
-
-          if (safeMaxX >= safeMinX && safeMaxZ >= safeMinZ) {
-            for (let xi = 0; xi < gridCount; xi++) {
-              const sampleX = axisSample(safeMinX, safeMaxX, xi)
-              for (let zi = 0; zi < gridCount; zi++) {
-                const sampleZ = axisSample(safeMinZ, safeMaxZ, zi)
-                const sampleY = findTopUpFacingSurfaceYAtXZ(
-                  scene,
-                  targetModel.rootNode,
-                  sampleX,
-                  sampleZ
-                )
-                if (sampleY === null) continue
-                if (sampleY < minSurfaceY || sampleY > maxSurfaceY) continue
-
-                if (!bestCushionSample) {
-                  bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
-                  continue
-                }
-
-                const bestScore = Math.abs(bestCushionSample.y - expectedSurfaceY)
-                const score = Math.abs(sampleY - expectedSurfaceY)
-
-                // Prefer the hit closest to the expected surface height (cushion/armrest),
-                // then prefer closer to the model's bbox center to avoid edge cases.
-                if (score < bestScore - 0.01) {
-                  bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
-                } else if (Math.abs(score - bestScore) <= 0.02) {
-                  const d = Math.abs(sampleX - targetCenterX) + Math.abs(sampleZ - targetCenterZ)
-                  const bestD =
-                    Math.abs(bestCushionSample.x - targetCenterX) +
-                    Math.abs(bestCushionSample.z - targetCenterZ)
-                  if (d < bestD) {
-                    bestCushionSample = { x: sampleX, z: sampleZ, y: sampleY }
-                  }
-                }
+            // Recompute world matrices
+            instanceRoot.computeWorldMatrix(true)
+            clonedMeshes.forEach(m => {
+              m.computeWorldMatrix(true)
+              if ('refreshBoundingInfo' in m) {
+                ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
               }
+            })
+
+            connectorPlaced = true
+            if (enableDebugLogging) {
+              console.log(`Placing accessory on powerSlot`)
             }
-          }
+          } else {
+            instanceRoot.position.copyFrom(targetModel.rootNode.position)
+            instanceRoot.position.y += 0.45
 
-          const desiredCenterX = bestCushionSample?.x ?? clamp(targetCenterX, safeMinX, safeMaxX)
-          const desiredCenterZ = bestCushionSample?.z ?? clamp(targetCenterZ, safeMinZ, safeMaxZ)
-
-          const targetTopY =
-            bestCushionSample?.y ??
-            findTopUpFacingSurfaceYAtXZ(
-              scene,
-              targetModel.rootNode,
-              desiredCenterX,
-              desiredCenterZ
-            ) ??
-            fallbackSeatTopY
-
-          // Calculate current accessory center in world space
-          const currentCenterX = (instMin.x + instMax.x) / 2
-          const currentCenterZ = (instMin.z + instMax.z) / 2
-
-          if (enableDebugLogging) {
-            console.log('Accessory placement debug:')
-            console.log(
-              `  Current center: (${currentCenterX.toFixed(3)}, ${currentCenterZ.toFixed(3)})`
-            )
-            console.log(
-              `  Desired center: (${desiredCenterX.toFixed(3)}, ${desiredCenterZ.toFixed(3)})`
-            )
-            console.log(
-              `  Current root pos: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
-            )
-          }
-
-          // Move the root so that the accessory center ends up at the desired position
-          // The accessory center in world space is: root.position + (center offset from root)
-          // So: desiredCenter = root.position + centerOffset
-          // Therefore: root.position = desiredCenter - centerOffset
-          // But centerOffset = currentCenter - root.position (since currentCenter = root.position + centerOffset)
-          // So we need: root.position += (desiredCenter - currentCenter)
-          instanceRoot.position.x += desiredCenterX - currentCenterX
-          instanceRoot.position.z += desiredCenterZ - currentCenterZ
-
-          if (enableDebugLogging) {
-            console.log(
-              `  New root pos after XZ: (${instanceRoot.position.x.toFixed(3)}, ${instanceRoot.position.y.toFixed(3)}, ${instanceRoot.position.z.toFixed(3)})`
-            )
-          }
-
-          // CRITICAL: Update world matrices BEFORE calculating bottom offset
-          // This ensures we get accurate world-space bounding box data
-          instanceRoot.computeWorldMatrix(true)
-          clonedMeshes.forEach(m => {
-            m.computeWorldMatrix(true)
-            if ('refreshBoundingInfo' in m) {
-              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
-            }
-          })
-
-          // Place bottom of accessory on the seat cushion surface.
-          // Get the current bottom Y and calculate offset needed
-          const { bottomY, bottomOffset } = getAccessoryBottomData(instanceRoot, scene)
-
-          if (enableDebugLogging) {
-            console.log(`  Target surface Y: ${targetTopY.toFixed(3)}`)
-            console.log(`  Current bottom Y: ${bottomY.toFixed(3)}`)
-            console.log(`  Bottom offset: ${bottomOffset.toFixed(3)}`)
-          }
-
-          // We want bottomY to equal targetTopY
-          // bottomY = root.position.y + bottomOffset
-          // targetTopY = new_root.position.y + bottomOffset
-          // new_root.position.y = targetTopY - bottomOffset
-          instanceRoot.position.y = targetTopY - bottomOffset
-
-          if (enableDebugLogging) {
-            console.log(`  Final root Y: ${instanceRoot.position.y.toFixed(3)}`)
-          }
-
-          // Update world matrices again after Y positioning
-          instanceRoot.computeWorldMatrix(true)
-          clonedMeshes.forEach(m => {
-            m.computeWorldMatrix(true)
-            if ('refreshBoundingInfo' in m) {
-              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
-            }
-          })
-
-          if (enableDebugLogging) {
-            console.log(
-              `Placing accessory on seat surface: targetTopY=${targetTopY}, bottomOffset=${bottomOffset}, finalRootY=${instanceRoot.position.y}`
-            )
-            console.log(`Target model bounds: min.y=${targetMin.y}, max.y=${targetMax.y}`)
+            instanceRoot.computeWorldMatrix(true)
+            clonedMeshes.forEach(m => m.computeWorldMatrix(true))
           }
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
@@ -8817,6 +8971,14 @@ export default function Page() {
                       <Hand size={24} />
                       <Text size="3">Click and hold on an item, then drag to move it</Text>
                     </Flex>
+                    <Flex align="center" gap="3">
+                      <BoxIcon size={24} />
+                      <Text size="3">Shift + Drag on empty space to select multiple items</Text>
+                    </Flex>
+                    <Flex align="center" gap="3">
+                      <Trash2 size={24} />
+                      <Text size="3">Press Delete to remove selected item(s)</Text>
+                    </Flex>
 
                     <Flex align="center" gap="3">
                       <ZoomIn size={24} />
@@ -9102,6 +9264,20 @@ export default function Page() {
                 <Text size="1">💡 Drag models to reposition</Text>
               </Box>
             )}
+
+            {/* Selection box overlay */}
+            {/* Marquee selection box - shown via direct DOM ref, not React state */}
+            <div
+              ref={selectionBoxDivRef}
+              style={{
+                display: 'none',
+                position: 'absolute',
+                border: '1.5px dashed rgba(0, 122, 204, 0.9)',
+                backgroundColor: 'rgba(0, 122, 204, 0.08)',
+                pointerEvents: 'none',
+                zIndex: 10,
+              }}
+            />
 
             {/* Camera Controls Overlay - Removed in favor of Mouse Menu */}
           </Box>
