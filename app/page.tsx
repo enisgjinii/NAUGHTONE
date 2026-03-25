@@ -1334,17 +1334,7 @@ export default function Page() {
   // And toggle camera zoom behavior
   useEffect(() => {
     ;(window as any)._selectedInstanceId = selectedInstanceId
-
-    // Toggle camera zoom
-    const camera = cameraRef.current
-    if (camera) {
-      if (selectedInstanceId) {
-        // Disable wheel zoom by setting precision extremely high
-        camera.wheelPrecision = 1000000
-      } else {
-        camera.wheelPrecision = 300 // Increased for smoother zoom
-      }
-    }
+    // Zoom always available — no longer disabled on item selection
   }, [selectedInstanceId])
 
   // Initialize Babylon scene
@@ -1447,29 +1437,38 @@ export default function Page() {
     // Using false (or no arg) for noPreventDefault allows Babylon to capture events (preventing browser scroll)
     camera.attachControl(canvas, false)
 
-    // Enable all standard inputs including middle mouse panning
+    // Ensure mousewheel input is attached
     if (!camera.inputs.attached.mousewheel) {
       camera.inputs.addMouseWheel()
     }
 
-    // Middle mouse button panning is already included in default inputs
-    // The camera now supports:
-    // - Left click + drag: Rotate
-    // - Middle click + drag: Pan
-    // - Right click + drag: Zoom (alternative to wheel)
-    // - Scroll wheel: Zoom
+    // ── Free & fluid camera controls ──────────────────────────────
+    // Rotation feel – lower value = more responsive
+    camera.angularSensibilityX = 450
+    camera.angularSensibilityY = 450
 
-    camera.wheelPrecision = 300 // More zoom steps for finer control
-    camera.wheelDeltaPercentage = 0.01
+    // Panning – right/middle-click drag; lower = faster
+    camera.panningSensibility = 80
 
-    // Debug logging removed
+    // Smooth momentum: slightly snappier than the 0.9 default
+    camera.inertia = 0.82
+    camera.panningInertia = 0.88
 
-    camera.lowerBetaLimit = 0.1
-    camera.upperBetaLimit = Math.PI / 2 - 0.1
-    camera.lowerRadiusLimit = 3
-    camera.upperRadiusLimit = 28
-    camera.checkCollisions = true
-    camera.collisionRadius = new Vector3(0.1, 0.1, 0.1)
+    // Zoom: percentage-based keeps speed consistent at any distance
+    camera.wheelDeltaPercentage = 0.08   // 8% of radius per scroll tick
+    camera.zoomToMouseLocation = true    // zoom toward cursor position
+
+    // Vertical angle: near-horizontal (0.05 rad) → straight down (90°)
+    camera.lowerBetaLimit = 0.05
+    camera.upperBetaLimit = Math.PI / 2
+
+    // Zoom range: 0.8 m close-up → 70 m for large room layouts
+    camera.lowerRadiusLimit = 0.8
+    camera.upperRadiusLimit = 70
+
+    // Remove collision radius so the camera never gets stuck on geometry
+    camera.checkCollisions = false
+
     cameraRef.current = camera
 
     // Lights
@@ -1532,9 +1531,11 @@ export default function Page() {
     }
     window.addEventListener('resize', handleResize)
 
-    // Mobile touch rotation support
+    // ── Mobile touch controls ────────────────────────────────────
+    // 1-finger  → Babylon handles orbit  (built-in)
+    // 2-finger pinch with NO model selected → Babylon handles zoom/orbit  (built-in)
+    // 2-finger twist with model selected → rotate the selected model
     let initialTouchAngle: number | null = null
-    let initialModelRotation: number | null = null
 
     const getTouchAngle = (touches: TouchList): number => {
       if (touches.length < 2) return 0
@@ -1544,51 +1545,38 @@ export default function Page() {
     }
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        const selectedId = (window as any)._selectedInstanceId
-        if (selectedId) {
-          initialTouchAngle = getTouchAngle(e.touches)
-          const model = placedModelsRef.current.find(m => m.id === selectedId)
-          if (model) {
-            initialModelRotation = model.rootNode.rotation.y * (180 / Math.PI)
-          }
-        }
+      if (e.touches.length === 2 && (window as any)._selectedInstanceId) {
+        initialTouchAngle = getTouchAngle(e.touches)
+      } else {
+        initialTouchAngle = null
       }
     }
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && initialTouchAngle !== null && initialModelRotation !== null) {
-        const selectedId = (window as any)._selectedInstanceId
-        if (selectedId) {
-          const currentAngle = getTouchAngle(e.touches)
-          const angleDelta = currentAngle - initialTouchAngle
-          rotateModel(selectedId, angleDelta * 0.5) // Sensitivity factor
-          initialTouchAngle = currentAngle // Update for continuous rotation
-          e.preventDefault() // Prevent default pinch-zoom
-        }
+      const selectedId = (window as any)._selectedInstanceId
+      if (e.touches.length === 2 && initialTouchAngle !== null && selectedId) {
+        const currentAngle = getTouchAngle(e.touches)
+        const angleDelta = currentAngle - initialTouchAngle
+        rotateModel(selectedId, angleDelta * 0.5)
+        initialTouchAngle = currentAngle
+        e.preventDefault() // Only block default when rotating a model
       }
     }
 
     const handleTouchEnd = () => {
       const selectedId = (window as any)._selectedInstanceId
-      if (selectedId) {
+      if (selectedId && initialTouchAngle !== null) {
         const model = placedModelsRef.current.find(m => m.id === selectedId)
         if (model) {
           const currentDeg = (model.rootNode.rotation.y * 180) / Math.PI
           const snapped = snapRotationDegrees(currentDeg, 90)
           const delta = snapped - currentDeg
-          if (Math.abs(delta) > 0.01) {
-            rotateModel(selectedId, delta)
-          }
+          if (Math.abs(delta) > 0.01) rotateModel(selectedId, delta)
           const scene = sceneRef.current
-          if (scene) {
-            applyFinalSnap(model.rootNode, scene)
-          }
+          if (scene) applyFinalSnap(model.rootNode, scene)
         }
       }
-
       initialTouchAngle = null
-      initialModelRotation = null
     }
 
     canvas.addEventListener('touchstart', handleTouchStart, { passive: false })
