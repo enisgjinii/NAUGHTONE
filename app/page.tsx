@@ -1158,6 +1158,29 @@ export default function Page() {
       bounds: { min: new Vector3(minX, minY, minZ), max: new Vector3(maxX, maxY, maxZ) },
     }
   }
+
+  const placeAccessoryFlushOnSurface = (
+    accessoryRoot: TransformNode,
+    targetRoot: TransformNode,
+    scene: Scene,
+    targetModelId?: number,
+    preferredXZ?: { x: number; z: number }
+  ) => {
+    const targetBounds = targetRoot.getHierarchyBoundingVectors()
+    const targetX = preferredXZ?.x ?? (targetBounds.min.x + targetBounds.max.x) / 2
+    const targetZ = preferredXZ?.z ?? (targetBounds.min.z + targetBounds.max.z) / 2
+    const detectedSurfaceY = findTopUpFacingSurfaceYAtXZ(scene, targetRoot, targetX, targetZ)
+    const surfaceY =
+      detectedSurfaceY ??
+      getSeatSurfaceHeight(targetModelId ?? -1, targetBounds.min.y, targetBounds.max.y)
+    const { bottomOffset } = getAccessoryBottomData(accessoryRoot, scene)
+
+    accessoryRoot.rotationQuaternion = null
+    accessoryRoot.rotation.y = targetRoot.rotation.y
+    accessoryRoot.position.x = targetX
+    accessoryRoot.position.z = targetZ
+    accessoryRoot.position.y = surfaceY - bottomOffset
+  }
   const [catalogLoading, setCatalogLoading] = useState(true)
   // Remove product line selection - now handled by URL routing
   const [productLine, setProductLine] = useState<'product1' | 'product2'>(
@@ -2235,9 +2258,8 @@ export default function Page() {
 
   // ─────────────────────────────────────────────────────────────────────────
   // ADVANCED SURFACE-HIT DETECTION  (used for QUL POWER / accessories)
-  // Priority: upward-facing top surfaces first (natural seat placement).
-  // Falls back to side/front faces only when no top surface is under cursor.
-  // Returns hit point + outward normal for any face type.
+  // Accessories should only land on upward-facing top surfaces.
+  // This avoids sockets embedding into side faces or disappearing into seams.
   // ─────────────────────────────────────────────────────────────────────────
   const findSurfaceUnderCursor = (scene: Scene, excludeRoot: TransformNode): SurfaceHit | null => {
     const pointerX = scene.pointerX
@@ -2265,7 +2287,6 @@ export default function Page() {
       dist: number
     }
     const topCandidates: Candidate[] = []
-    const sideCandidates: Candidate[] = []
 
     for (const pick of picks) {
       if (!pick?.hit || !pick.pickedPoint || !pick.pickedMesh) continue
@@ -2284,61 +2305,42 @@ export default function Page() {
       const upDot = Vector3.Dot(normal, Vector3.Up())
 
       const c: Candidate = { pick, placedRoot, model, upDot, dist }
-      if (upDot >= 0.5)
-        topCandidates.push(c) // top / mostly-flat face
-      else sideCandidates.push(c) // side / front / back face
+      if (upDot >= 0.5) topCandidates.push(c) // top / mostly-flat face
     }
 
-    // Prefer top faces; among them pick the most upward-facing
-    // (armrests beat sloped backs)
-    const pool = topCandidates.length > 0 ? topCandidates : sideCandidates
-    if (pool.length === 0) return null
+    // Only allow top faces; among them pick the most upward-facing
+    // (armrests beat sloped backs).
+    if (topCandidates.length === 0) return null
 
-    pool.sort((a, b) => {
+    topCandidates.sort((a, b) => {
       const upDiff = b.upDot - a.upDot
       if (Math.abs(upDiff) > 0.05) return upDiff // more upward = preferred
       return a.dist - b.dist // then closer = preferred
     })
 
-    const chosen = pool[0]
+    const chosen = topCandidates[0]
     const { pick, placedRoot, model: placedModel } = chosen
     if (!pick?.pickedPoint) return null
 
     // Refine with vertical ray at X/Z to land on the actual top surface
     // (avoids snapping to sloped upholstery edges)
-    if (topCandidates.length > 0) {
-      const refinedY = findTopUpFacingSurfaceYAtXZ(
-        scene,
-        placedRoot,
-        pick.pickedPoint.x,
-        pick.pickedPoint.z
-      )
-      if (refinedY !== null) {
-        return {
-          y: refinedY,
-          point: new Vector3(pick.pickedPoint.x, refinedY, pick.pickedPoint.z),
-          normal: Vector3.Up(),
-          faceType: 'top',
-          root: placedRoot,
-          modelId: placedModel?.modelId,
-        }
+    const refinedY = findTopUpFacingSurfaceYAtXZ(
+      scene,
+      placedRoot,
+      pick.pickedPoint.x,
+      pick.pickedPoint.z
+    )
+    if (refinedY !== null) {
+      return {
+        y: refinedY,
+        point: new Vector3(pick.pickedPoint.x, refinedY, pick.pickedPoint.z),
+        normal: Vector3.Up(),
+        faceType: 'top',
+        root: placedRoot,
+        modelId: placedModel?.modelId,
       }
     }
-
-    const rawNormal = pick.getNormal(true)
-    const normal = rawNormal ? rawNormal.normalize() : Vector3.Up()
-    const upDot = Vector3.Dot(normal, Vector3.Up())
-    const faceType: 'top' | 'side' | 'bottom' =
-      upDot > 0.5 ? 'top' : upDot < -0.5 ? 'bottom' : 'side'
-
-    return {
-      y: pick.pickedPoint.y,
-      point: pick.pickedPoint.clone(),
-      normal: normal.clone(),
-      faceType,
-      root: placedRoot,
-      modelId: placedModel?.modelId,
-    }
+    return null
   }
 
   // ============================================================
@@ -4844,10 +4846,8 @@ export default function Page() {
       if (newPos.y < 0) newPos.y = 0
     } else if (isAccessory) {
       // ─────────────────────────────────────────────────────────────────
-      // ADVANCED ACCESSORY EMBEDDING (QUL POWER)
-      // Detects any furniture face (top / side / front) under the cursor.
-      // Slides the accessory along that face and embeds it halfway in,
-      // so it looks like a flush-mounted inset socket.
+      // ACCESSORY TOP-SURFACE PLACEMENT (QUL POWER)
+      // Keep accessories flush on upward-facing surfaces only.
       // ─────────────────────────────────────────────────────────────────
       const surfaceHit = findSurfaceUnderCursor(scene, root)
 
@@ -4860,44 +4860,17 @@ export default function Page() {
         accessorySurfaceModelId = surfaceHit.modelId
         accessorySurfaceY = surfaceHit.y
 
-        const powerSlot = surfaceHit.root.getChildren().find(node => node.name === 'powerSlot') as
-          | TransformNode
-          | undefined
+        const bottomDataHit = getAccessoryBottomData(root, scene)
+        accessoryBottomOffset = bottomDataHit.bottomOffset
 
-        if (powerSlot) {
-          powerSlot.computeWorldMatrix(true)
-          newPos = powerSlot.getAbsolutePosition()
-          root.rotationQuaternion = powerSlot.absoluteRotationQuaternion?.clone() || null
-          // Zero out offset so it stays locked to the exact slot
-          dragState.offset = Vector3.Zero()
-        } else {
-          const bottomDataHit = getAccessoryBottomData(root, scene)
-          const bounds = bottomDataHit.bounds || root.getHierarchyBoundingVectors()
+        const dragPlane = Plane.FromPositionAndNormal(surfaceHit.point, Vector3.Up())
+        const dist = ray.intersectsPlane(dragPlane)
+        if (!dist) return
 
-          const center = bounds.max.add(bounds.min).scale(0.5)
-          const extents = bounds.max.subtract(bounds.min).scale(0.5)
-          const centerOffset = center.subtract(root.position)
-
-          const normal = surfaceHit.normal
-          const halfExtentAlongNormal =
-            Math.abs(extents.x * normal.x) +
-            Math.abs(extents.y * normal.y) +
-            Math.abs(extents.z * normal.z)
-
-          const pushDistance = halfExtentAlongNormal - Vector3.Dot(centerOffset, normal)
-          accessoryBottomOffset = pushDistance
-
-          const dragPlane = Plane.FromPositionAndNormal(surfaceHit.point, normal)
-          const dist = ray.intersectsPlane(dragPlane)
-          if (!dist) return
-
-          const pickPoint = ray.origin.add(ray.direction.scale(dist))
-          const normalProj = Vector3.Dot(offset, normal)
-          const offsetTangent = offset.subtract(normal.scale(normalProj))
-
-          newPos = pickPoint.add(offsetTangent).add(normal.scale(pushDistance))
-          if (newPos.y < 0) newPos.y = 0
-        }
+        const pickPoint = ray.origin.add(ray.direction.scale(dist))
+        newPos = pickPoint.add(offset)
+        newPos.y = surfaceHit.y - bottomDataHit.bottomOffset
+        if (newPos.y < 0) newPos.y = 0
       } else {
         // No furniture surface under cursor: keep floating at last known height
         const bottomData = getAccessoryBottomData(root, scene)
@@ -4934,7 +4907,7 @@ export default function Page() {
 
     let snapAppliedDuringDrag = false
     const snapDist = getSnapToleranceMeters()
-    if (settingsRef.current.snapItems && snapDist > 0) {
+    if (!isAccessory && settingsRef.current.snapItems && snapDist > 0) {
       // Use 2x snap distance during drag for responsive but not overly aggressive snapping
       const snapVec = getOBBSnapVector(root, proposedPos, scene, snapDist * 2)
       if (snapVec && (Math.abs(snapVec.x) > 0.001 || Math.abs(snapVec.z) > 0.001)) {
@@ -7166,34 +7139,19 @@ export default function Page() {
         }
 
         if (targetModel) {
-          const powerSlot = targetModel.rootNode
-            .getChildren()
-            .find(node => node.name === 'powerSlot') as TransformNode | undefined
+          placeAccessoryFlushOnSurface(instanceRoot, targetModel.rootNode, scene, targetModel.modelId)
 
-          if (powerSlot) {
-            powerSlot.computeWorldMatrix(true)
-            instanceRoot.position.copyFrom(powerSlot.getAbsolutePosition())
-            instanceRoot.rotationQuaternion = powerSlot.absoluteRotationQuaternion?.clone() || null
-
-            // Recompute world matrices
-            instanceRoot.computeWorldMatrix(true)
-            clonedMeshes.forEach(m => {
-              m.computeWorldMatrix(true)
-              if ('refreshBoundingInfo' in m) {
-                ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
-              }
-            })
-
-            connectorPlaced = true
-            if (enableDebugLogging) {
-              console.log(`Placing accessory on powerSlot`)
+          instanceRoot.computeWorldMatrix(true)
+          clonedMeshes.forEach(m => {
+            m.computeWorldMatrix(true)
+            if ('refreshBoundingInfo' in m) {
+              ;(m as any).refreshBoundingInfo({ applySkeleton: false, applyMorph: false })
             }
-          } else {
-            instanceRoot.position.copyFrom(targetModel.rootNode.position)
-            instanceRoot.position.y += 0.45
+          })
 
-            instanceRoot.computeWorldMatrix(true)
-            clonedMeshes.forEach(m => m.computeWorldMatrix(true))
+          connectorPlaced = true
+          if (enableDebugLogging) {
+            console.log(`Placing accessory flush on top surface`)
           }
         } else {
           // No SEAT found - place accessory on the ground at origin or near scene
