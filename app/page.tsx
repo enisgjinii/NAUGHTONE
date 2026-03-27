@@ -196,6 +196,25 @@ const QUILL_LINEAR_ANCHOR_SIDES = new Map<number, ('left' | 'right')[]>([
   [111, ['left']], // QUL SEAT END RIGHT
   [112, ['left', 'right']], // QUL SEAT MIDDLE
 ])
+const QUIVER_LINEAR_ANCHOR_SIDES = new Map<number, ('left' | 'right')[]>([
+  [1, ['left', 'right']], // QVR 2SEAT HIGH
+  [2, ['right']], // QVR 2SEAT LEFT HIGH
+  [3, ['right']], // QVR 2SEAT LEFT LOW
+  [4, ['left', 'right']], // QVR 2SEAT LOW
+  [5, ['left']], // QVR 2SEAT RIGHT HIGH
+  [6, ['left']], // QVR 2SEAT RIGHT LOW
+  [7, ['left', 'right']], // QVR 3SEAT FULL LEFT HIGH
+  [8, ['left', 'right']], // QVR 3SEAT FULL LEFT LOW
+  [9, ['left', 'right']], // QVR 3SEAT FULL RIGHT HIGH
+  [10, ['left', 'right']], // QVR 3SEAT FULL RIGHT LOW
+  [11, ['right']], // QVR 3SEAT LEFT HIGH
+  [12, ['right']], // QVR 3SEAT LEFT LOW
+  [13, ['left']], // QVR 3SEAT RIGHT HIGH
+  [14, ['left']], // QVR 3SEAT RIGHT LOW
+  [15, ['left']], // QVR BENCH END
+  [16, ['left', 'right']], // QVR BENCH MIDDLE
+  [17, ['left', 'right']], // QVR CONSOLE
+])
 const QUILL_SEAM_ANCHOR_OFFSETS = new Map<number, Partial<Record<string, number>>>([
   [101, { left: 0, right: 0 }],
   [102, { right: 0 }],
@@ -4419,9 +4438,9 @@ export default function Page() {
     const cos = Math.cos(angleRad)
     const sin = Math.sin(angleRad)
     return new Vector3(
-      direction.x * cos - direction.z * sin,
+      direction.x * cos + direction.z * sin,
       direction.y,
-      direction.x * sin + direction.z * cos
+      -direction.x * sin + direction.z * cos
     )
   }
 
@@ -4437,10 +4456,58 @@ export default function Page() {
     return name.includes('table')
   }
 
+  const getSemanticConnectionAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    modelId?: number
+  ): ConnectionAnchor[] => {
+    if (modelId === undefined) return []
+
+    const quiverSides = QUIVER_LINEAR_ANCHOR_SIDES.get(modelId)
+    if (!quiverSides) return []
+
+    const metadata = ((root as any).metadata ??= {})
+    const cached = metadata.semanticConnectionAnchorsLocal as RuntimeAnchor[] | undefined
+    const localAnchors =
+      cached && cached.length > 0 ? cached : computeQuillLinearSeamAnchors(root, scene, quiverSides)
+
+    if ((!cached || cached.length === 0) && localAnchors.length > 0) {
+      metadata.semanticConnectionAnchorsLocal = localAnchors.map(anchor => ({
+        ...anchor,
+        localPosition: anchor.localPosition.clone(),
+        localDirection: anchor.localDirection.clone(),
+      }))
+    }
+
+    return localAnchors
+      .filter(
+        (anchor): anchor is RuntimeAnchor & { id: 'left' | 'right' } =>
+          anchor.id === 'left' || anchor.id === 'right'
+      )
+      .map(anchor => {
+        const world = getAnchorWorldTransform(anchor, root.position, root.rotation.y)
+        const tangent = new Vector3(-world.direction.z, 0, world.direction.x)
+        if (tangent.lengthSquared() > 1e-6) tangent.normalize()
+
+        return {
+          id: anchor.id,
+          kind: 'side' as const,
+          position: world.position,
+          normal: world.direction.normalize(),
+          tangent,
+        }
+      })
+  }
+
   const getConnectionAnchors = (
+    root: TransformNode,
+    scene: Scene,
     obb: NonNullable<ReturnType<typeof getOBBData>>,
     modelId?: number
   ) => {
+    const semanticAnchors = getSemanticConnectionAnchors(root, scene, modelId)
+    if (semanticAnchors.length > 0) return semanticAnchors
+
     const axisX = obb.axes[0].normalize()
     const axisZ = obb.axes[2].normalize()
     const halfX = obb.halfExtents.x
@@ -4478,6 +4545,34 @@ export default function Page() {
       },
     ]
 
+    // QVR seat anchor filter:
+    // Corner-LEFT pieces (arm on left side): only the 'right' straight end connects.
+    // Corner-RIGHT pieces (arm on right side): only the 'left' straight end connects.
+    // Full-corner pieces and straight pieces connect on both left/right ends.
+    // Bench pieces: BENCH END only exposes its flat 'left' face; MIDDLE/CONSOLE expose left+right.
+    const SEAT_ANCHOR_FILTER: Record<number, string[]> = {
+      // 2SEAT LEFT HIGH/LOW (ids 2,3): arm on left → right end only
+      2: ['right'],
+      3: ['right'],
+      // 2SEAT RIGHT HIGH/LOW (ids 5,6): arm on right → left end only
+      5: ['left'],
+      6: ['left'],
+      // 3SEAT LEFT HIGH/LOW (ids 11,12): arm on left → right end only
+      11: ['right'],
+      12: ['right'],
+      // 3SEAT RIGHT HIGH/LOW (ids 13,14): arm on right → left end only
+      13: ['left'],
+      14: ['left'],
+      // Bench pieces
+      15: ['left'],
+      16: ['left', 'right'],
+      17: ['left', 'right'],
+    }
+    if (modelId !== undefined && SEAT_ANCHOR_FILTER[modelId]) {
+      const allowed = SEAT_ANCHOR_FILTER[modelId]
+      return sideAnchors.filter(a => allowed.includes(a.id))
+    }
+
     if (isTableLikeModel(modelId)) {
       sideAnchors.push({
         id: 'center',
@@ -4503,6 +4598,14 @@ export default function Page() {
       const bIsTable = isTableLikeModel(modelBId)
       return aIsTable || bIsTable
     }
+    if (
+      (anchorA.id === 'left' && anchorB.id !== 'right') ||
+      (anchorA.id === 'right' && anchorB.id !== 'left') ||
+      (anchorA.id === 'front' && anchorB.id !== 'back') ||
+      (anchorA.id === 'back' && anchorB.id !== 'front')
+    ) {
+      return false
+    }
     return true
   }
 
@@ -4519,7 +4622,7 @@ export default function Page() {
 
     const delta = proposedPos.subtract(root.position)
     const pivot = proposedPos.clone()
-    const rootAnchors = getConnectionAnchors(rootOBB, rootModelId).map(anchor => ({
+    const rootAnchors = getConnectionAnchors(root, scene, rootOBB, rootModelId).map(anchor => ({
       ...anchor,
       position: anchor.position.add(delta),
     }))
@@ -4532,24 +4635,26 @@ export default function Page() {
       const otherOBB = getOBBData(model.rootNode, scene)
       if (!otherOBB) continue
 
-      const otherAnchors = getConnectionAnchors(otherOBB, model.modelId)
+      const otherAnchors = getConnectionAnchors(model.rootNode, scene, otherOBB, model.modelId)
 
       for (const rootAnchor of rootAnchors) {
         for (const otherAnchor of otherAnchors) {
-          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) continue
+          console.log(`[AS] root(${rootModelId}).${rootAnchor.id}@(${rootAnchor.position.x.toFixed(2)},${rootAnchor.position.z.toFixed(2)}) vs other(${model.modelId}).${otherAnchor.id}@(${otherAnchor.position.x.toFixed(2)},${otherAnchor.position.z.toFixed(2)})`)
+          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) { console.log('[AS]  SKIP incompatible'); continue }
 
           const preDist = Vector3.Distance(
             new Vector3(rootAnchor.position.x, 0, rootAnchor.position.z),
             new Vector3(otherAnchor.position.x, 0, otherAnchor.position.z)
           )
-          if (preDist > maxDist * 1.5) continue
+          console.log(`[AS]  preDist=${preDist.toFixed(3)} maxDist=${maxDist.toFixed(3)} limit=${(maxDist*1.5).toFixed(3)}`)
+          if (preDist > maxDist * 1.5) { console.log('[AS]  SKIP preDist'); continue }
 
           let rotationDelta = 0
           if (allowRotationAdjust) {
             const desiredNormal = otherAnchor.normal.scale(-1)
             rotationDelta = normalizeAngleRad(signedAngleXZ(rootAnchor.normal, desiredNormal))
-
-            if (Math.abs(rotationDelta) > Math.PI / 6) continue
+            console.log(`[AS]  rotationDelta=${rotationDelta.toFixed(3)} limit=${(Math.PI/6).toFixed(3)}`)
+            if (Math.abs(rotationDelta) > Math.PI / 6) { console.log('[AS]  SKIP rotation'); continue }
           }
 
           const rotatedPosition =
@@ -4568,10 +4673,12 @@ export default function Page() {
               : rootAnchor.tangent.normalize()
 
           const normalDot = Vector3.Dot(rotatedNormal, otherAnchor.normal.normalize())
-          if (normalDot > -0.98) continue
+          console.log(`[AS]  normalDot=${normalDot.toFixed(3)}`)
+          if (normalDot > -0.98) { console.log('[AS]  SKIP normalDot'); continue }
 
           const tangentDot = Math.abs(Vector3.Dot(rotatedTangent, otherAnchor.tangent.normalize()))
-          if (tangentDot < 0.8) continue
+          console.log(`[AS]  tangentDot=${tangentDot.toFixed(3)}`)
+          if (tangentDot < 0.8) { console.log('[AS]  SKIP tangentDot'); continue }
 
           const offset = otherAnchor.position.subtract(rotatedPosition)
           offset.y = 0
@@ -5311,9 +5418,42 @@ export default function Page() {
     // Quiver (product1) uses legacy OBB/SAT anchor snapping.
     // Quill (product2) uses new high-precision anchor snapping.
     if (productLine === 'product1') {
-      const legacySnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
+      let legacySnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
+      let snapBasePos: Vector3 | null = null
+
+      // During auto-placement the new model lands to the right of the scene. If the
+      // right-side anchor snap fails (e.g. BENCH MIDDLE can't connect to BENCH END's
+      // decorative rounded face), try placing it to the left of the scene instead.
+      if (!legacySnap && opts?.auto) {
+        const rootOBB = getOBBData(root, scene)
+        if (rootOBB) {
+          let sceneMinX = Infinity
+          for (const m of placedModelsRef.current) {
+            if (m.rootNode === root) continue
+            const obb = getOBBData(m.rootNode, scene)
+            if (obb) sceneMinX = Math.min(sceneMinX, obb.center.x - obb.halfExtents.x)
+          }
+          if (sceneMinX < Infinity) {
+            // Position the model so its right face (OBBcx + halfX) aligns with sceneMinX.
+            // leftPos must account for the geometry offset: localCenterOffsetX = OBBcx - root.x
+            const localCenterOffsetX = rootOBB.center.x - root.position.x
+            const leftPos = new Vector3(
+              sceneMinX - rootOBB.halfExtents.x - localCenterOffsetX,
+              root.position.y,
+              root.position.z
+            )
+            const leftSnap = tryAnchorSnap(root, leftPos, scene, minSnapDist, true)
+            if (leftSnap) {
+              legacySnap = leftSnap
+              snapBasePos = leftPos
+            }
+          }
+        }
+      }
+
       if (legacySnap) {
         root.rotation.y += legacySnap.rotationDelta
+        if (snapBasePos) root.position.copyFrom(snapBasePos)
         root.position.x += legacySnap.offset.x
         root.position.z += legacySnap.offset.z
         root.computeWorldMatrix(true)
@@ -5334,25 +5474,7 @@ export default function Page() {
       }
     } else {
       const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
-      console.log(
-        '[SNAP DEBUG] applyFinalSnap modelId=',
-        modelId,
-        'auto=',
-        opts?.auto,
-        'anchorSnap=',
-        !!runtimeAnchorSnap,
-        'minSnapDist=',
-        minSnapDist
-      )
       if (runtimeAnchorSnap) {
-        console.log(
-          '[SNAP DEBUG] ANCHOR snap used:',
-          runtimeAnchorSnap.match.newAnchor.id,
-          '↔',
-          runtimeAnchorSnap.match.existAnchor.id,
-          'dist=',
-          runtimeAnchorSnap.match.distance
-        )
         root.rotation.y = runtimeAnchorSnap.rotationY
         root.position.x = runtimeAnchorSnap.position.x
         root.position.z = runtimeAnchorSnap.position.z
@@ -5385,23 +5507,8 @@ export default function Page() {
     // Step 1: OBB-based rotation correction via SAT axis alignment.
     // Auto-placement allows up to 90° rotation to fully align new pieces.
     // Manual release allows up to 25° for gentle rotation correction.
-    console.log(
-      '[SNAP DEBUG] No anchor snap found, falling through to OBB snap for modelId=',
-      modelId
-    )
     const maxRotation = opts?.auto ? Math.PI / 2 : Math.PI / 7
     const obbSnap = tryOBBSnap(root, root.position.clone(), scene, minSnapDist, true, maxRotation)
-    console.log(
-      '[SNAP DEBUG] OBB snap result:',
-      obbSnap
-        ? {
-            rotDelta: obbSnap.rotationDelta.toFixed(3),
-            offsetX: obbSnap.offset.x.toFixed(4),
-            offsetZ: obbSnap.offset.z.toFixed(4),
-            score: obbSnap.score.toFixed(2),
-          }
-        : null
-    )
 
     if (obbSnap && Math.abs(obbSnap.rotationDelta) > 0.0001) {
       const model = placedModelsRef.current.find(m => m.rootNode === root)
