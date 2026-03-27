@@ -25,7 +25,7 @@
 | P3/QUL-SEAT-BOOTH.glb            |      10812.35 |          383.05 |     96.46 |
 | P3/QUL-SEAT-90DEG.glb            |       7857.11 |          302.70 |     96.15 |
 | P3/QUL-SCREEN.glb                |       2408.02 |           76.63 |     96.82 |
-| P3/QUL-POWER.glb                 |       2766.48 |          163.30 |     94.10 |
+| P3/QUL-POWER-FIXED.glb                 |       2766.48 |          163.30 |     94.10 |
 | P3/QUL-PARTITION.glb             |       2285.36 |           74.50 |     96.74 |
 | P3/QUL-CONSOLE-RIGHT.glb         |      21506.00 |          266.48 |     98.76 |
 | P3/QUL-CONSOLE-MIDDLE.glb        |       3781.94 |           81.04 |     97.86 |
