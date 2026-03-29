@@ -3535,6 +3535,51 @@ export default function Page() {
     return dedupeRuntimeAnchors(anchors)
   }
 
+  const getPreferredQuiverSideEdge = (
+    root: TransformNode,
+    scene: Scene,
+    side: 'left' | 'right'
+  ): LocalPerimeterEdge | null => {
+    const bounds = getRootLocalModelBounds(root, scene)
+    const { center, edges } = getMergedLocalPerimeterEdges(root, scene)
+    if (!bounds || !center || edges.length === 0) return null
+
+    const spanX = Math.max(bounds.width, 0.001)
+    const spanZ = Math.max(bounds.depth, 0.001)
+    const maxSpan = Math.max(spanX, spanZ)
+    const preferredDirection = side === 'left' ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0)
+
+    let bestEdge: LocalPerimeterEdge | null = null
+    let bestScore = -Infinity
+
+    edges.forEach(edge => {
+      const directionDot = Vector3.Dot(edge.normal, preferredDirection)
+      if (directionDot < 0.58) return
+      if (side === 'left' && edge.midpoint.x >= center.x) return
+      if (side === 'right' && edge.midpoint.x <= center.x) return
+
+      const lengthRatio = edge.length / maxSpan
+      if (lengthRatio < 0.16) return
+
+      const sideBias =
+        side === 'left'
+          ? (center.x - edge.midpoint.x) / spanX
+          : (edge.midpoint.x - center.x) / spanX
+      const forwardBias = Math.max(0, edge.midpoint.z - center.z) / spanZ
+      const frontPointZ = Math.min(edge.start.z, edge.end.z)
+      const frontBias = Math.max(0, center.z - frontPointZ) / spanZ
+      const score =
+        directionDot * 100 + lengthRatio * 20 + sideBias * 8 + forwardBias * 6 + frontBias * 18
+
+      if (score > bestScore) {
+        bestScore = score
+        bestEdge = edge
+      }
+    })
+
+    return bestEdge
+  }
+
   const pickAnchorIds = (anchors: RuntimeAnchor[], ids: ('left' | 'right')[]) => {
     const byId = new Map(anchors.map(anchor => [anchor.id, anchor] as const))
     return ids.map(id => byId.get(id)).filter((anchor): anchor is RuntimeAnchor => !!anchor)
@@ -3577,36 +3622,28 @@ export default function Page() {
     const bounds = getRootLocalModelBounds(root, scene)
     if (!bounds || bounds.width <= 0.05) return []
 
-    const preferredAnchors = computePreferredPerimeterAnchors(
-      root,
-      scene,
-      sides.map(side => ({
-        id: side,
-        role: 'seat-side' as const,
-        preferredDirection: side === 'left' ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0),
-        side: side === 'left' ? 'min-x' : 'max-x',
-        minDirectionDot: 0.58,
-        minLengthRatio: 0.16,
-      }))
-    )
-    const preferredById = new Map(preferredAnchors.map(anchor => [anchor.id, anchor] as const))
-
     const anchors: RuntimeAnchor[] = []
     if (sides.includes('left')) {
-      const preferredLeft = preferredById.get('left')
+      const preferredLeftEdge = getPreferredQuiverSideEdge(root, scene, 'left')
+      const preferredLeftZ = preferredLeftEdge
+        ? Math.min(preferredLeftEdge.start.z, preferredLeftEdge.end.z)
+        : bounds.center.z
       anchors.push({
         id: 'left',
         role: 'seat-side' as const,
-        localPosition: new Vector3(bounds.min.x, 0, preferredLeft?.localPosition.z ?? bounds.center.z),
+        localPosition: new Vector3(bounds.min.x, 0, preferredLeftZ),
         localDirection: new Vector3(-1, 0, 0),
       })
     }
     if (sides.includes('right')) {
-      const preferredRight = preferredById.get('right')
+      const preferredRightEdge = getPreferredQuiverSideEdge(root, scene, 'right')
+      const preferredRightZ = preferredRightEdge
+        ? Math.min(preferredRightEdge.start.z, preferredRightEdge.end.z)
+        : bounds.center.z
       anchors.push({
         id: 'right',
         role: 'seat-side' as const,
-        localPosition: new Vector3(bounds.max.x, 0, preferredRight?.localPosition.z ?? bounds.center.z),
+        localPosition: new Vector3(bounds.max.x, 0, preferredRightZ),
         localDirection: new Vector3(1, 0, 0),
       })
     }
