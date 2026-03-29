@@ -3563,6 +3563,56 @@ export default function Page() {
     })
   }
 
+  /**
+   * Anchor placement for Quiver linear seat modules.
+   * Uses the full bounding box (all vertex heights, not just floor) so that the
+   * anchor sits exactly at the outermost seam face of the model regardless of
+   * whether the leg footprint is narrower than the seat.  Zero inset → zero gap.
+   */
+  const computeQuiverLinearSeamAnchors = (
+    root: TransformNode,
+    scene: Scene,
+    sides: ('left' | 'right')[]
+  ): RuntimeAnchor[] => {
+    const bounds = getRootLocalModelBounds(root, scene)
+    if (!bounds || bounds.width <= 0.05) return []
+
+    const preferredAnchors = computePreferredPerimeterAnchors(
+      root,
+      scene,
+      sides.map(side => ({
+        id: side,
+        role: 'seat-side' as const,
+        preferredDirection: side === 'left' ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0),
+        side: side === 'left' ? 'min-x' : 'max-x',
+        minDirectionDot: 0.58,
+        minLengthRatio: 0.16,
+      }))
+    )
+    const preferredById = new Map(preferredAnchors.map(anchor => [anchor.id, anchor] as const))
+
+    const anchors: RuntimeAnchor[] = []
+    if (sides.includes('left')) {
+      const preferredLeft = preferredById.get('left')
+      anchors.push({
+        id: 'left',
+        role: 'seat-side' as const,
+        localPosition: new Vector3(bounds.min.x, 0, preferredLeft?.localPosition.z ?? bounds.center.z),
+        localDirection: new Vector3(-1, 0, 0),
+      })
+    }
+    if (sides.includes('right')) {
+      const preferredRight = preferredById.get('right')
+      anchors.push({
+        id: 'right',
+        role: 'seat-side' as const,
+        localPosition: new Vector3(bounds.max.x, 0, preferredRight?.localPosition.z ?? bounds.center.z),
+        localDirection: new Vector3(1, 0, 0),
+      })
+    }
+    return dedupeRuntimeAnchors(anchors)
+  }
+
   const computeQuillLinearSeamAnchors = (
     root: TransformNode,
     scene: Scene,
@@ -3633,6 +3683,11 @@ export default function Page() {
     const quillSides = QUILL_LINEAR_ANCHOR_SIDES.get(modelId)
     if (quillSides) {
       return computeQuillLinearSeamAnchors(root, scene, quillSides)
+    }
+
+    const quiverSides = QUIVER_LINEAR_ANCHOR_SIDES.get(modelId)
+    if (quiverSides) {
+      return computeQuiverLinearSeamAnchors(root, scene, quiverSides)
     }
 
     if (QUILL_CORNER_MODEL_IDS.has(modelId)) {
@@ -3867,7 +3922,8 @@ export default function Page() {
   ): RuntimeAnchor[] => {
     if (!isModularModel(modelId)) return []
 
-    // Quiver (product1) uses legacy OBB snapping, skip high-precision perimeter analysis
+    // Quiver still assembles more reliably through the legacy OBB/SAT snap path.
+    // Keep runtime anchors for Quill only so QVR modules snap the old way.
     if (productLine === 'product1') return []
 
     const config = ANCHOR_MESH_CONFIG.get(modelId)
@@ -4471,7 +4527,9 @@ export default function Page() {
     const metadata = ((root as any).metadata ??= {})
     const cached = metadata.semanticConnectionAnchorsLocal as RuntimeAnchor[] | undefined
     const localAnchors =
-      cached && cached.length > 0 ? cached : computeQuillLinearSeamAnchors(root, scene, quiverSides)
+      cached && cached.length > 0
+        ? cached
+        : computeQuiverLinearSeamAnchors(root, scene, quiverSides)
 
     if ((!cached || cached.length === 0) && localAnchors.length > 0) {
       metadata.semanticConnectionAnchorsLocal = localAnchors.map(anchor => ({
@@ -4641,22 +4699,19 @@ export default function Page() {
 
       for (const rootAnchor of rootAnchors) {
         for (const otherAnchor of otherAnchors) {
-          console.log(`[AS] root(${rootModelId}).${rootAnchor.id}@(${rootAnchor.position.x.toFixed(2)},${rootAnchor.position.z.toFixed(2)}) vs other(${model.modelId}).${otherAnchor.id}@(${otherAnchor.position.x.toFixed(2)},${otherAnchor.position.z.toFixed(2)})`)
-          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) { console.log('[AS]  SKIP incompatible'); continue }
+          if (!anchorsCompatible(rootAnchor, otherAnchor, rootModelId, model.modelId)) continue
 
           const preDist = Vector3.Distance(
             new Vector3(rootAnchor.position.x, 0, rootAnchor.position.z),
             new Vector3(otherAnchor.position.x, 0, otherAnchor.position.z)
           )
-          console.log(`[AS]  preDist=${preDist.toFixed(3)} maxDist=${maxDist.toFixed(3)} limit=${(maxDist*1.5).toFixed(3)}`)
-          if (preDist > maxDist * 1.5) { console.log('[AS]  SKIP preDist'); continue }
+          if (preDist > maxDist * 1.5) continue
 
           let rotationDelta = 0
           if (allowRotationAdjust) {
             const desiredNormal = otherAnchor.normal.scale(-1)
             rotationDelta = normalizeAngleRad(signedAngleXZ(rootAnchor.normal, desiredNormal))
-            console.log(`[AS]  rotationDelta=${rotationDelta.toFixed(3)} limit=${(Math.PI/6).toFixed(3)}`)
-            if (Math.abs(rotationDelta) > Math.PI / 6) { console.log('[AS]  SKIP rotation'); continue }
+            if (Math.abs(rotationDelta) > Math.PI / 6) continue
           }
 
           const rotatedPosition =
@@ -4675,12 +4730,10 @@ export default function Page() {
               : rootAnchor.tangent.normalize()
 
           const normalDot = Vector3.Dot(rotatedNormal, otherAnchor.normal.normalize())
-          console.log(`[AS]  normalDot=${normalDot.toFixed(3)}`)
-          if (normalDot > -0.98) { console.log('[AS]  SKIP normalDot'); continue }
+          if (normalDot > -0.98) continue
 
           const tangentDot = Math.abs(Vector3.Dot(rotatedTangent, otherAnchor.tangent.normalize()))
-          console.log(`[AS]  tangentDot=${tangentDot.toFixed(3)}`)
-          if (tangentDot < 0.8) { console.log('[AS]  SKIP tangentDot'); continue }
+          if (tangentDot < 0.8) continue
 
           const offset = otherAnchor.position.subtract(rotatedPosition)
           offset.y = 0
@@ -5388,8 +5441,40 @@ export default function Page() {
     }
 
     const modelId = (root as any).metadata?.modelId as number | undefined
-    // Quiver (product1) uses legacy OBB/SAT anchor snapping.
-    // Quill (product2) uses new high-precision anchor snapping.
+
+    // Try high-precision anchor snap for all product lines.
+    const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
+    if (runtimeAnchorSnap) {
+      root.rotation.y = runtimeAnchorSnap.rotationY
+      root.position.x = runtimeAnchorSnap.position.x
+      root.position.z = runtimeAnchorSnap.position.z
+      root.computeWorldMatrix(true)
+
+      scene.meshes
+        .filter(m => m.parent === root || m.parent?.parent === root)
+        .forEach(m => {
+          m.computeWorldMatrix(true)
+          if (m.refreshBoundingInfo) {
+            m.refreshBoundingInfo({ applySkeleton: false })
+          }
+        })
+
+      addAnchorConnection(
+        runtimeAnchorSnap.match.existInstanceId,
+        runtimeAnchorSnap.match.existAnchor.id,
+        root.name,
+        runtimeAnchorSnap.match.newAnchor.id
+      )
+
+      recomputeConnectionChain(scene)
+      updatePlacedModelBounds(root)
+      ensureModelOnGround(root, scene)
+      triggerHapticFeedback('snap')
+      return
+    }
+
+    // Quiver fallback: legacy OBB/SAT anchor snap for edge cases where runtime
+    // snap couldn't find a match (e.g. auto-placement far from existing anchors).
     if (productLine === 'product1') {
       let legacySnap = tryAnchorSnap(root, root.position.clone(), scene, minSnapDist, true)
       let snapBasePos: Vector3 | null = null
@@ -5440,36 +5525,6 @@ export default function Page() {
             }
           })
 
-        updatePlacedModelBounds(root)
-        ensureModelOnGround(root, scene)
-        triggerHapticFeedback('snap')
-        return
-      }
-    } else {
-      const runtimeAnchorSnap = tryRuntimeAnchorSnap(root, scene, minSnapDist)
-      if (runtimeAnchorSnap) {
-        root.rotation.y = runtimeAnchorSnap.rotationY
-        root.position.x = runtimeAnchorSnap.position.x
-        root.position.z = runtimeAnchorSnap.position.z
-        root.computeWorldMatrix(true)
-
-        scene.meshes
-          .filter(m => m.parent === root || m.parent?.parent === root)
-          .forEach(m => {
-            m.computeWorldMatrix(true)
-            if (m.refreshBoundingInfo) {
-              m.refreshBoundingInfo({ applySkeleton: false })
-            }
-          })
-
-        addAnchorConnection(
-          runtimeAnchorSnap.match.existInstanceId,
-          runtimeAnchorSnap.match.existAnchor.id,
-          root.name,
-          runtimeAnchorSnap.match.newAnchor.id
-        )
-
-        recomputeConnectionChain(scene)
         updatePlacedModelBounds(root)
         ensureModelOnGround(root, scene)
         triggerHapticFeedback('snap')
