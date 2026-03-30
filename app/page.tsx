@@ -3323,11 +3323,16 @@ export default function Page() {
     const inset = Math.min(0.12, halfSpan * 0.22)
     const offset = Math.max(0, halfSpan - inset)
 
+    // For X-axis (side-face) anchors, use the back corner (min Z, since +Z = front/seat-side).
+    // This is consistent with computeWedgePerimeterAnchors using the outer/back corner,
+    // so all modules reference the same geometric point when snapping.
+    const anchorZ = useXAxis ? bounds.min.z : bounds.center.z
+
     const leftPosition = useXAxis
-      ? new Vector3(bounds.center.x - offset, 0, bounds.center.z)
+      ? new Vector3(bounds.center.x - offset, 0, anchorZ)
       : new Vector3(bounds.center.x, 0, bounds.center.z - offset)
     const rightPosition = useXAxis
-      ? new Vector3(bounds.center.x + offset, 0, bounds.center.z)
+      ? new Vector3(bounds.center.x + offset, 0, anchorZ)
       : new Vector3(bounds.center.x, 0, bounds.center.z + offset)
 
     const leftDirection = useXAxis ? new Vector3(-1, 0, 0) : new Vector3(0, 0, -1)
@@ -3534,10 +3539,20 @@ export default function Page() {
       if (bestEdgeIndex >= 0) {
         const bestEdge = edges[bestEdgeIndex]
         usedEdgeIndexes.add(bestEdgeIndex)
+
+        // For side-face anchors (min-x / max-x), use the back corner of the face —
+        // the endpoint with the lower Z value (min Z = backrest side, since +Z is forward).
+        // This matches computeWedgePerimeterAnchors which also uses the outer/back corner,
+        // so linear modules align flush when snapping to corner modules.
+        const anchorPosition =
+          profile.side === 'min-x' || profile.side === 'max-x'
+            ? (bestEdge.start.z <= bestEdge.end.z ? bestEdge.start : bestEdge.end).clone()
+            : bestEdge.midpoint.clone()
+
         anchors.push({
           id: profile.id,
           role: profile.role,
-          localPosition: bestEdge.midpoint.clone(),
+          localPosition: anchorPosition,
           localDirection: bestEdge.normal.clone(),
         })
       }
@@ -3919,13 +3934,39 @@ export default function Page() {
 
     if (selectedEdges.length < 2) return []
 
+    // Compute arc center by intersecting the two connection-face lines.
+    // The arc center is the inner corner of the wedge (where the two faces would meet).
+    const edge0 = selectedEdges[0]
+    const edge1 = selectedEdges[1]
+    const cross2D = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx
+    const dir0x = edge0.end.x - edge0.start.x
+    const dir0z = edge0.end.z - edge0.start.z
+    const dir1x = edge1.end.x - edge1.start.x
+    const dir1z = edge1.end.z - edge1.start.z
+    const denom = cross2D(dir0x, dir0z, dir1x, dir1z)
+    let arcCenter = center
+    if (Math.abs(denom) > 1e-6) {
+      const relX = edge1.start.x - edge0.start.x
+      const relZ = edge1.start.z - edge0.start.z
+      const t = cross2D(relX, relZ, dir1x, dir1z) / denom
+      arcCenter = new Vector3(edge0.start.x + t * dir0x, 0, edge0.start.z + t * dir0z)
+    }
+
     return dedupeRuntimeAnchors(
-      selectedEdges.slice(0, 2).map((edge, index) => ({
-        id: `anchor_${index}`,
-        role,
-        localPosition: edge.midpoint.clone(),
-        localDirection: edge.normal.clone(),
-      }))
+      selectedEdges.slice(0, 2).map((edge, index) => {
+        // Use the outer corner (furthest from arc center) as the anchor position.
+        // This is the back corner of each connection face, consistent with how
+        // linear modules also anchor at their back (min-Z) corner.
+        const distStart = Vector3.DistanceSquared(edge.start, arcCenter)
+        const distEnd = Vector3.DistanceSquared(edge.end, arcCenter)
+        const outerCorner = distStart > distEnd ? edge.start : edge.end
+        return {
+          id: `anchor_${index}`,
+          role,
+          localPosition: outerCorner.clone(),
+          localDirection: edge.normal.clone(),
+        }
+      })
     )
   }
 
