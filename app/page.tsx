@@ -215,6 +215,11 @@ const QUIVER_LINEAR_ANCHOR_SIDES = new Map<number, ('left' | 'right')[]>([
   [16, ['left', 'right']], // QVR BENCH MIDDLE
   [17, ['left', 'right']], // QVR CONSOLE
 ])
+// Bench and console modules are flat rectangular pieces — their front face sits flush
+// with the sofa front. Use the bounding-box edge directly so the seam anchor isn't
+// pulled further forward by the vertex scan, which would cause a backward Z-offset
+// when snapping to sofa pieces whose anchors sit at their true front face.
+const QUIVER_BOUNDS_FRONT_Z_MODEL_IDS = new Set([16, 17]) // QVR BENCH MIDDLE, QVR CONSOLE
 const QUILL_SEAM_ANCHOR_OFFSETS = new Map<number, Partial<Record<string, number>>>([
   [101, { left: 0, right: 0 }],
   [102, { right: 0 }],
@@ -3723,14 +3728,23 @@ export default function Page() {
   const computeQuiverLinearSeamAnchors = (
     root: TransformNode,
     scene: Scene,
-    sides: ('left' | 'right')[]
+    sides: ('left' | 'right')[],
+    modelId?: number
   ): RuntimeAnchor[] => {
     const bounds = getRootLocalModelBounds(root, scene)
     if (!bounds || bounds.width <= 0.05) return []
 
+    // Bench/console modules are flat rectangular pieces that sit in front of the sofa.
+    // Their seam anchor Z must be at their back edge (bounds.max.z) so that when snapping
+    // left↔right to a sofa piece, the console back edge aligns with the sofa front face.
+    // Using bounds.max.z directly avoids the vertex scan returning the wrong Z side.
+    const useBoundsBackZ =
+      modelId !== undefined && QUIVER_BOUNDS_FRONT_Z_MODEL_IDS.has(modelId)
+    const boundsAnchorZ = useBoundsBackZ ? bounds.max.z : null
+
     const anchors: RuntimeAnchor[] = []
     if (sides.includes('left')) {
-      const frontReferenceZ = getQuiverSideFrontReferenceZ(root, scene, bounds, 'left')
+      const frontReferenceZ = boundsAnchorZ ?? getQuiverSideFrontReferenceZ(root, scene, bounds, 'left')
       anchors.push({
         id: 'left',
         role: 'seat-side' as const,
@@ -3739,7 +3753,7 @@ export default function Page() {
       })
     }
     if (sides.includes('right')) {
-      const frontReferenceZ = getQuiverSideFrontReferenceZ(root, scene, bounds, 'right')
+      const frontReferenceZ = boundsAnchorZ ?? getQuiverSideFrontReferenceZ(root, scene, bounds, 'right')
       anchors.push({
         id: 'right',
         role: 'seat-side' as const,
@@ -3824,7 +3838,7 @@ export default function Page() {
 
     const quiverSides = QUIVER_LINEAR_ANCHOR_SIDES.get(modelId)
     if (quiverSides) {
-      return computeQuiverLinearSeamAnchors(root, scene, quiverSides)
+      return computeQuiverLinearSeamAnchors(root, scene, quiverSides, modelId)
     }
 
     if (QUILL_CORNER_MODEL_IDS.has(modelId)) {
@@ -4666,7 +4680,7 @@ export default function Page() {
     const localAnchors =
       cached && cached.length > 0
         ? cached
-        : computeQuiverLinearSeamAnchors(root, scene, quiverSides)
+        : computeQuiverLinearSeamAnchors(root, scene, quiverSides, modelId)
 
     if ((!cached || cached.length === 0) && localAnchors.length > 0) {
       metadata.semanticConnectionAnchorsLocal = localAnchors.map(anchor => ({
