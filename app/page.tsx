@@ -242,6 +242,11 @@ const getProductNameLower = (modelId?: number | null) =>
     ? productsMetadataRecord[String(modelId)]?.name?.toLowerCase() || ''
     : ''
 
+const getProductLine = (modelId?: number | null) =>
+  typeof modelId === 'number'
+    ? productsMetadataRecord[String(modelId)]?.line ?? null
+    : null
+
 const isModularModel = (modelId?: number | null) => typeof modelId === 'number'
 
 const isReferenceRootModel = (modelId?: number | null) => {
@@ -3914,41 +3919,13 @@ export default function Page() {
 
     if (selectedEdges.length < 2) return []
 
-    const edge0 = selectedEdges[0]
-    const edge1 = selectedEdges[1]
-
-    // Find the center of the arc by intersecting the two radial connection faces
-    // The connection faces are segments (start->end). Their lines intersect at the arc center.
-    const cross2D = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx
-    const dir0x = edge0.end.x - edge0.start.x
-    const dir0z = edge0.end.z - edge0.start.z
-    const dir1x = edge1.end.x - edge1.start.x
-    const dir1z = edge1.end.z - edge1.start.z
-
-    const denom = cross2D(dir0x, dir0z, dir1x, dir1z)
-    let arcCenter = center
-    if (Math.abs(denom) > 1e-6) {
-      const relX = edge1.start.x - edge0.start.x
-      const relZ = edge1.start.z - edge0.start.z
-      const t = cross2D(relX, relZ, dir1x, dir1z) / denom
-      arcCenter = new Vector3(edge0.start.x + t * dir0x, 0, edge0.start.z + t * dir0z)
-    }
-
     return dedupeRuntimeAnchors(
-      selectedEdges.slice(0, 2).map((edge, index) => {
-        // Use the outer corner (furthest from arc center) instead of the midpoint.
-        // This ensures wedges with different depths align their backrests (outer curve) flush.
-        const distStart = Vector3.DistanceSquared(edge.start, arcCenter)
-        const distEnd = Vector3.DistanceSquared(edge.end, arcCenter)
-        const outerCorner = distStart > distEnd ? edge.start : edge.end
-
-        return {
-          id: `anchor_${index}`,
-          role,
-          localPosition: outerCorner.clone(),
-          localDirection: edge.normal.clone(),
-        }
-      })
+      selectedEdges.slice(0, 2).map((edge, index) => ({
+        id: `anchor_${index}`,
+        role,
+        localPosition: edge.midpoint.clone(),
+        localDirection: edge.normal.clone(),
+      }))
     )
   }
 
@@ -4270,8 +4247,15 @@ export default function Page() {
   } | null => {
     let best: ReturnType<typeof findBestAnchorMatch> = null
 
+    const newModelId = anchorDataRef.current.get(newInstanceId)?.modelId
+    const newLine = getProductLine(newModelId)
+
     for (const [existId, existData] of anchorDataRef.current) {
       if (existId === newInstanceId) continue
+
+      // Only allow snapping between modules of the same product family
+      const existLine = getProductLine(existData.modelId)
+      if (newLine !== null && existLine !== null && newLine !== existLine) continue
 
       // Check which of this instance's anchors are already occupied
       const occupiedAnchors = new Set(
@@ -8771,11 +8755,7 @@ export default function Page() {
           <img
             src="/Furniture Configurator Dots (1).png"
             alt="Logo"
-            style={{
-              height: '48px',
-              width: 'auto',
-              display: 'block',
-            }}
+            className="logo-img"
           />
         </Box>
 
@@ -9491,13 +9471,7 @@ export default function Page() {
           <Box className="canvas-container" ref={viewerContainerRef}>
             <canvas
               ref={canvasRef}
-              style={{
-                width: '100%',
-                height: '100%',
-                display: 'block',
-                outline: 'none',
-                touchAction: 'none', // Allow vertical pan for wheel zoom
-              }}
+              className="canvas-el"
               onWheel={e => {
                 // Manual zoom handler with INERTIA for smoothness
                 if (cameraRef.current) {
@@ -9551,14 +9525,7 @@ export default function Page() {
             {/* Marquee selection box - shown via direct DOM ref, not React state */}
             <div
               ref={selectionBoxDivRef}
-              style={{
-                display: 'none',
-                position: 'absolute',
-                border: '1.5px dashed rgba(0, 122, 204, 0.9)',
-                backgroundColor: 'rgba(0, 122, 204, 0.08)',
-                pointerEvents: 'none',
-                zIndex: 10,
-              }}
+              className="selection-box-overlay"
             />
 
             {/* Camera Controls Overlay - Removed in favor of Mouse Menu */}
