@@ -9540,6 +9540,13 @@ export default function Page() {
               </Box>
             )}
 
+            {/* Selection box hint - show when 2+ models are placed and nothing selected */}
+            {Object.values(placedCounts).reduce((a, b) => a + b, 0) >= 2 && selectedInstanceIds.length === 0 && (
+              <Box className="drag-hint" style={{ bottom: 48 }}>
+                <Text size="1">Hold Shift + drag to box-select multiple models</Text>
+              </Box>
+            )}
+
             {/* Selection box overlay */}
             {/* Marquee selection box - shown via direct DOM ref, not React state */}
             <div
