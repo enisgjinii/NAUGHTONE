@@ -1864,6 +1864,7 @@ export default function Page() {
 
     // Set selection - if grouped, show all in selection
     setSelectedInstanceId(foundRoot.name)
+    setSelectedModelId(clickedModel?.modelId ?? null)
     selectedInstanceIdRef.current = foundRoot.name
     if (modelsToSelect.length > 1) {
       setSelectedInstanceIds(modelsToSelect)
@@ -3566,8 +3567,8 @@ export default function Page() {
           ? (center.x - edge.midpoint.x) / spanX
           : (edge.midpoint.x - center.x) / spanX
       const forwardBias = Math.max(0, edge.midpoint.z - center.z) / spanZ
-      const frontPointZ = Math.min(edge.start.z, edge.end.z)
-      const frontBias = Math.max(0, center.z - frontPointZ) / spanZ
+      const frontPointZ = Math.max(edge.start.z, edge.end.z)
+      const frontBias = Math.max(0, frontPointZ - center.z) / spanZ
       const score =
         directionDot * 100 + lengthRatio * 20 + sideBias * 8 + forwardBias * 6 + frontBias * 18
 
@@ -3578,6 +3579,111 @@ export default function Page() {
     })
 
     return bestEdge
+  }
+
+  const getQuiverFrontReferenceZ = (
+    root: TransformNode,
+    scene: Scene,
+    bounds: NonNullable<ReturnType<typeof getRootLocalModelBounds>>
+  ) => {
+    const visibleMeshes = getVisibleModelMeshes(root, scene)
+    if (visibleMeshes.length === 0) return bounds.center.z
+
+    const bandDepth = Math.max(0.06, Math.min(bounds.depth * 0.18, 0.22))
+    const minBandLimit = bounds.min.z + bandDepth
+    const maxBandLimit = bounds.max.z - bandDepth
+
+    root.computeWorldMatrix(true)
+    const inverseRootMatrix = root.getWorldMatrix().clone()
+    inverseRootMatrix.invert()
+
+    let minBandMaxY = -Infinity
+    let maxBandMaxY = -Infinity
+    let minBandCount = 0
+    let maxBandCount = 0
+
+    visibleMeshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) return
+
+      const worldMatrix = mesh.getWorldMatrix()
+      for (let index = 0; index < positions.length; index += 3) {
+        const worldPos = Vector3.TransformCoordinates(
+          new Vector3(positions[index], positions[index + 1], positions[index + 2]),
+          worldMatrix
+        )
+        const localPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+
+        if (localPos.z <= minBandLimit) {
+          minBandMaxY = Math.max(minBandMaxY, localPos.y)
+          minBandCount += 1
+        }
+
+        if (localPos.z >= maxBandLimit) {
+          maxBandMaxY = Math.max(maxBandMaxY, localPos.y)
+          maxBandCount += 1
+        }
+      }
+    })
+
+    if (minBandCount === 0 || maxBandCount === 0) {
+      return bounds.max.z
+    }
+
+    // The sofa front/open edge is usually the lower side; the back has the tall screen/backrest.
+    return minBandMaxY <= maxBandMaxY ? bounds.min.z : bounds.max.z
+  }
+
+  const getQuiverSideFrontReferenceZ = (
+    root: TransformNode,
+    scene: Scene,
+    bounds: NonNullable<ReturnType<typeof getRootLocalModelBounds>>,
+    side: 'left' | 'right'
+  ) => {
+    const visibleMeshes = getVisibleModelMeshes(root, scene)
+    if (visibleMeshes.length === 0) return getQuiverFrontReferenceZ(root, scene, bounds)
+
+    const globalFrontZ = getQuiverFrontReferenceZ(root, scene, bounds)
+    const frontUsesMinZ = Math.abs(globalFrontZ - bounds.min.z) <= Math.abs(globalFrontZ - bounds.max.z)
+    const sideBandWidth = Math.max(0.04, Math.min(bounds.width * 0.12, 0.18))
+    const sideLimit =
+      side === 'left' ? bounds.min.x + sideBandWidth : bounds.max.x - sideBandWidth
+
+    root.computeWorldMatrix(true)
+    const inverseRootMatrix = root.getWorldMatrix().clone()
+    inverseRootMatrix.invert()
+
+    let bestFrontZ = frontUsesMinZ ? Infinity : -Infinity
+    let found = false
+
+    visibleMeshes.forEach(mesh => {
+      mesh.computeWorldMatrix(true)
+      const positions = mesh.getVerticesData('position')
+      if (!positions) return
+
+      const worldMatrix = mesh.getWorldMatrix()
+      for (let index = 0; index < positions.length; index += 3) {
+        const worldPos = Vector3.TransformCoordinates(
+          new Vector3(positions[index], positions[index + 1], positions[index + 2]),
+          worldMatrix
+        )
+        const localPos = Vector3.TransformCoordinates(worldPos, inverseRootMatrix)
+
+        const inSideBand =
+          side === 'left' ? localPos.x <= sideLimit : localPos.x >= sideLimit
+        if (!inSideBand) continue
+
+        if (frontUsesMinZ) {
+          if (localPos.z < bestFrontZ) bestFrontZ = localPos.z
+        } else if (localPos.z > bestFrontZ) {
+          bestFrontZ = localPos.z
+        }
+        found = true
+      }
+    })
+
+    return found ? bestFrontZ : globalFrontZ
   }
 
   const pickAnchorIds = (anchors: RuntimeAnchor[], ids: ('left' | 'right')[]) => {
@@ -3624,26 +3730,20 @@ export default function Page() {
 
     const anchors: RuntimeAnchor[] = []
     if (sides.includes('left')) {
-      const preferredLeftEdge = getPreferredQuiverSideEdge(root, scene, 'left')
-      const preferredLeftZ = preferredLeftEdge
-        ? Math.min(preferredLeftEdge.start.z, preferredLeftEdge.end.z)
-        : bounds.center.z
+      const frontReferenceZ = getQuiverSideFrontReferenceZ(root, scene, bounds, 'left')
       anchors.push({
         id: 'left',
         role: 'seat-side' as const,
-        localPosition: new Vector3(bounds.min.x, 0, preferredLeftZ),
+        localPosition: new Vector3(bounds.min.x, 0, frontReferenceZ),
         localDirection: new Vector3(-1, 0, 0),
       })
     }
     if (sides.includes('right')) {
-      const preferredRightEdge = getPreferredQuiverSideEdge(root, scene, 'right')
-      const preferredRightZ = preferredRightEdge
-        ? Math.min(preferredRightEdge.start.z, preferredRightEdge.end.z)
-        : bounds.center.z
+      const frontReferenceZ = getQuiverSideFrontReferenceZ(root, scene, bounds, 'right')
       anchors.push({
         id: 'right',
         role: 'seat-side' as const,
-        localPosition: new Vector3(bounds.max.x, 0, preferredRightZ),
+        localPosition: new Vector3(bounds.max.x, 0, frontReferenceZ),
         localDirection: new Vector3(1, 0, 0),
       })
     }
@@ -5175,6 +5275,9 @@ export default function Page() {
         if (selectedIds.length > 0) {
           setSelectedInstanceId(selectedIds[0])
           selectedInstanceIdRef.current = selectedIds[0]
+          setSelectedModelId(
+            placedModelsRef.current.find(model => model.id === selectedIds[0])?.modelId ?? null
+          )
           if (selectedIds.length > 1) {
             setSelectedInstanceIds(selectedIds)
             selectedInstanceIdsRef.current = selectedIds
@@ -5186,6 +5289,7 @@ export default function Page() {
           }
         } else {
           setSelectedInstanceId(null)
+          setSelectedModelId(null)
           setSelectedInstanceIds([])
           selectedInstanceIdRef.current = null
           selectedInstanceIdsRef.current = []
@@ -5201,6 +5305,7 @@ export default function Page() {
         if (dx < 5 && dy < 5) {
           // Was a click on empty space without drag - clear selection
           setSelectedInstanceId(null)
+          setSelectedModelId(null)
           setSelectedInstanceIds([])
           selectedInstanceIdRef.current = null
           selectedInstanceIdsRef.current = []
