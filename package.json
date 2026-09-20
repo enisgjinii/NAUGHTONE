@@ -23,7 +23,7 @@
     "compress:models": "node scripts/compress-and-report.mjs"
   },
   "dependencies": {
-    "@babylonjs/core": "^8.42.0",
+    "@babylonjs/core": "^8.46.2",
     "@babylonjs/loaders": "^8.42.0",
     "@babylonjs/materials": "^8.49.3",
     "@babylonjs/serializers": "^8.42.0",
